@@ -86,6 +86,34 @@ index=bpftpserver eventtype=bpftp_access_denied bpftp_event_id>=4010
 | stats count by bpftp_event_id, bpftp_client_ip
 ````
 
+## Admin changes (event 8001), not tested
+
+Event 8001 is written each time an administrator changes a server setting or a user or group account, one event per changed value, in the Business and Enterprise editions and the trial (setting **Admin changes**, on by default). A password, key or other secret is `(hidden)` in both values. Reference: [Admin Audit](https://bpftpserver.com/docs/admin/audit).
+
+The add-on does not name the 8001 fields yet. It reads positions 1 to 7 as activity fields, so on an 8001 event `bpftp_client_ip`, `bpftp_session`, `bpftp_path` and `bpftp_detail` (and `src`, `session_id`, `object_path`) hold `Machine`, `Origin`, `Program` and `Page`; ignore them. This search reads the nine values from the XML instead. It has not been run against a live Splunk.
+
+| Position | Field | Meaning |
+| --- | --- | --- |
+| 1 | `User` | The Windows account that made the change, `DOMAIN
+ame` (not an FTP account) |
+| 2 | `Machine` | The computer it was made on |
+| 3 | `Origin` | `local console`, or `remote desktop from` the client's name and address |
+| 4 | `Program` | `console` or `service` |
+| 5 | `Page` | The settings page, or `User accounts` / `Groups` |
+| 6 | `Setting` | `section/key`; for an account the section is the account name |
+| 7 | `Action` | `added`, `changed` or `removed` |
+| 8 | `OldValue` | The value before; `(none)` when it did not exist, `(hidden)` for a secret |
+| 9 | `NewValue` | The value after, shown the same way |
+
+````spl
+``` Admin changes: who changed which setting or account ```
+index=bpftpserver eventtype=bpftp_events bpftp_event_id=8001
+| spath output=v path=Event.EventData.Data
+| eval User=mvindex(v,0), Machine=mvindex(v,1), Origin=mvindex(v,2), Program=mvindex(v,3), Page=mvindex(v,4), Setting=mvindex(v,5), Action=mvindex(v,6), OldValue=mvindex(v,7), NewValue=mvindex(v,8)
+| table _time, User, Machine, Origin, Program, Page, Setting, Action, OldValue, NewValue
+| sort - _time
+````
+
 ## When named fields arrive
 
 A future server release adds named Event Log fields (`User`, `ClientIP`, `SessionID` and so on). The provider then carries a `Guid` attribute, which the add-on's patterns already accept, and the positions stay the same, so these extractions keep working. A later add-on version will read the names directly.
