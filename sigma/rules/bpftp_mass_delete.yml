@@ -1,0 +1,41 @@
+title: BulletProof FTP Server File Deleted
+id: 47904e47-8e50-4f51-8118-155f7cb947a8
+name: bpftp_file_deleted
+status: experimental
+description: A file was deleted. Used as the base for the mass-delete correlation. Not yet lab-tested.
+author: BuiltBP
+date: 2026-11-30
+tags:
+    - attack.impact
+logsource:
+    product: bpftpserver
+    service: eventlog
+detection:
+    selection:
+        EventID: 3021
+    condition: selection
+falsepositives:
+    - Normal use
+level: informational
+---
+title: BulletProof FTP Server Mass Delete by One User
+id: 244e2c60-86fe-48cc-8e2b-d679c2e17754
+status: experimental
+description: One account deleted 50 or more files in one 10-minute window (fixed windows; see sigma/README.md). Can indicate destructive activity with stolen credentials. File activity events are off by default on the server and must be turned on. Not yet lab-tested.
+author: BuiltBP
+date: 2026-11-30
+tags:
+    - attack.impact
+    - attack.t1485
+correlation:
+    type: event_count
+    rules:
+        - bpftp_file_deleted
+    group-by:
+        - User
+    timespan: 10m
+    condition:
+        gte: 50
+falsepositives:
+    - Cleanup jobs; tune the threshold or exclude those accounts
+level: medium

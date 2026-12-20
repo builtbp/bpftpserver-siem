@@ -1,0 +1,19 @@
+title: BulletProof FTP Server Address Banned
+id: 0b871cea-93bd-4d30-a82f-b4b035217a07
+status: experimental
+description: The server added a client address to its ban list, usually after repeated failed logins. Not yet lab-tested.
+author: BuiltBP
+date: 2026-11-30
+tags:
+    - attack.credential-access
+    - attack.t1110
+logsource:
+    product: bpftpserver
+    service: eventlog
+detection:
+    selection:
+        EventID: 4015
+    condition: selection
+falsepositives:
+    - A legitimate user locked out after mistyping a password
+level: medium

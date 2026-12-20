@@ -1,0 +1,58 @@
+# Sigma rules
+
+> **Not yet lab-tested.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/). They have not yet run in a live SIEM.
+
+[Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
+
+## Rules
+
+| File | Detects | Level |
+| --- | --- | --- |
+| [`bpftp_credential_attacks.yml`](rules/bpftp_credential_attacks.yml) | Brute force: 10+ failed logins for one account from one address in 5 minutes. Password spray: failed logins for 5+ accounts from one address in 10 minutes | high |
+| [`bpftp_mass_download.yml`](rules/bpftp_mass_download.yml) | 100+ finished downloads by one account in 10 minutes | medium |
+| [`bpftp_mass_delete.yml`](rules/bpftp_mass_delete.yml) | 50+ file deletes by one account in 10 minutes | medium |
+| [`bpftp_address_banned.yml`](rules/bpftp_address_banned.yml) | The server banned an address | medium |
+| [`bpftp_license_limited_mode.yml`](rules/bpftp_license_limited_mode.yml) | The license expired and the server is in limited mode | high |
+| [`bpftp_secure_protocol_error.yml`](rules/bpftp_secure_protocol_error.yml) | FTPS (TLS) or SFTP (SSH) errors | low |
+
+Base rules and the correlation rules built on them share a file, so `sigma-cli` can resolve them.
+
+## Time windows
+
+The correlation rules count events in **fixed windows** aligned to the clock (Splunk `bin _time span=5m`, ES|QL `DATE_TRUNC`), which is what the Sigma backends generate. A burst that straddles a window boundary is split in two, so it can stay under the threshold in both halves. Any burst of at least twice the threshold minus one inside one window length always trips the rule, and sustained attacks trip it in every window.
+
+If you need a sliding window in Splunk, replace the `bin` and `stats` lines with `streamstats`, for example for brute force:
+
+````spl
+eventtype="bpftp_events" bpftp_event_id=2003
+| sort 0 _time
+| streamstats time_window=5m count as event_count by bpftp_client_ip bpftp_user
+| where event_count >= 10
+````
+
+The mass-download and mass-delete rules need the server's file activity rows turned on (**Settings > Logging > Events > Windows Event Log**); they are off by default.
+
+## Log source and fields
+
+The rules use their own log source, `product: bpftpserver`, `service: eventlog`, with these field names. They match the named fields a future server release will write. A pipeline maps them to where each SIEM stores them:
+
+| Rule field | Server event position | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) |
+| --- | --- | --- | --- |
+| `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` |
+| `User` | 1 | `bpftp_user` | `winlog.event_data.param1` |
+| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.param2` |
+| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.param3` |
+| `Path` | 4 | `bpftp_path` | `winlog.event_data.param4` |
+| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.param5` |
+| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.param6` |
+| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.param7` |
+
+## Convert
+
+```sh
+pip install -r requirements-dev.txt
+sigma convert -t splunk -p sigma/pipelines/splunk-bpftpserver.yml sigma/rules
+sigma convert -t esql   -p sigma/pipelines/elastic-winlogbeat-bpftpserver.yml sigma/rules
+```
+
+Ready-made output: [`splunk/searches/detections.spl`](../splunk/searches/detections.spl) and [`elastic/esql/detections.esql`](../elastic/esql/detections.esql), regenerated with `tools/convert_sigma.sh`.

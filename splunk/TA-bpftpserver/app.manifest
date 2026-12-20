@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "2.0.0",
+  "info": {
+    "title": "BulletProof FTP Server Add-on",
+    "id": {
+      "group": null,
+      "name": "TA-bpftpserver",
+      "version": "0.1.0"
+    },
+    "author": [
+      {
+        "name": "BuiltBP",
+        "email": null,
+        "company": "BuiltBP"
+      }
+    ],
+    "releaseDate": null,
+    "description": "Field extractions, event types and CIM tags for BulletProof FTP Server Windows Event Log events.",
+    "classification": {
+      "intendedAudience": "IT Operations",
+      "categories": [
+        "Security, Fraud & Compliance"
+      ],
+      "developmentStatus": "Under Development",
+      "developmentStatusDescription": "Draft"
+    },
+    "commonInformationModels": null,
+    "license": {
+      "name": null,
+      "text": null,
+      "uri": null
+    },
+    "privacyPolicy": {
+      "name": null,
+      "text": null,
+      "uri": null
+    },
+    "releaseNotes": {
+      "name": null,
+      "text": null,
+      "uri": null
+    }
+  },
+  "dependencies": null,
+  "tasks": null,
+  "inputGroups": null,
+  "incompatibleApps": null,
+  "platformRequirements": null,
+  "supportedDeployments": [
+    "_standalone",
+    "_distributed"
+  ],
+  "targetWorkloads": [
+    "_search_heads",
+    "_indexers"
+  ]
+}

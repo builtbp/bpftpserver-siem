@@ -1,0 +1,33 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: pip install -r requirements-dev.txt
+      - name: Samples are up to date
+        run: python tools/make_samples.py --check
+      - name: Sigma rules pass every validator
+        run: sigma check --fail-on-error --fail-on-issues sigma/rules
+      - name: Generated queries are up to date
+        run: tools/convert_sigma.sh --check
+      - name: Splunk add-on package passes AppInspect
+        run: |
+          pip install splunk-appinspect==4.4.1
+          python tools/package_splunk_ta.py --out-dir dist
+          splunk-appinspect inspect dist/TA-bpftpserver-*.tgz
+      - name: Tests
+        run: python -m unittest discover -s tests -v

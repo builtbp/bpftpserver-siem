@@ -1,0 +1,27 @@
+# pySigma processing pipeline: BulletProof FTP Server rules -> Splunk with TA-bpftpserver.
+# Use: sigma convert -t splunk -p sigma/pipelines/splunk-bpftpserver.yml sigma/rules
+# NOT YET LAB-TESTED.
+name: BulletProof FTP Server (Splunk, TA-bpftpserver)
+priority: 20
+transformations:
+  - id: bpftp_splunk_fields
+    type: field_name_mapping
+    mapping:
+      EventID: bpftp_event_id
+      User: bpftp_user
+      ClientIP: bpftp_client_ip
+      SessionID: bpftp_session
+      Path: bpftp_path
+      Detail: bpftp_detail
+      Protocol: bpftp_protocol
+      Method: bpftp_auth_method
+    rule_conditions:
+      - type: logsource
+        product: bpftpserver
+  - id: bpftp_splunk_eventtype
+    type: add_condition
+    conditions:
+      eventtype: bpftp_events
+    rule_conditions:
+      - type: logsource
+        product: bpftpserver

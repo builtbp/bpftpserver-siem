@@ -1,0 +1,23 @@
+# Local lab files and secrets: never commit these
+*.local
+*.secret
+secrets/
+.env
+*.pem
+*.key
+
+# Splunk build output
+TA-*.spl
+/dist/
+*.tgz
+splunk/**/local/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc

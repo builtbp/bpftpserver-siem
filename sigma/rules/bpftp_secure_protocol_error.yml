@@ -1,0 +1,18 @@
+title: BulletProof FTP Server FTPS or SFTP Error
+id: c2763f1d-6c05-4bee-946b-6d8a8d0f6645
+status: experimental
+description: An FTPS (TLS) or SFTP (SSH) error, including a certificate that expires within 7 days and could not be renewed. Bursts can indicate scanning or a client misconfiguration. Not yet lab-tested.
+author: BuiltBP
+date: 2026-11-30
+logsource:
+    product: bpftpserver
+    service: eventlog
+detection:
+    selection:
+        EventID:
+            - 6001
+            - 6002
+    condition: selection
+falsepositives:
+    - Old clients that support only weak ciphers
+level: low
