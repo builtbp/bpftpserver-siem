@@ -17,28 +17,29 @@
     "releaseDate": null,
     "description": "Field extractions, event types and CIM tags for BulletProof FTP Server Windows Event Log events.",
     "classification": {
-      "intendedAudience": "IT Operations",
+      "intendedAudience": "IT Professionals",
       "categories": [
-        "Security, Fraud & Compliance"
+        "Security, Fraud & Compliance",
+        "IT Operations"
       ],
-      "developmentStatus": "Under Development",
-      "developmentStatusDescription": "Draft"
+      "developmentStatus": "Beta",
+      "developmentStatusDescription": "splunk/README.md in https://github.com/builtbp/bpftpserver-siem says what was tested."
     },
     "commonInformationModels": null,
     "license": {
-      "name": null,
-      "text": null,
-      "uri": null
+      "name": "Apache License 2.0",
+      "text": "LICENSE",
+      "uri": "https://www.apache.org/licenses/LICENSE-2.0"
     },
     "privacyPolicy": {
-      "name": null,
+      "name": "BuiltBP Privacy Policy",
       "text": null,
-      "uri": null
+      "uri": "https://bpftpserver.com/about/privacy"
     },
     "releaseNotes": {
-      "name": null,
-      "text": null,
-      "uri": null
+      "name": "README",
+      "text": "README.txt",
+      "uri": "https://github.com/builtbp/bpftpserver-siem/tree/main/splunk"
     }
   },
   "dependencies": null,
@@ -51,7 +52,6 @@
     "_distributed"
   ],
   "targetWorkloads": [
-    "_search_heads",
-    "_indexers"
+    "_search_heads"
   ]
 }

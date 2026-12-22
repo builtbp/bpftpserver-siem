@@ -1,0 +1,233 @@
+# README.md in this folder says what was tested.
+# ASimAuthenticationBuiltBPBulletProofFTPServer.yaml is generated from this file by
+# sentinel/tools/build_asim_parsers.py, so make changes here and run it.
+Parser:
+  Title: Authentication ASIM filtering parser for BuiltBP BulletProof FTP Server
+  Version: '0.1.0'
+  LastUpdated: Dec 21, 2026
+Product:
+  Name: BulletProof FTP Server
+Normalization:
+  Schema: Authentication
+  Version: '1.0.0'
+References:
+- Title: ASIM Authentication Schema
+  Link: https://aka.ms/ASimAuthenticationDoc
+- Title: ASIM
+  Link: https://aka.ms/AboutASIM
+Description: |
+  This ASIM parser supports filtering and normalizing BulletProof FTP Server logins, failed logins and logoffs, collected from the Windows Application log to the 'Event' table, to the ASIM Authentication schema.
+Notes: |
+  - Event 2002 is a login, 2003 a failed login and 2004 a logoff. The server also writes 2004 for an FTP client that left without logging in. That text has no session time after "disconnected gracefully." and the parser drops the event.
+  - Logins (2002) and logoffs (2004) are off by default in the server. Turn them on under Settings > Logging > Events > Windows Event Log.
+  - Events 4010, 4011, 4013 and 4016 are not used. They are connections refused before any login, for an address and not for a user. Event 4012 (too many users) is not used either: the server has not checked a password at that point, and when it refuses a login for this reason it writes 2003 too. Event 4014 is reserved and the server does not write it.
+  - The server writes the reason for a failed login as a sentence. It is kept in EventOriginalResultDetails and mapped to EventResultDetails. A reason that fits no ASIM value is "Other".
+  - The server says "unknown account or wrong password" for FTP and FTPS, and "Invalid Password" for an unknown name too on SFTP, so both are "No such user or password".
+  - Only a failed login carries the protocol and the login method, so LogonProtocol and LogonMethod are empty for other events.
+  - The filter srcipaddr_has_any_prefix finds IPv4 addresses only, as in other ASIM parsers.
+  - The filter srchostname_has_any returns nothing, because the events hold no client host name.
+ParserName: vimAuthenticationBuiltBPBulletProofFTPServer
+EquivalentBuiltInParser: _Im_Authentication_BuiltBPBulletProofFTPServer
+ParserParams:
+  - Name: starttime
+    Type: datetime
+    Default: datetime(null)
+  - Name: endtime
+    Type: datetime
+    Default: datetime(null)
+  - Name: username_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: targetappname_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: srcipaddr_has_any_prefix
+    Type: dynamic
+    Default: dynamic([])
+  - Name: srchostname_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: eventtype_in
+    Type: dynamic
+    Default: dynamic([])
+  - Name: eventresultdetails_in
+    Type: dynamic
+    Default: dynamic([])
+  - Name: eventresult
+    Type: string
+    Default: '*'
+  - Name: disabled
+    Type: bool
+    Default: false
+  - Name: pack
+    Type: bool
+    Default: false
+ParserQuery: |
+  let parser = (
+    starttime: datetime=datetime(null),
+    endtime: datetime=datetime(null),
+    username_has_any: dynamic=dynamic([]),
+    targetappname_has_any: dynamic=dynamic([]),
+    srcipaddr_has_any_prefix: dynamic=dynamic([]),
+    srchostname_has_any: dynamic=dynamic([]),
+    eventtype_in: dynamic=dynamic([]),
+    eventresultdetails_in: dynamic=dynamic([]),
+    eventresult: string='*',
+    disabled: bool=false,
+    pack: bool=false
+    )
+  {
+  // -- One value by position, counted from 1, with its XML escapes turned back into characters.
+  // -- The server never changes the order. The <Data> elements can be named or unnamed, empty or self-closed.
+  let Field = (Values: dynamic, Position: int) {
+      replace_strings(
+          tostring(Values[Position - 1]),
+          dynamic(['&lt;', '&gt;', '&quot;', '&apos;', '&amp;']),
+          dynamic(['<', '>', '"', "'", '&']))
+  };
+  // -- Filtering version only: begin
+  // -- True when a value in the list holds a character that XML escapes. The raw text then holds the escape and
+  // -- not the character, so the raw text cannot be used to rule an event out.
+  let NeedsParsing = (Values: dynamic) {
+      strcat_array(Values, ' ') matches regex @'[&<>\x22\x27]'
+  };
+  // -- Filtering version only: end
+  Event
+  | where not(disabled)
+  | where EventLog == 'Application' and Source == 'BulletProof FTP Server' and EventID in (2002, 2003, 2004)
+  // -- Filtering version only: begin
+  | where (isnull(starttime) or TimeGenerated >= starttime)
+      and (isnull(endtime) or TimeGenerated <= endtime)
+  // -- Filtering version only: end
+  | extend
+      EventType = iff(EventID == 2004, 'Logoff', 'Logon'),
+      EventResult = iff(EventID == 2003, 'Failure', 'Success')
+  // -- Filtering version only: begin
+  // -- Pre-filtering: what the event ID or the raw text can already rule out. The exact filters follow the parsing.
+  | where (array_length(eventtype_in) == 0 or EventType in~ (eventtype_in))
+      and (eventresult == '*' or EventResult == eventresult)
+      and (array_length(targetappname_has_any) == 0 or 'BulletProof FTP Server' has_any (targetappname_has_any))
+      and (array_length(srchostname_has_any) == 0) // -- The events hold no client host name.
+      and (array_length(srcipaddr_has_any_prefix) == 0 or has_any_ipv4_prefix(EventData, srcipaddr_has_any_prefix))
+      and (array_length(username_has_any) == 0 or NeedsParsing(username_has_any) or EventData has_any (username_has_any))
+  // -- Filtering version only: end
+  | project
+      TimeGenerated,
+      Computer,
+      EventID,
+      EventType,
+      EventResult,
+      Values = extract_all(@'<Data(?:\s[^>]*?)?(?:/>\s*|>)([^<]*)', EventData),
+      Type,
+      _ItemId,
+      _ResourceId,
+      _SubscriptionId
+  | extend
+      TargetUsername = Field(Values, 1),
+      // -- An IPv6 address can end in a zone, such as "% 5". ASIM wants the address only.
+      SrcIpAddr = tostring(split(Field(Values, 2), '%')[0]),
+      TargetSessionId = Field(Values, 3),
+      EventMessage = Field(Values, 5),
+      LogonProtocol = iff(EventID == 2003, Field(Values, 6), ''),
+      Method = iff(EventID == 2003, Field(Values, 7), ''),
+      Result = iff(EventID == 2003, Field(Values, 8), Field(Values, 7))
+  // -- An FTP client that left without logging in is not a logoff.
+  | where not(EventID == 2004 and EventMessage endswith 'disconnected gracefully.')
+  | extend EventOriginalResultDetails = iff(EventID == 2003, EventMessage, '')
+  // -- Most reasons read "User:[name] was DENIED: reason". The client chooses the name, so take the last match.
+  | extend Reason = extract(@'^User:\[.*\]\s+was DENIED: (.*)$', 1, EventOriginalResultDetails)
+  | extend EventResultDetails = case(
+      EventID != 2003, '',
+      // -- Reasons with their own wording.
+      EventOriginalResultDetails startswith 'Invalid Password submitted for user:', 'No such user or password',
+      EventOriginalResultDetails startswith 'Invalid Public-Key submitted for user:', 'Incorrect key',
+      EventOriginalResultDetails startswith 'SFTP is not enabled for user:', 'Logon violates policy',
+      EventOriginalResultDetails startswith 'SFTP client was DENIED access due to IP Access-Control List.', 'Logon violates policy',
+      EventOriginalResultDetails matches regex @'^DEFEND-ATTACKS: IP:\[[^\]]*\] has surpassed max number of login attempts', 'Logon violates policy',
+      // -- Reasons that follow "was DENIED: ".
+      Reason startswith 'unknown account or wrong password.', 'No such user or password',
+      Reason startswith 'Invalid Account.', 'No such user',
+      Reason startswith 'the public key is no longer valid for this account.', 'Incorrect key',
+      Reason startswith 'the account or its group is disabled.', 'User disabled',
+      Reason startswith 'the account has expired.', 'Account expired',
+      Reason startswith 'the client address is not allowed for this account.', 'Logon violates policy',
+      Reason startswith 'home IP does not match IP:', 'Logon violates policy',
+      Reason startswith 'the account has too many connections.', 'Logon violates policy',
+      Reason startswith 'connection limit reached.', 'Logon violates policy',
+      Reason startswith 'too many sessions from IP:', 'Logon violates policy',
+      Reason startswith 'the account is already connected from another address.', 'Logon violates policy',
+      Reason startswith 'this protocol is not allowed for the account.', 'Logon violates policy',
+      Reason startswith 'SFTP is not enabled for this account.', 'Logon violates policy',
+      Reason startswith 'SFTP is not one of the allowed protocols.', 'Logon violates policy',
+      Reason startswith 'connected, but the account is restricted to only specific protocols', 'Logon violates policy',
+      Reason startswith 'requested authentication method is not authorized.', 'Logon violates policy',
+      Reason startswith 'Requested Authentication:[Public-Key], but not an authorized method', 'Logon violates policy',
+      'Other')
+  // -- Filtering version only: begin
+  // -- Post-filtering: the exact filters, on the parsed values.
+  | where (array_length(username_has_any) == 0 or TargetUsername has_any (username_has_any))
+      and (array_length(srcipaddr_has_any_prefix) == 0 or has_any_ipv4_prefix(SrcIpAddr, srcipaddr_has_any_prefix))
+      and (array_length(eventresultdetails_in) == 0 or EventResultDetails in~ (eventresultdetails_in))
+  | extend ASimMatchingUsername = iff(array_length(username_has_any) == 0, '-', 'TargetUsername')
+  // -- Filtering version only: end
+  | extend
+      LogonMethod = case(
+          isempty(Method), '',
+          Method == 'publickey', 'PKI',
+          Method in ('password', 'keyboard-interactive'), 'Username & Password',
+          'Other'),
+      TargetUsernameType = _ASIM_GetUsernameType(TargetUsername),
+      AdditionalFields = iff(pack, bag_pack('Method', Method, 'Result', Result), dynamic(null))
+  | invoke _ASIM_ResolveDvcFQDN('Computer')
+  | project-rename
+      DvcId = _ResourceId,
+      DvcScopeId = _SubscriptionId,
+      EventUid = _ItemId
+  | extend
+      EventCount = int(1),
+      EventStartTime = TimeGenerated,
+      EventEndTime = TimeGenerated,
+      EventVendor = 'BuiltBP',
+      EventProduct = 'BulletProof FTP Server',
+      EventSchema = 'Authentication',
+      EventSchemaVersion = '1.0.0',
+      EventSubType = 'Remote',
+      EventSeverity = iff(EventResult == 'Failure', 'Low', 'Informational'),
+      EventOriginalType = tostring(EventID),
+      DvcIdType = iff(isnotempty(DvcId), 'AzureResourceId', ''),
+      DvcOs = 'Windows',
+      TargetAppName = 'BulletProof FTP Server',
+      TargetAppType = 'Service'
+  | extend
+      // -- The server is also the system the user logs in to.
+      TargetHostname = DvcHostname,
+      TargetDomain = DvcDomain,
+      TargetDomainType = DvcDomainType,
+      TargetFQDN = DvcFQDN,
+      TargetDvcId = DvcId,
+      TargetDvcIdType = DvcIdType,
+      TargetDvcScopeId = DvcScopeId,
+      TargetDvcOs = DvcOs,
+      // -- Aliases
+      Dvc = coalesce(DvcFQDN, DvcHostname),
+      Dst = coalesce(DvcFQDN, DvcHostname),
+      Src = SrcIpAddr,
+      IpAddr = SrcIpAddr,
+      User = TargetUsername,
+      Application = TargetAppName,
+      LogonTarget = TargetAppName
+  | project-away Computer, EventID, Values, Reason, Method, Result
+  };
+  parser(
+    starttime=starttime,
+    endtime=endtime,
+    username_has_any=username_has_any,
+    targetappname_has_any=targetappname_has_any,
+    srcipaddr_has_any_prefix=srcipaddr_has_any_prefix,
+    srchostname_has_any=srchostname_has_any,
+    eventtype_in=eventtype_in,
+    eventresultdetails_in=eventresultdetails_in,
+    eventresult=eventresult,
+    disabled=disabled,
+    pack=pack
+  )
