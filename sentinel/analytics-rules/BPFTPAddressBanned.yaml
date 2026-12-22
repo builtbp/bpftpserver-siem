@@ -5,7 +5,7 @@ id: 0b871cea-93bd-4d30-a82f-b4b035217a07
 name: BulletProof FTP Server address banned
 description: Identifies addresses that the server banned, or blocked for a time, usually after repeated failed logins. A user who mistyped a password can be banned too. Bans that an administrator adds also count.
 severity: Medium
-status: InPreview
+status: Available
 requiredDataConnectors: []
 queryFrequency: 5m
 queryPeriod: 1d
@@ -27,6 +27,7 @@ query: |
       | where KnownTime > ago(Frequency) and KnownTime <= now();
   // One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So all results share these details.
   let Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));
+  let Total = toscalar(NewEvents | summarize Number = count());
   let First = toscalar(NewEvents | summarize Time = min(TimeGenerated));
   let Last = toscalar(NewEvents | summarize Time = max(TimeGenerated));
   NewEvents
@@ -35,7 +36,7 @@ query: |
       StartTime = min(TimeGenerated),
       EndTime = max(TimeGenerated)
       by Computer, ClientIP
-  | extend Details = substring(strcat_array(Messages, ' | '), 0, 400), FirstEvent = First, LastEvent = Last
+  | extend Details = substring(strcat_array(Messages, ' | '), 0, 400), AllEvents = Total, FirstEvent = First, LastEvent = Last
 entityMappings:
   - entityType: IP
     fieldMappings:
@@ -47,6 +48,7 @@ entityMappings:
         columnName: Computer
 customDetails:
   Details: Details
+  Events: AllEvents
   FirstEvent: FirstEvent
   LastEvent: LastEvent
   Servers: Computer
@@ -59,5 +61,5 @@ incidentConfiguration:
     reopenClosedIncident: false
     lookbackDuration: P1D
     matchingMethod: AnyAlert
-version: 0.1.0
+version: 0.2.0
 kind: Scheduled

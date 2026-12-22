@@ -214,6 +214,23 @@ class Detections(unittest.TestCase):
             alerts = run(RULES[name], rows)
             self.assertEqual([a["Events"] for _, a in alerts], [1] * activities, name)
 
+    def test_an_alert_on_single_events_counts_all_of_them(self):
+        """Sentinel shows each different value of a detail once. So the counts of two results, 1 and 1, would read as 1."""
+        def at(server, number, address="", detail="error"):
+            return {**event(number, ["", address, "", "", detail, "", "failure"]), "Computer": server}
+        ban = "BAN-IP: [-%s] was added to the ban-ip-list."
+        for name, rows in (
+                ("BPFTPSecureProtocolError", [at("ftp01", 6001, "203.0.113.50"), at("ftp01", 6002)]),
+                ("BPFTPSecureProtocolError", [at("ftp01", 6001, "203.0.113.50")] * 4 + [at("ftp02", 6002)] * 3),
+                ("BPFTPAddressBanned", [at("ftp01", 4015, detail=ban % address) for address in ("203.0.113.50", "203.0.113.51", "203.0.113.52")]),
+                ("BPFTPLimitedMode", [at("ftp01", 5002), at("ftp02", 5002)])):
+            rule = RULES[name]
+            with self.subTest(name, events=len(rows)):
+                alerts = [alert for _, alert in run(rule, rows)]
+                self.assertGreater(len(alerts), 1)
+                self.assertEqual({alert[rule["customDetails"]["Events"]] for alert in alerts}, {len(rows)})
+                self.assertEqual(sum(alert["Events"] for alert in alerts), len(rows))
+
     def test_normal_use_that_sigma_leaves_out(self):
         """An SSH client that offers its keys is not an attack, and an allowed address is not a ban."""
         keys = [event(2003, ["user%d" % (n % 6), "203.0.113.50", "", "", "Invalid Public-Key submitted for user:[user%d]" % (n % 6), "SFTP", "publickey", "failure"],

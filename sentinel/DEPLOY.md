@@ -1,6 +1,6 @@
 # Deploy to Microsoft Sentinel
 
-> **Tested in Microsoft Sentinel, on 2026-12-21**, with made-up events. No event has come through the Azure Monitor Agent yet. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 and 22**, also with a real server that the Azure Monitor Agent collects events from. See [What was tested](#what-was-tested).
 
 [`azuredeploy.json`](azuredeploy.json) installs everything in this folder into a workspace that you already have:
 
@@ -41,9 +41,11 @@ The template cannot do one thing for you: Microsoft's own ASIM parsers find the 
 
 The data collection rule collects nothing until you add a server to it.
 
-1. Connect the server to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview), unless it is a virtual machine in Azure.
-2. In the Azure portal, open **Monitor > Data Collection Rules** and the rule `bpftpserver-events-WORKSPACE`. It ends in the name of your workspace. A name with more than 45 characters is cut, and a code follows it.
-3. Under **Resources**, choose **Add** and pick the server. Azure installs the Azure Monitor Agent on it.
+1. Connect the server to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview), unless it is a virtual machine in Azure. In the Azure portal that is **Azure Arc > Machines > Onboard/Create > Onboard existing machines**. The form there also connects SQL Server unless you clear **Connect SQL Server**.
+2. In the Azure portal, open **Monitor > Data Collection Rules**. On the tab **Data collection rules**, open `bpftpserver-events-WORKSPACE`. It ends in the name of your workspace. A name with more than 45 characters is cut, and a code follows it.
+3. Open **Configuration > Resources**, choose **Add**, check the server and choose **Apply**. Azure installs the Azure Monitor Agent on it. The server does not need a restart.
+
+The first events are there after about ten minutes, and later ones within a few minutes.
 
 Does another data collection rule already send the Application log of that server to the same workspace? Then use only one of the two. With both, [every event arrives twice](https://learn.microsoft.com/azure/azure-monitor/vm/data-collection#duplicate-data-warning), and the analytics rules count it twice.
 
@@ -60,13 +62,16 @@ You can deploy again at any time, for example to get a newer version of these fi
 
 ## What was tested
 
-In a Microsoft Sentinel workspace, on 2026-12-21, with the Azure CLI:
+In a Microsoft Sentinel workspace, on 2026-12-21 and 22, with the Azure CLI:
 
 - **First deployment.** The workspace had no function `BPFTPEvents` and had never seen the rules. This worked three times out of three, in less than a minute each time.
 - **Second deployment.** It replaced everything without a conflict. Afterwards the functions, the rules, the workbook and the data collection rule in the workspace were the same as the files here.
 - **Rules switched off.** With `enableRules=false`, all seven rules were there and switched off. The next deployment without it switched them on again.
 - **The workspace.** Its retention, daily cap and tags did not change.
+- **A real server.** A Windows Server 2022 outside Azure, with the Azure Connected Machine agent 1.71 and the Azure Monitor Agent 1.47.1, was added to the data collection rule. BulletProof FTP Server wrote 898 events there. Each one arrived once, 34 seconds to 3 minutes and 19 seconds after it was written, with the same values as in the Windows log. Events of another program in the same log did not arrive.
+- **While the server was connected.** After another deployment the server was still on the rule. When the agent's main process was ended, it started again, and no event was lost or came twice.
+- **The link.** It opens the template in the Azure portal, with a field for the workspace and one for the rules. The form was not sent: the deployments above were done with the Azure CLI.
 
-Not tested yet: the link that opens the template in the portal, and a server that was added to the data collection rule.
+Not tested: a server that is a virtual machine in Azure.
 
 For every change, [`tests/test_sentinel_deployment.py`](../tests/test_sentinel_deployment.py) checks that the template holds exactly the functions, rules and workbook in this folder, that the rules wait for the functions, and that everything goes into the workspace you name. [`build_azuredeploy.py`](tools/build_azuredeploy.py) generates the template from those files.
