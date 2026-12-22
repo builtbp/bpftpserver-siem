@@ -15,7 +15,7 @@ from xml.sax.saxutils import escape
 
 import yaml
 
-from build_azuredeploy import RECORD_FIELDS, parameter_text
+from build_azuredeploy import RECORD_FIELDS, TABLE_COLUMNS, parameter_text
 from kql_lite import INGESTED, UTC, Table, Workspace
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -30,7 +30,7 @@ EVENT_COLUMNS = ("TimeGenerated", "Computer", "EventLog", "Source", "EventID", "
                  "_ItemId", "_ResourceId", "_SubscriptionId")
 
 # The table for the records that the server sends itself.
-RECORD_COLUMNS = ("TimeGenerated", *RECORD_FIELDS, "Type", "_ItemId", "_ResourceId", "_SubscriptionId")
+RECORD_COLUMNS = (*TABLE_COLUMNS, "Type", "_ItemId", "_ResourceId", "_SubscriptionId")
 NUMBERS = itertools.count(1)
 
 # The names the server gives its values, in the fixed order of the event contract.
@@ -123,8 +123,9 @@ def hide(event_id, values, user="keep", ip="keep", path="keep"):
 def record_row(fields, when=None, ingested=None):
     """One row of the table BPFTPServer_CL, from the fields of a record."""
     when = when or dt.datetime.fromisoformat(fields["time"].replace("Z", "+00:00"))
+    fields = {name: value for name, value in fields.items() if name != "time"}
     return {**dict.fromkeys(RECORD_COLUMNS, ""), "computer": "ftp01.example.com", "record_id": "0123456789abcdef-%d" % next(NUMBERS), **fields,
-            "time": when, "TimeGenerated": when, "Type": "BPFTPServer_CL", INGESTED: ingested or when + dt.timedelta(minutes=1)}
+            "event_time": when, "TimeGenerated": when, "Type": "BPFTPServer_CL", INGESTED: ingested or when + dt.timedelta(minutes=1)}
 
 
 def record(event_id, values, when=START, ingested=None, level=4, protocol=""):

@@ -81,9 +81,9 @@ The [notes on the analytics rules](../analytics-rules/README.md#if-the-server-hi
 
 ## Events that the server sent itself
 
-> **Not tested in Azure yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
+> **Tested in Azure with a script in place of the server, on 2026-12-22, and not with a server yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
 
-With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are in the table `BPFTPServer_CL`. It has a column for each field of the server's JSON log. `BPFTPEvents` returns these events in the same columns as the Windows events, so the rules, the workbook and your searches need no change. A few things are different:
+With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are in the table `BPFTPServer_CL`. It has a column for each field of the server's JSON log, with the same name. Only `time` is called `event_time` there, because Azure allows no column with the name `time`. `BPFTPEvents` returns these events in the same columns as the Windows events, so the rules, the workbook and your searches need no change. A few things are different:
 
 | | Windows events | Sent by the server |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 | Event 1000, for example when the server could not start | Yes | No |
 
 - **An event can arrive twice.** When the server gets no answer, it sends the event again. `BPFTPEvents` leaves out the second copy. The ASIM parsers return both, because [Microsoft's rules](https://learn.microsoft.com/azure/sentinel/normalization-develop-parsers) for such a parser forbid it to remove records. Both copies have the same `EventOriginalUid`.
-- **An event can arrive late.** Azure replaces the time of an event that is more than two days old with the time when it arrived. The column `time` of the table keeps the right time. `BPFTPEvents` cannot see that two copies of such an event are the same.
+- **An event can arrive late.** Azure replaces the time of an event that is more than two days old with the time when it arrived. The column `event_time` of the table keeps the right time. `BPFTPEvents` cannot see that two copies of such an event are the same.
 - **Many events need a filter.** To find second copies, `BPFTPEvents` has to compare all the events that it reads. With millions of them, filter by time, `EventID` or `Computer` first. In a test with five million made-up events, a count over one day took one second, and one over all of them 4 to 10. A search for one user without a time took 25 seconds, and a list of the newest 100 without a time failed.
 
 ## Check the events of your own server
@@ -127,7 +127,12 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 - Each filter parameter returns the same events as a filter on the full result.
 - `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.
 
-The events that a server sends itself were tested on Microsoft's query engine only, with rows that were written into the query. No table and no rule in Azure had a part in it:
+The events that a server sends itself were tested without a server. A script sent made-up records to the table, the way the server will:
+
+- **The values.** More than 1,000 records arrived. The table had every value as it was sent, also with accents, quotes, line breaks and a text of 70,000 characters. Only numbers above 9,007,199,254,740,992 lose their last digits. `BPFTPEvents` and the ASIM parsers gave the same values for them as the tests in this repository.
+- **Copies.** 217 records were sent twice. The table had both copies, and `BPFTPEvents` returned each one once.
+
+More was tested on Microsoft's query engine alone, with rows that were written into the query:
 
 - **The same traffic, both ways.** A test build had logged 680 events in its JSON log and in the Windows log. `BPFTPEvents` gave the same values for 679 of them. The other one has a line break in a user name (see the table above).
 - **Hidden values.** 2,106 made-up events, with each combination of kept, hashed and left out names, addresses and paths, gave the values that follow from the server's source. So did the events that a test build had logged with hashes in place of these values.

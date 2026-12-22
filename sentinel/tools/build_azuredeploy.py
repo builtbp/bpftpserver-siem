@@ -29,7 +29,8 @@ XPATH = "Application!*[System[Provider[@Name='BulletProof FTP Server']]]"
 SCHEMA = "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#"
 COLLECTION_TYPE, COLLECTION_VERSION = "Microsoft.Insights/dataCollectionRules", "2024-03-11"
 NESTED_TYPE, NESTED_NAME = "Microsoft.Resources/deployments", "concat('bpftpserver-', uniqueString(%s))" % WORKSPACE
-SHIPPING_PREFIX = "bpftpserver-logshipping-"
+# A rule with an address of its own can have a name of 30 characters, so there is no room for the name of the workspace: the last 13 are a code for it.
+SHIPPING_RULE = "concat('bpftpserver-logs-', uniqueString(parameters('workspaceId')))"
 DURATIONS = {"m": "PT%sM", "h": "PT%sH", "d": "P%sD"}
 # This rule needs the customer's working hours: the first lines of its query. The template fills them in.
 HOURS_RULE = "fa8d8845-70bd-4a6e-94ad-b6289288b6ac"
@@ -42,15 +43,17 @@ let Days = dynamic([1, 2, 3, 4, 5]);
 """
 DAYS = {"Monday to Friday": "1, 2, 3, 4, 5", "Monday to Saturday": "1, 2, 3, 4, 5, 6", "Sunday to Thursday": "0, 1, 2, 3, 4", "Every day": "0, 1, 2, 3, 4, 5, 6"}
 # The records that the server sends itself have these fields: those of its JSON Lines log, and at the end the two that it adds for a
-# collector. The table has a column for each of them, and TimeGenerated, which the collection rule makes from "time".
+# collector.
 RECORD_FIELDS = {
     "time": "datetime", "action": "string", "event_id": "int", "category": "string", "level": "string", "result": "string", "session": "string",
     "protocol": "string", "user": "string", "logged_in": "boolean", "anonymous": "boolean", "group": "string", "client_ip": "string",
     "client_port": "int", "client_host": "string", "auth_method": "string", "command": "string", "path": "string", "target_path": "string",
     "bytes": "long", "duration_ms": "long", "reason": "string", "message": "string", "data": "dynamic", "computer": "string", "record_id": "string"}
 TABLE, STREAM = "BPFTPServer_CL", "Custom-BPFTPServer"
+# The table has a column for each field, and TimeGenerated. Azure refuses a column with the name "time", so that field has another name there.
+TABLE_COLUMNS = {"TimeGenerated": "datetime", **{"event_time" if name == "time" else name: kind for name, kind in RECORD_FIELDS.items()}}
 # What Azure does with a record before it stores it. Lines of the log without an event ID, such as the commands of a client, are left out.
-TRANSFORMATION = "source | where event_id != 0 | extend TimeGenerated = ['time']"
+TRANSFORMATION = "source | where event_id != 0 | extend TimeGenerated = ['time'] | project-rename event_time = ['time']"
 LOG_SHIPPING = "[parameters('logShipping')]"  # The table, its rule and its parsers are there only for those who ask for them.
 SAME_NAME = ("description", "severity", "query", "triggerThreshold", "tactics", "entityMappings", "customDetails",
              "alertDetailsOverride", "eventGroupingSettings", "incidentConfiguration")
@@ -190,7 +193,7 @@ def columns(kinds):
 
 def table():
     """For the records that the server sends itself. "dateTime" is how this API writes the type."""
-    kinds = {name: kind.replace("datetime", "dateTime") for name, kind in {"TimeGenerated": "datetime", **RECORD_FIELDS}.items()}
+    kinds = {name: kind.replace("datetime", "dateTime") for name, kind in TABLE_COLUMNS.items()}
     return {
         "type": WORKSPACE_TYPE + "/tables",
         "apiVersion": "2025-07-01",
@@ -203,7 +206,7 @@ def table():
 def rule_for_log_shipping():
     """Gives the server an address for its records, and says into which table they go."""
     return {**collection_rule(
-        rule_name(SHIPPING_PREFIX), "Direct", "Records that %s sends itself" % PRODUCT,
+        SHIPPING_RULE, "Direct", "Records that %s sends itself" % PRODUCT,
         streamDeclarations={STREAM: {"columns": columns(RECORD_FIELDS)}},
         dataFlows=[{"streams": [STREAM], "destinations": ["workspace"], "transformKql": TRANSFORMATION, "outputStream": "Custom-" + TABLE}]),
         "condition": LOG_SHIPPING}
@@ -237,9 +240,9 @@ def in_the_region_of_the_workspace(resources, outputs):
 
 
 def values_for_the_server():
-    """What the settings page of the server asks for, twice: once from the rule itself, and once from the nested deployment."""
-    rule = "reference(resourceId('%s', %s), '%s')" % (COLLECTION_TYPE, rule_name(SHIPPING_PREFIX), COLLECTION_VERSION)
-    inside = {"ingestionAddress": rule + ".endpoints.logsIngestion", "dataCollectionRuleId": rule + ".immutableId"}
+    """What the settings page of the server asks for, and the name of the rule. Twice: from the rule itself, and from the nested deployment."""
+    rule = "reference(resourceId('%s', %s), '%s')" % (COLLECTION_TYPE, SHIPPING_RULE, COLLECTION_VERSION)
+    inside = {"dataCollectionRuleName": SHIPPING_RULE, "ingestionAddress": rule + ".endpoints.logsIngestion", "dataCollectionRuleId": rule + ".immutableId"}
     outside = {name: "reference(%s).outputs.%s.value" % (NESTED_NAME, name) for name in inside}
     outside["tenantId"] = "subscription().tenantId"
     inside, outside = ({name: {"condition": LOG_SHIPPING, "type": "string", "value": "[%s]" % value} for name, value in values.items()} for values in (inside, outside))

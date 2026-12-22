@@ -178,14 +178,15 @@ class Template(unittest.TestCase):
         def names(workspace):
             """The workbook, the two collection rules and the nested deployment."""
             return [r["name"] for r in deployed(workspace=workspace, logShipping=True)[-3:] + evaluate({**TEMPLATE, "outputs": {}}, {"workspace": workspace})[0][-1:]]
-        self.assertEqual(names("example-workspace")[1:3], ["bpftpserver-events-example-workspace", "bpftpserver-logshipping-example-workspace"])
+        self.assertEqual(names("example-workspace")[1], "bpftpserver-events-example-workspace")
         self.assertEqual(names("w" * 45)[1], "bpftpserver-events-" + "w" * 45)
-        self.assertEqual(names("w" * 40)[2], "bpftpserver-logshipping-" + "w" * 40)
         # A name can have 64 characters, so the long names of workspaces must differ in what is left of them.
-        for start in ("workspace", "w" * 39, "w" * 40, "w" * 44, "w" * 45, "w" * 62):
-            for first, second in zip(names(start + "1"), names(start + "2")):
+        # Azure takes only 30 for a rule with an address of its own, and only letters, digits and "-".
+        for start in ("workspace", "w" * 44, "w" * 45, "w" * 62):
+            for first, second, most in zip(names(start + "1"), names(start + "2"), (64, 64, 30, 64)):
                 self.assertNotEqual(first, second)
-                self.assertLessEqual(len(first), 64, first)
+                self.assertLessEqual(len(first), most, first)
+                self.assertRegex(first, "^[A-Za-z0-9][A-Za-z0-9-]+[A-Za-z0-9]$")
 
     def test_functions(self):
         sources = {"BPFTPEvents": ("", (SENTINEL / "parsers" / "BPFTPEvents.kql").read_text(encoding="utf-8"))}
@@ -258,7 +259,7 @@ class Template(unittest.TestCase):
         self.assertEqual([r["name"] for r in self.resources if r not in without], [
             "example-workspace/BPFTPServer_CL",
             *("example-workspace/%s%sBuiltBPBulletProofFTPServerLogShipping" % pair for pair in itertools.product(("ASim", "vim"), ("Authentication", "FileEvent"))),
-            "bpftpserver-logshipping-example-workspace"])
+            self.collections[1]["name"]])
         self.assertEqual(outputs, {})
 
     def test_the_table_has_a_column_for_every_field(self):
@@ -272,18 +273,18 @@ class Template(unittest.TestCase):
                  for line in (ROOT / "samples" / "json-log" / (name + ".jsonl")).read_text(encoding="utf-8").splitlines()]
         self.assertGreater(len(lines), 100)
         kinds = {"string": str, "int": int, "long": int, "boolean": bool, "dynamic": dict, "dateTime": str}
-        self.assertEqual(set().union(*lines) | {"TimeGenerated", "computer", "record_id"}, set(columns))
+        self.assertEqual(set().union(*lines) | {"computer", "record_id"}, set(build_azuredeploy.RECORD_FIELDS))
         for line in lines:
             for name, value in line.items():
-                self.assertIs(type(value), kinds[columns[name]], name)
+                self.assertIs(type(value), kinds[columns["event_time" if name == "time" else name]], name)
         for name, kind in columns.items():
-            # Microsoft's rules for a name.
+            # Microsoft's rules for a name. "time" is not in its documentation, but Azure refuses it.
             self.assertRegex(name, "^[A-Za-z][A-Za-z0-9_]{0,44}$")
-            self.assertNotIn(name.lower(), ("_resourceid", "id", "_subscriptionid", "tenantid", "type", "uniqueid", "title"))
+            self.assertNotIn(name.lower(), ("_resourceid", "id", "_subscriptionid", "tenantid", "type", "uniqueid", "title", "time"))
         # What the server sends. The table's API and the one of the rule write the type of a time in two ways.
         (stream,) = rule["properties"]["streamDeclarations"].values()
         sent = {c["name"]: c["type"].replace("datetime", "dateTime") for c in stream["columns"]}
-        self.assertEqual({"TimeGenerated": "dateTime", **sent}, columns)
+        self.assertEqual({"TimeGenerated": "dateTime", "event_time": sent.pop("time"), **sent}, columns)
 
     def test_the_rule_for_log_shipping(self):
         rule = self.collections[1]
@@ -296,11 +297,11 @@ class Template(unittest.TestCase):
         rows = [{**dict.fromkeys(names, ""), "time": dt.datetime(2026, 12, 22, 9, number), "event_id": number} for number in (0, 7)]
         found = Workspace({"source": Table(names, rows)}).query(query)
         self.assertEqual(sorted(found.columns), sorted(c["name"] for c in self.tables[0]["properties"]["schema"]["columns"]))
-        self.assertEqual([(r["event_id"], r["TimeGenerated"]) for r in found.rows], [(7, rows[1]["time"])])
+        self.assertEqual([(r["event_id"], r["TimeGenerated"], r["event_time"]) for r in found.rows], [(7, rows[1]["time"], rows[1]["time"])])
 
     def test_the_outputs_are_what_the_server_asks_for(self):
-        name = "bpftpserver-logshipping-example-workspace"
-        self.assertEqual(self.outputs, {"ingestionAddress": "address of " + name, "dataCollectionRuleId": "ID of " + name,
+        name = self.collections[1]["name"]
+        self.assertEqual(self.outputs, {"ingestionAddress": "address of " + name, "dataCollectionRuleId": "ID of " + name, "dataCollectionRuleName": name,
                                         "tenantId": "ID of the tenant", "streamName": "Custom-BPFTPServer"})
         guide = (SENTINEL / "DEPLOY.md").read_text(encoding="utf-8")
         for name in self.outputs:

@@ -185,7 +185,7 @@
               "type": "dateTime"
             },
             {
-              "name": "time",
+              "name": "event_time",
               "type": "dateTime"
             },
             {
@@ -1299,7 +1299,7 @@
             {
               "type": "Microsoft.Insights/dataCollectionRules",
               "apiVersion": "2024-03-11",
-              "name": "[concat('bpftpserver-logshipping-', if(greater(length(parameters('workspace')), 40), concat(take(parameters('workspace'), 26), '-', uniqueString(parameters('workspaceId'))), parameters('workspace')))]",
+              "name": "[concat('bpftpserver-logs-', uniqueString(parameters('workspaceId')))]",
               "location": "[parameters('region')]",
               "kind": "Direct",
               "properties": {
@@ -1422,7 +1422,7 @@
                     "destinations": [
                       "workspace"
                     ],
-                    "transformKql": "source | where event_id != 0 | extend TimeGenerated = ['time']",
+                    "transformKql": "source | where event_id != 0 | extend TimeGenerated = ['time'] | project-rename event_time = ['time']",
                     "outputStream": "Custom-BPFTPServer_CL"
                   }
                 ],
@@ -1439,15 +1439,20 @@
             }
           ],
           "outputs": {
+            "dataCollectionRuleName": {
+              "condition": "[parameters('logShipping')]",
+              "type": "string",
+              "value": "[concat('bpftpserver-logs-', uniqueString(parameters('workspaceId')))]"
+            },
             "ingestionAddress": {
               "condition": "[parameters('logShipping')]",
               "type": "string",
-              "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', concat('bpftpserver-logshipping-', if(greater(length(parameters('workspace')), 40), concat(take(parameters('workspace'), 26), '-', uniqueString(parameters('workspaceId'))), parameters('workspace')))), '2024-03-11').endpoints.logsIngestion]"
+              "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', concat('bpftpserver-logs-', uniqueString(parameters('workspaceId')))), '2024-03-11').endpoints.logsIngestion]"
             },
             "dataCollectionRuleId": {
               "condition": "[parameters('logShipping')]",
               "type": "string",
-              "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', concat('bpftpserver-logshipping-', if(greater(length(parameters('workspace')), 40), concat(take(parameters('workspace'), 26), '-', uniqueString(parameters('workspaceId'))), parameters('workspace')))), '2024-03-11').immutableId]"
+              "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', concat('bpftpserver-logs-', uniqueString(parameters('workspaceId')))), '2024-03-11').immutableId]"
             }
           }
         }
@@ -1455,6 +1460,11 @@
     }
   ],
   "outputs": {
+    "dataCollectionRuleName": {
+      "condition": "[parameters('logShipping')]",
+      "type": "string",
+      "value": "[reference(concat('bpftpserver-', uniqueString(resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))))).outputs.dataCollectionRuleName.value]"
+    },
     "ingestionAddress": {
       "condition": "[parameters('logShipping')]",
       "type": "string",

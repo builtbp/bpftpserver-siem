@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
 
 import build_asim_parsers  # noqa: E402
-from build_azuredeploy import RECORD_FIELDS  # noqa: E402
+from build_azuredeploy import RECORD_FIELDS, TABLE_COLUMNS  # noqa: E402
 from kql_lite import INGESTED, KqlError, Table, Workspace, has, has_any_ipv4_prefix  # noqa: E402
 from offline_workspace import (  # noqa: E402
     MESSAGE_IDS, PARSERS, START, event, hash_of, hide, load_parser, names_for, open_workspace, record, record_row, sample_events, sample_records, username_type)
@@ -394,7 +394,7 @@ class ServerRecords(unittest.TestCase):
     def test_the_function_and_the_table_have_the_same_types(self):
         """Microsoft's engine makes two columns of one that has two types."""
         text = re.search(r"datatable\((TimeGenerated.*?)\) \[\]", (PARSERS / "BPFTPEvents.kql").read_text(encoding="utf-8"), re.DOTALL).group(1)
-        table = {"TimeGenerated": "datetime", **{name: kind.replace("boolean", "bool") for name, kind in RECORD_FIELDS.items()}}
+        table = {name: kind.replace("boolean", "bool") for name, kind in TABLE_COLUMNS.items()}
         for name, kind in (item.split(": ") for item in re.split(r",\s+", text)):
             self.assertEqual(table[name], kind, name)
 
