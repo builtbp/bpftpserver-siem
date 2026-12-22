@@ -4,7 +4,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 
 > **Tested in part.** From 2026-12-17 to 2026-12-19, with Splunk Enterprise and Universal Forwarder 10.6.2.5 and lab builds of the server. Logins, uploads, downloads and failed logins over FTP, FTPS and SFTP arrived with their fields, and six of the seven searches in [`searches/detections.spl`](searches/detections.spl) returned the expected rows from real traffic.
 >
-> - Not run in Splunk yet: limited mode (5002), admin changes (8001), what is new in add-on 0.2.0 (sizes, results and the admin change fields), and the [two exceptions](../sigma/README.md#rules) in the detection searches. The add-on's patterns and rules gave the right values for all 861 Windows events of the [Elastic recipe test](../.github/workflows/elastic-recipe.yml), worked out outside Splunk.
+> - Not run in Splunk yet: limited mode (5002), admin changes (8001), what is new in add-on 0.2.0 (sizes, results and the admin change fields), and the [two exceptions](../sigma/README.md#rules) in the detection searches. The add-on's patterns and rules gave the right values for every Windows event of the [Elastic recipe test](../.github/workflows/elastic-recipe.yml), worked out outside Splunk.
 > - The Common Information Model fields and tags have not been checked against a data model.
 
 | Path | What it is | Where it goes |
