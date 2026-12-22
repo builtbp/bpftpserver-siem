@@ -4,8 +4,8 @@
     python sentinel/tools/build_analytics_rules.py          rewrite the generated files
     python sentinel/tools/build_analytics_rules.py --check  fail if they are out of date
 
-The event IDs, thresholds, time windows, group-by fields, severity and ATT&CK tags come from
-sigma/rules. RULES below holds what Sigma does not say. The script stops at anything in a Sigma
+The event IDs, exceptions, thresholds, time windows, group-by fields, severity and ATT&CK tags
+come from sigma/rules. RULES below holds what Sigma does not say. The script stops at anything in a Sigma
 rule that it cannot convert. sentinel/analytics-rules/README.md explains the queries.
 Needs PyYAML (requirements-dev.txt).
 """
@@ -34,8 +34,8 @@ OUTPUT = ROOT / "sentinel" / "analytics-rules"
 RULES = {
     "0b871cea-93bd-4d30-a82f-b4b035217a07": {
         "file": "BPFTPAddressBanned",
-        "description": "Identifies addresses that the server added to its ban list, usually after repeated failed logins. "
-                       "A user who mistyped a password can be banned too. Changes that an administrator makes to the list also count.",
+        "description": "Identifies addresses that the server banned, or blocked for a time, usually after repeated failed logins. "
+                       "A user who mistyped a password can be banned too. Bans that an administrator adds also count.",
         "every": "5m",
         "by": ["Computer", "ClientIP"],
         "details": {"Servers": "Computer", "Details": "Details"},
@@ -109,6 +109,7 @@ HEADER = """\
 LOOK_BACK = "1d"
 SEVERITY = {"informational": "Informational", "low": "Low", "medium": "Medium", "high": "High", "critical": "High"}
 COLUMNS = {"Path": "FilePath"}  # Sigma field -> BPFTPEvents column, where the two differ.
+UNLIKE = {"": "!~", "contains": "!contains"}  # Sigma modifier of an exception -> KQL operator. All ignore case.
 PROPER_NAMES = {"BulletProof", "FTP", "Server", "FTPS", "SFTP"}
 ENTITIES = (("Account", "FullName", "User"), ("IP", "Address", "ClientIP"), ("Host", "FullName", "Computer"))
 
@@ -169,17 +170,20 @@ def stop(rule, why):
     raise SystemExit("%s: %s" % (rule["title"], why))
 
 
-def event_ids(rule):
-    """The event IDs of a Sigma rule that selects on EventID and nothing else."""
-    detection = rule["detection"]
-    if set(detection) != {"selection", "condition"} or detection["condition"] != "selection" or set(detection["selection"]) != {"EventID"}:
-        stop(rule, "this script can convert a selection on EventID only")
-    ids = detection["selection"]["EventID"]
-    return ids if isinstance(ids, list) else [ids]
-
-
-def events_filter(ids):
-    return "EventID == %d" % ids[0] if len(ids) == 1 else "EventID in (%s)" % ", ".join(str(i) for i in ids)
+def events_filter(rule):
+    """The KQL condition for the events that a Sigma rule selects: by EventID, less its exceptions."""
+    exceptions = {name: part for name, part in rule["detection"].items() if name not in ("selection", "condition")}
+    selection, condition = rule["detection"]["selection"], rule["detection"]["condition"]
+    if set(selection) != {"EventID"} or condition != " and not ".join(["selection", *exceptions]):
+        stop(rule, "this script can convert a selection on EventID, and exceptions to it, only")
+    ids = selection["EventID"]
+    parts = ["EventID in (%s)" % ", ".join(map(str, ids)) if isinstance(ids, list) else "EventID == %d" % ids]
+    for name, part in exceptions.items():
+        (field, _, modifier), value = next(iter(part)).partition("|"), next(iter(part.values()))
+        if len(part) != 1 or modifier not in UNLIKE or not re.fullmatch(r"[^'*?\\]+", str(value)):
+            stop(rule, "this script can convert an exception with one plain value only: " + name)
+        parts.append("%s %s '%s'" % (COLUMNS.get(field, field), UNLIKE[modifier], value))
+    return " and ".join(parts)
 
 
 def as_list(columns):
@@ -189,7 +193,7 @@ def as_list(columns):
 def single_query(rule, settings):
     """The query for a rule on single events, and the columns it returns."""
     columns = {"Events": "count()", "StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)", "Details": "make_set(Detail, 10)"}
-    query = SINGLE_QUERY.format(every=settings["every"], look_back=LOOK_BACK, events=events_filter(event_ids(rule)),
+    query = SINGLE_QUERY.format(every=settings["every"], look_back=LOOK_BACK, events=events_filter(rule),
                                 columns=as_list(columns), by=", ".join(settings["by"]))
     return query, [*settings["by"], *columns]
 
@@ -200,8 +204,8 @@ def count_query(rule, settings, named):
     kind, condition = correlation["type"], dict(correlation["condition"])
     threshold, field = condition.pop("gte", None), condition.pop("field", None)
     if set(correlation) != {"type", "rules", "group-by", "timespan", "condition"} or condition or threshold is None \
-            or (kind, field is None) not in (("event_count", True), ("value_count", False)):
-        stop(rule, "this script can convert event_count and value_count with gte only")
+            or (kind, field is None) not in (("event_count", True), ("value_count", False)) or len(correlation["rules"]) != 1:
+        stop(rule, "this script can convert event_count and value_count of one rule, with gte only")
     window = correlation["timespan"]
     if not re.fullmatch(r"\d+[mh]", window) or int(window[:-1]) * {"m": 1, "h": 60}[window[-1]] > 12 * 60:
         stop(rule, "the window %s is not in minutes or hours, or too long for a look-back of %s" % (window, LOOK_BACK))
@@ -214,7 +218,7 @@ def count_query(rule, settings, named):
     columns.update({"StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)"}, **settings["add"], Servers="make_set(Computer, 20)")
     query = COUNT_QUERY.format(
         every=settings["every"], look_back=LOOK_BACK, window=window, threshold=threshold,
-        events=events_filter([i for name in correlation["rules"] for i in event_ids(named[name])]),
+        events=events_filter(named[correlation["rules"][0]]),
         filled=" and ".join("isnotempty(%s)" % name for name in by + [field] * bool(field)),
         columns=as_list(columns), by=", ".join(by), total=total)
     return query, ["WindowStart", *by, *columns]

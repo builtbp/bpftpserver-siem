@@ -101,6 +101,17 @@ class RuleFiles(unittest.TestCase):
                     self.assertIn(" = count_distinct(%s),\n" % counted if counted else " = count(),\n    SeenBefore", query)
                     self.assertTrue(rule["description"].count(str(correlation["condition"]["gte"])) == 1)
 
+    def test_a_sigma_rule_that_cannot_be_converted_is_an_error(self):
+        """Dropping an exception without a word would make a rule raise false alarms."""
+        good = {"selection": {"EventID": 4015}, "filter_x": {"Detail|contains": "[+"}, "condition": "selection and not filter_x"}
+        convert = lambda detection: build_analytics_rules.events_filter({"title": "A rule", "detection": detection})  # noqa: E731
+        self.assertEqual(convert(good), "EventID == 4015 and Detail !contains '[+'")
+        for change in ({"condition": "selection"}, {"condition": "selection or filter_x"}, {"selection": {"EventID": 4015, "User": "admin"}},
+                       {"filter_x": {"Detail|endswith": "x"}}, {"filter_x": {"Detail": "a*"}}, {"filter_x": {"Detail": ["a", "b"]}},
+                       {"filter_x": {"Detail": "a", "User": "b"}}):
+            with self.subTest(change), self.assertRaises(SystemExit):
+                convert({**good, **change})
+
     def test_microsofts_format(self):
         """https://learn.microsoft.com/azure/sentinel/isv/sentinel-analytic-rules-creation"""
         for name, rule in RULES.items():
@@ -192,6 +203,15 @@ class Detections(unittest.TestCase):
         for name, activities in (("BPFTPAddressBanned", 1), ("BPFTPLimitedMode", 1), ("BPFTPSecureProtocolError", 2)):
             alerts = run(RULES[name], rows)
             self.assertEqual([a["Events"] for _, a in alerts], [1] * activities, name)
+
+    def test_normal_use_that_sigma_leaves_out(self):
+        """An SSH client that offers its keys is not an attack, and an allowed address is not a ban."""
+        keys = [event(2003, ["user%d" % (n % 6), "203.0.113.50", "", "", "Invalid Public-Key submitted for user:[user%d]" % (n % 6), "SFTP", "publickey", "failure"],
+                      START + n * dt.timedelta(seconds=2)) for n in range(72)]
+        self.assertEqual((run(BRUTE_FORCE, keys), run(SPRAY, keys)), ([], []))
+        for mark, alerts in (("+", 0), ("-", 1), ("!", 1)):
+            row = event(4015, ["", "", "", "", "BAN-IP: [%s203.0.113.50] was added to the ban-ip-list." % mark, "", ""])
+            self.assertEqual(len(run(RULES["BPFTPAddressBanned"], [row])), alerts, mark)
 
     def test_what_an_alert_shows(self):
         rows = [failed_login(START + n * dt.timedelta(seconds=10), server="ftp0%d.example.com" % (n % 2)) for n in range(12)]
