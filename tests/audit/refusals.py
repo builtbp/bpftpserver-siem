@@ -2,9 +2,11 @@
 
     python refusals.py changes       changes by an account that may only read
     python refusals.py reads         a download and a folder change by an account that may do neither
-    python refusals.py connections   connections from an address that is banned, blocked or already connected,
-                                     and a login when the server is full
+    python refusals.py connections   connections from an address that is banned or already connected, and a login
+                                     when the server is full
     python refusals.py closed        a connection while the server is closed to new ones
+
+Blocking an address that connects too often (events 4010 and 4015) is not here: the free trial does not have it.
 """
 import ftplib
 import io
@@ -64,12 +66,7 @@ def connections():
     inside = login("recipe-user")
     refused("second connection from the same address", connect)
     refused("banned address", connect, "127.0.0.2")
-    refused("login when the server is full", login, "recipe-user", "127.0.0.4")
-    for _ in range(3):
-        connect("127.0.0.3").close()
-    refused("4th connection, one more than allowed", connect, "127.0.0.3")
-    refused("5th connection, while blocked", connect, "127.0.0.3")
-    refused("6th connection, while blocked", connect, "127.0.0.3")
+    refused("login when the server is full", login, "recipe-user", "127.0.0.3")
     inside.quit()
 
 

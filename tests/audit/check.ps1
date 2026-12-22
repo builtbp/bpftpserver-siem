@@ -1,6 +1,6 @@
 # Runs the two scripts of audit/ as a customer would, and compares their output with the events in the
 # Windows log. Works in Windows PowerShell 5.1 and in PowerShell 7.
-param([int[]]$Needed = (2002, 2003, 2004, 3002, 3003, 3012, 3013, 3021, 3022, 3023, 4002, 4003, 4004, 4005, 4006, 4010, 4011, 4012, 4013, 4015, 4016))
+param([int[]]$Needed = (2002, 2003, 2004, 3002, 3003, 3012, 3013, 3021, 3022, 3023, 4002, 4003, 4004, 4005, 4006, 4011, 4012, 4013, 4016))
 $ErrorActionPreference = 'Stop'
 $audit = Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'audit'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('audit-' + [guid]::NewGuid().ToString('N'))
@@ -13,7 +13,6 @@ $events = @()
 do { $before = $events.Count; Start-Sleep 4; $events = @(Get-WinEvent -FilterHashtable $filter) } until ($events.Count -eq $before)
 $byId = $events | Group-Object Id -AsHashTable
 $refusals = @($events | Where-Object { $_.Id -ge 4001 -and $_.Id -le 4016 })
-$tried = @($events | Where-Object { $_.Id -eq 2001 })
 $bad = 0
 
 # The count: the same Event IDs and numbers.
@@ -45,8 +44,6 @@ $sum.GetEnumerator() | Sort-Object Name | ForEach-Object { '{0,5} rows  {1}' -f 
 $rows | Where-Object { $_.EventID -in 3002, 3003, 3012, 3013 } | ForEach-Object { '  {0} {1,-8} {2}' -f $_.EventID, $_.Result, (Split-Path $_.Path -Leaf) }
 'Refusals, newest first: Event ID, user, address, path, detail'
 $refusals | ForEach-Object { $v = @($_.Properties.Value); '  {0}  {1}' -f $_.Id, (($v[0], $v[1], $v[3], $v[4]) -join ' | ') }
-'Connections (2001) by address'
-$tried | Group-Object { $_.Properties[1].Value } | ForEach-Object { '  {0,3}  {1}' -f $_.Count, $_.Name }
 foreach ($id in $Needed) { if (-not $byId.ContainsKey($id)) { $bad++; "WRONG: no event $id" } }
 $csv = [IO.File]::ReadAllText((Join-Path $work 'bpftpserver-events.csv'))
 if (-not $env:RECIPE_PASSWORD -or $csv.Contains($env:RECIPE_PASSWORD)) { throw 'the password is in the CSV file' }

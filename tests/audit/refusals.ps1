@@ -23,7 +23,7 @@ Start-Traffic changes
 Set-Setting bpftpserver-users.ini recipe-reader Attr0=WL
 Start-Traffic reads
 
-Set-Setting bpftpserver.ini FtpServer MaxUser=1 SameIPconnection=1 Hammer_BlockIP=1 Hammer_MaxConnections=3
+Set-Setting bpftpserver.ini FtpServer MaxUser=1 SameIPconnection=1
 Set-Setting bpftpserver.ini BannedIP IP0=-127.0.0.2
 Start-Traffic connections
 
