@@ -556,6 +556,11 @@ class NewCountry(unittest.TestCase):
         self.assertEqual(self.runs([self.login(0.2, self.NORWAY), self.login(0.4, self.BRAZIL)]), [])
         self.assertEqual(self.runs([self.login(0.2, self.NORWAY), self.login(1.4, self.BRAZIL)]), [(2, "ftp01", "alice", "Brazil", "Norway", 1)])
 
+    def test_a_login_that_arrives_exactly_at_a_run(self):
+        """That run is the first to see it, so for the next one it is an earlier login."""
+        rows = [self.login(-5, self.NORWAY, late=0), self.login(-4.5, self.BRAZIL)]
+        self.assertEqual(self.runs(rows), [(-4, "ftp01", "alice", "Brazil", "Norway", 1)])
+
     def test_the_rule_forgets_after_14_days(self):
         rows = [self.login(-24 * 14 - 1, self.BRAZIL), self.login(-24, self.NORWAY), self.login(0.5, self.BRAZIL)]
         self.assertEqual(self.runs(rows)[-1], (1, "ftp01", "alice", "Brazil", "Norway", 1))
