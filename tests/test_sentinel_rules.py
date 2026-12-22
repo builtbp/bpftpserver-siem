@@ -7,6 +7,7 @@ Needs PyYAML. Run: python3 -m unittest discover -s tests
 """
 
 import datetime as dt
+import json
 import pathlib
 import random
 import re
@@ -220,6 +221,18 @@ class Detections(unittest.TestCase):
         self.assertEqual((alert["User"], alert["ClientIP"], alert["FailedLogins"], alert["Protocols"], sorted(alert["Servers"])),
                          ("admin", "203.0.113.50", 12, ["FTP"], ["ftp00.example.com", "ftp01.example.com"]))
         self.assertEqual((alert["StartTime"], alert["EndTime"]), (START, START + dt.timedelta(seconds=110)))
+
+    def test_the_details_of_an_alert_fit(self):
+        """Sentinel drops what goes beyond 2 KB. In a test, a list of 45 long account names was missing from the alert."""
+        names = ["a-rather-long-account-name-for-this-test-%02d@example.com" % n for n in range(45)]
+        messages = ["The TLS handshake with 203.0.113.50 failed: no shared cipher. Client number %03d. " % n + "x" * 120 for n in range(12)]
+        errors = RULES["BPFTPSecureProtocolError"]
+        for rule, rows in ((SPRAY, [failed_login(START, user=name) for name in names]),
+                           (errors, [event(6001, ["", "203.0.113.50", "7", "", text, "", "failure"], START) for text in messages])):
+            (_, alert), = run(rule, rows)
+            details = {name: alert[column] for name, column in rule["customDetails"].items()}
+            self.assertLess(len(json.dumps(details)), 2048, rule["name"])
+            self.assertTrue(all(details.values()), rule["name"])
 
     def test_logins_without_a_name_are_not_an_account(self):
         rows = [failed_login(START, user="") for _ in range(20)]

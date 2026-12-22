@@ -31,6 +31,7 @@ OUTPUT = ROOT / "sentinel" / "analytics-rules"
 #   add          for a rule that counts: more columns
 #   title        for a rule that counts: what follows the rule's name in the title of an alert
 #   details      shown in the alert: name -> column
+# Sentinel drops the details of an alert that go beyond 2 KB, a long list as a whole. So the lists are short.
 RULES = {
     "0b871cea-93bd-4d30-a82f-b4b035217a07": {
         "file": "BPFTPAddressBanned",
@@ -58,7 +59,7 @@ RULES = {
                        "Someone may be trying common passwords on many accounts. Several users behind one address can look the same.",
         "every": "5m",
         "total": "AccountCount",
-        "add": {"FailedLogins": "count()", "Accounts": "make_set(User, 50)"},
+        "add": {"FailedLogins": "count()", "Accounts": "make_set(User, 20)"},
         "details": {"Accounts": "Accounts", "AccountCount": "AccountCount", "FailedLogins": "FailedLogins", "Servers": "Servers"},
         "title": "from {{ClientIP}}",
     },
@@ -194,7 +195,7 @@ def as_list(columns):
 
 def single_query(rule, settings):
     """The query for a rule on single events, and the columns it returns."""
-    columns = {"Events": "count()", "StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)", "Details": "make_set(Detail, 10)"}
+    columns = {"Events": "count()", "StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)", "Details": "make_set(Detail, 5)"}
     query = SINGLE_QUERY.format(every=settings["every"], look_back=LOOK_BACK, events=events_filter(rule),
                                 columns=as_list(columns), by=", ".join(settings["by"]))
     return query, [*settings["by"], *columns]

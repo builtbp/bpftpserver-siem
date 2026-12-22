@@ -27,7 +27,7 @@ query: |
       Events = count(),
       StartTime = min(TimeGenerated),
       EndTime = max(TimeGenerated),
-      Details = make_set(Detail, 10)
+      Details = make_set(Detail, 5)
       by Computer
 entityMappings:
   - entityType: Host
