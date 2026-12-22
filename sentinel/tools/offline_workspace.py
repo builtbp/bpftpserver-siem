@@ -12,6 +12,7 @@ from xml.sax.saxutils import escape
 
 import yaml
 
+from build_azuredeploy import parameter_text
 from kql_lite import INGESTED, UTC, Table, Workspace
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -31,6 +32,7 @@ ACTIVITY = ("User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"
 LOGIN_FAILED = ("User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result")
 ADMIN_CHANGE = ("User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue")
 MESSAGE_IDS = (0, 1000, 5002, 6010, 6011)
+LEVELS = {2: "Error", 3: "Warning", 4: "Information"}
 
 
 def names_for(event_id):
@@ -49,12 +51,12 @@ def event_data(event_id, values, named=True, quote='"', closed=False, gap="", wr
     return wrapper[0] + gap + gap.join(parts) + gap + wrapper[1]
 
 
-def event(event_id, values, when=START, ingested=None, data=None, **form):
+def event(event_id, values, when=START, ingested=None, data=None, level=4, **form):
     """One row of the Event table. The values follow the event contract, in order."""
     row = dict.fromkeys(EVENT_COLUMNS, "")
     row.update({
         "TimeGenerated": when, "Computer": "ftp01.example.com", "EventLog": "Application", "Source": PROVIDER,
-        "EventID": event_id, "EventLevel": 4, "EventLevelName": "Information", "EventCategory": 0, "Type": "Event",
+        "EventID": event_id, "EventLevel": level, "EventLevelName": LEVELS[level], "EventCategory": 0, "Type": "Event",
         "EventData": event_data(event_id, values, **form) if data is None else data,
         "RenderedDescription": "rendered text",
         INGESTED: ingested or when + dt.timedelta(minutes=1),
@@ -67,12 +69,10 @@ def sample_events(name):
     rows, expected = [], []
     space = "{http://schemas.microsoft.com/win/2004/08/events/event}"
     for line in (SAMPLES / name).read_text(encoding="utf-8").splitlines():
-        if not line:
-            continue
         system, data = ElementTree.fromstring(line)
         event_id = int(system.find(space + "EventID").text)
         when = dt.datetime.fromisoformat(system.find(space + "TimeCreated").get("SystemTime")[:19] + "+00:00")
-        row = event(event_id, [], when, data=re.search(r"<EventData>.*</EventData>", line).group())
+        row = event(event_id, [], when, data=re.search(r"<EventData>.*</EventData>", line).group(), level=int(system.find(space + "Level").text))
         row["Computer"] = system.find(space + "Computer").text
         rows.append(row)
         expected.append((event_id, [d.text or "" for d in data]))
@@ -100,13 +100,6 @@ def load_parser(name):
     return yaml.safe_load((PARSERS / (name + ".yaml")).read_text(encoding="utf-8"))
 
 
-def parameter_text(params):
-    """The ParserParams of an ASIM parser as KQL, the way a saved function takes them."""
-    def default(p):
-        return "'%s'" % p["Default"] if p["Type"] == "string" else str(p["Default"]).lower()
-    return "(%s)" % ", ".join("%s: %s=%s" % (p["Name"], p["Type"], default(p)) for p in params)
-
-
 def open_workspace(rows, now=None):
     """A workspace with these rows in the Event table. Row n gets the _ItemId "item-n", counted from 0."""
     rows = [{**row, "_ItemId": "item-%d" % number} for number, row in enumerate(rows)]
@@ -116,5 +109,5 @@ def open_workspace(rows, now=None):
     workspace.add_function("BPFTPEvents", "()", (PARSERS / "BPFTPEvents.kql").read_text(encoding="utf-8"))
     for path in sorted(PARSERS.glob("*.yaml")):
         parser = load_parser(path.stem)
-        workspace.add_function(parser["ParserName"], parameter_text(parser["ParserParams"]), parser["ParserQuery"])
+        workspace.add_function(parser["ParserName"], "(%s)" % parameter_text(parser["ParserParams"]), parser["ParserQuery"])
     return workspace

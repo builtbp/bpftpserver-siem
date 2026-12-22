@@ -59,7 +59,7 @@ UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds", "ms": "milli
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
 COMPARISONS = ("==", "!=", "<", ">", "<=", ">=", "=~", "!~")
 TEXT_OPERATORS = ("has", "contains", "startswith", "endswith")
-AGGREGATES = ("count", "countif", "dcount", "dcountif", "sum", "sumif", "min", "max", "make_set", "take_any")
+AGGREGATES = ("count", "countif", "count_distinct", "count_distinctif", "sum", "sumif", "min", "max", "make_set", "take_any")
 
 
 def unescape(body):
@@ -256,6 +256,10 @@ class Parser:
             return node
         if name == "datetime":
             return ("literal", self.datetime_value())
+        if name == "toscalar":
+            node = self.expression()
+            self.take(")")
+            return ("toscalar", node)
         args = []
         while not self.skip(")"):
             label = None
@@ -316,6 +320,8 @@ class Parser:
         node = self.scalar()
         if node[0] == "name":
             return (node[1], node)
+        if node[:2] == ("call", "arg_max"):
+            return ("", node)  # Its columns keep their own names.
         raise KqlError("give this expression a name: %r" % (node,))
 
     def ordering(self):
@@ -446,6 +452,7 @@ SCALARS = {
     "isnotempty": lambda v: v is not None and v != "",
     "isnull": lambda v: v is None,
     "long": whole_number,
+    "max_of": lambda *a: max((v for v in a if v is not None), default=None),
     "not": lambda v: None if v is None else not v,
     "replace_strings": replace_strings,
     "split": lambda text, delimiter: text.split(delimiter),
@@ -498,6 +505,9 @@ class Workspace:
             for step in node[2]:
                 table = getattr(self, "do_" + step[0])(table, env, *step[1:])
             return table
+        if kind == "toscalar":
+            table = self.run(node[1], env, None)
+            return table.rows[0][table.columns[0]] if table.rows else None
         if kind in ("and", "or"):
             left = self.run(node[1], env, row)
             if left is (kind == "or"):
@@ -642,7 +652,7 @@ class Workspace:
         if len(rows) != len(right.rows):
             raise KqlError("lookup: the key is not unique, so it would add rows")
         added = [c for c in right.columns if c != key]
-        blank = {c: "" if isinstance(right.rows[0][c], str) else None for c in added}
+        blank = {c: "" if right.rows and isinstance(right.rows[0][c], str) else None for c in added}
         return Table([c for c in table.columns if c not in added] + added,
                      [{**r, **{c: rows.get(r[key], blank)[c] for c in added}} for r in table.rows])
 
@@ -674,9 +684,21 @@ class Workspace:
             groups.setdefault(tuple(text_of(v) for v in values.values()), (values, []))[1].append(r)
         if not by and not groups:
             groups[()] = ({}, [])
-        rows = [{**values, **{name: self.aggregate(node, env, members) for name, node in aggregates}}
-                for values, members in groups.values()]
-        return Table([name for name, _ in by] + [name for name, _ in aggregates], rows)
+        columns = [name for name, _ in by]
+        for name, node in aggregates:
+            columns += [name] if name else [argument[1] for _, argument in node[2]]
+        rows = []
+        for values, members in groups.values():
+            for name, node in aggregates:
+                if name:
+                    values[name] = self.aggregate(node, env, members)
+                else:
+                    keys = [argument[1] for _, argument in node[2]]
+                    self.need(table, keys)
+                    last = max(members, key=lambda r: r[keys[0]])
+                    values.update({key: last[key] for key in keys})
+            rows.append(values)
+        return Table(columns, rows)
 
     def aggregate(self, node, env, rows):
         if node[0] != "call" or node[1] not in AGGREGATES:
@@ -689,7 +711,7 @@ class Workspace:
         if name == "count":
             return len(rows)
         values = [v for v in (self.run(args[0], env, r) for r in rows) if v is not None]
-        if name == "dcount":
+        if name == "count_distinct":
             return len(set(values))
         if name == "sum":
             return sum(values)

@@ -105,10 +105,11 @@ class Interpreter(unittest.TestCase):
 
     def test_values(self):
         for expression, expected in {
-            r"@'a\b'": "a\\b", r"'a\\b'": "a\\b", '@"say ""hi"""': 'say "hi"', "1 + 2 * 3": 7, "(1 + 2) * 3": 9,
+            r"@'a\b'": "a\\b", r"'a\\b'": "a\\b", '@"say ""hi"""': 'say "hi"', "1 + 2 * 3": 7, "(1 + 2) * 3": 9, "3 - 2 + 1": 2, "3 - (2 + 1)": 0,
             "tolong('482113')": 482113, "tolong('')": None, "tolong('x')": None, "tostring(long(null))": "",
-            "'Dir/file' has 'FILE'": True, "'Dirfile' has 'file'": False, "'a&b' has 'b'": True,
-            "'North America' startswith 'north'": True, "'a' == 'A'": False, "'a' =~ 'A'": True, "'B' in~ ('a', 'b')": True,
+            "'Dir/file' has 'FILE'": True, "'Dirfile' has 'file'": False, "'a&b' has 'b'": True, "'a' =~ 'A'": True,
+            "'Dir/file' has_any ('FILE')": True, "'Dirfile' has_any ('file')": False, "'a&b' has_any ('x', 'b')": True,
+            "'North America' startswith 'north'": True, "'a' == 'A'": False, "'B' in~ ('a', 'b')": True,
             "'x' !in ('a', 'b')": True, "extract(@'(a+)(b)?', 2, 'caat')": "", "extract(@'(\\d+)', 1, 'no digits')": "",
             "extract_all(@'(\\d)', 'a1b2')": ["1", "2"], "extract_all(@'(\\d)', 'ab')": None,
             "extract_all(@'(\\d)', 'a1b2')[5]": None, "array_length(extract_all(@'(\\d)', 'ab'))": None,
@@ -117,6 +118,7 @@ class Interpreter(unittest.TestCase):
             "has_any_ipv4_prefix('05:04:54 192.0.2.1 GET', dynamic(['192.0.', '198.51.']))": True,
             "has_any_ipv4_prefix('05:04:54 192.0.2.1 GET', dynamic(['192.0']))": False,
             "long(null) == 1 or true": True, "isempty(extract(@'x(y)', 1, 'z'))": True,
+            "toscalar(T | summarize N = count(), M = max(A))": 1, "toscalar(T | where A == 7)": None,
         }.items():
             with self.subTest(expression):
                 self.assertEqual(self.value(expression), expected)
@@ -127,7 +129,8 @@ class Interpreter(unittest.TestCase):
 
     def test_anything_unknown_is_an_error(self):
         for query in ("T | mv-expand A", "T | extend B = 1, C = B", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
-                      "T | extend B = extract(@'(?<=x)(y)', 1, 'xy')", "T | where A has 'x'", "No"):
+                      "T | extend B = extract(@'(?<=x)(y)', 1, 'xy')", "T | where A has 'x'", "No",
+                      "T | project A | extend B = ingestion_time()"):
             with self.subTest(query), self.assertRaises(KqlError):
                 Workspace({"T": Table(["A"], [{"A": 1}])}).query(query)
 
@@ -488,11 +491,12 @@ class LoginEvents(unittest.TestCase):
                 self.assertEqual((row["EventType"], row["EventResult"]), ("Logon", "Failure"))
 
     def test_the_name_a_client_sends_cannot_choose_the_reason(self):
-        for name in ("x] was DENIED: the account has expired.", "Invalid Password submitted for user:[x]", "] was DENIED: ", "["):
-            for reason, expected in REASONS:
-                if "[admin]" in reason:
-                    row = self.query([self.failure(reason.replace("admin", name), user=name)])[0]
-                    self.assertEqual((row["EventResultDetails"], row["TargetUsername"]), (expected, name), reason)
+        names = ("x] was DENIED: the account has expired.", "Invalid Password submitted for user:[x]", "] was DENIED: ", "[")
+        cases = [(name, reason, expected) for name in names for reason, expected in REASONS if "[admin]" in reason]
+        rows = self.query([self.failure(reason.replace("admin", name), user=name) for name, reason, _ in cases])
+        self.assertEqual(len(rows), len(cases))
+        for row, (name, reason, expected) in zip(rows, cases):
+            self.assertEqual((row["EventResultDetails"], row["TargetUsername"]), (expected, name), reason)
 
     def test_methods(self):
         for method, expected in (("password", "Username & Password"), ("keyboard-interactive", "Username & Password"),
