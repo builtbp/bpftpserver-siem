@@ -2,7 +2,7 @@
 
 > **Tested with events from a live server.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/).
 >
-> - **Elasticsearch 9.6.0:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) says which events the test writes itself.
+> - **Elasticsearch 9.6.0:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) says which events the test writes itself. The queries for the JSON Lines log run against a [made-up log](../elastic/json-log/).
 > - **Splunk Enterprise 10.6.2.5:** every rule except limited mode (5002) returned the expected rows on 2026-12-19, with a lab build of the server. The two exceptions below are newer and have not run there.
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
@@ -44,18 +44,18 @@ The mass-download and mass-delete rules need the server's file activity rows tur
 
 The rules use their own log source, `product: bpftpserver`, `service: eventlog`. The field names are the ones the server writes. A pipeline maps them to where each SIEM stores them:
 
-| Rule field | Position in the event | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) |
-| --- | --- | --- | --- |
-| `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` |
-| `User` | 1 | `bpftp_user` | `winlog.event_data.User` |
-| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` |
-| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.SessionID` |
-| `Path` | 4 | `bpftp_path` | `winlog.event_data.Path` |
-| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.Detail` |
-| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.Protocol` |
-| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.Method` |
+| Rule field | Position in the event | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) | Elastic (JSON Lines log) |
+| --- | --- | --- | --- | --- |
+| `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` | `event.code` |
+| `User` | 1 | `bpftp_user` | `winlog.event_data.User` | `user.name` |
+| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` | `source.ip` |
+| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.SessionID` | `bpftpserver.session` |
+| `Path` | 4 | `bpftp_path` | `winlog.event_data.Path` | `file.path` |
+| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.Detail` | `message` |
+| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.Protocol` | `network.protocol`, in lower case |
+| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.Method` | `bpftpserver.auth_method` |
 
-In Elastic the names need the settings in [`elastic/winlogbeat/winlogbeat.yml`](../elastic/winlogbeat/winlogbeat.yml). Without them Winlogbeat can number the values (`param1`, `param2`), and the rules find nothing.
+With Winlogbeat the names need the settings in [`elastic/winlogbeat/winlogbeat.yml`](../elastic/winlogbeat/winlogbeat.yml). Without them Winlogbeat can number the values (`param1`, `param2`), and the rules find nothing. For the JSON Lines log the names come from the pipeline in [`elastic/json-log/`](../elastic/json-log/).
 
 ## Convert
 
@@ -63,6 +63,7 @@ In Elastic the names need the settings in [`elastic/winlogbeat/winlogbeat.yml`](
 pip install -r requirements-dev.txt
 sigma convert -t splunk -p sigma/pipelines/splunk-bpftpserver.yml sigma/rules
 sigma convert -t esql   -p sigma/pipelines/elastic-winlogbeat-bpftpserver.yml sigma/rules
+sigma convert -t esql   -p sigma/pipelines/elastic-json-bpftpserver.yml sigma/rules
 ```
 
-Ready-made output: [`splunk/searches/detections.spl`](../splunk/searches/detections.spl) and [`elastic/esql/detections.esql`](../elastic/esql/detections.esql), regenerated with `tools/convert_sigma.sh`.
+Ready-made output: [`splunk/searches/detections.spl`](../splunk/searches/detections.spl), [`elastic/esql/detections.esql`](../elastic/esql/detections.esql) and [`elastic/json-log/detections.esql`](../elastic/json-log/detections.esql), regenerated with `tools/convert_sigma.sh`.

@@ -1,0 +1,79 @@
+// Searches for Kibana Discover (ES|QL), for the JSON Lines log collected with filebeat.yml in this folder.
+// Set the time range first: a search covers only the selected range. The limits are starting points.
+// tests/recipe runs every search here and compares the rows with the log.
+// Two things are left out: a 4015 whose text says [+address], which allows an address, and refused SSH
+// keys (publickey), because an SSH client usually offers all its keys before the password.
+
+// Event IDs and actions that have arrived. Many actions have no Event ID
+FROM logs-bpftpserver.log-*
+| STATS events = COUNT(*) BY event.code, event.action
+| SORT event.code, event.action
+
+// Address added to the ban list (4015)
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "4015" AND NOT message LIKE "*[+*"
+| KEEP @timestamp, message
+| SORT @timestamp DESC
+
+// Repeated failed logins against one account (2003): 10 or more in 5 minutes from one address
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "2003" AND bpftpserver.auth_method != "publickey"
+| EVAL period = DATE_TRUNC(5 minutes, @timestamp)
+| STATS attempts = COUNT(*) BY period, source.ip, user.name
+| WHERE attempts >= 10
+| SORT period DESC
+
+// Password spray (2003): 5 or more accounts in 10 minutes from one address
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "2003" AND bpftpserver.auth_method != "publickey"
+| EVAL period = DATE_TRUNC(10 minutes, @timestamp)
+| STATS accounts = COUNT_DISTINCT(user.name) BY period, source.ip
+| WHERE accounts >= 5
+| SORT period DESC
+
+// Mass delete by one user (3021): 50 or more in 10 minutes
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "3021"
+| EVAL period = DATE_TRUNC(10 minutes, @timestamp)
+| STATS deletes = COUNT(*) BY period, user.name
+| WHERE deletes >= 50
+| SORT period DESC
+
+// Mass download by one user (3012): 100 or more in 10 minutes
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "3012"
+| EVAL period = DATE_TRUNC(10 minutes, @timestamp)
+| STATS downloads = COUNT(*) BY period, user.name
+| WHERE downloads >= 100
+| SORT period DESC
+
+// More than 1 GB downloaded by one user (3012, 3013)
+FROM logs-bpftpserver.log-*
+| WHERE event.code IN ("3012", "3013")
+| STATS total_bytes = SUM(network.bytes), downloads = COUNT(*) BY user.name
+| WHERE total_bytes > 1073741824
+| SORT total_bytes DESC
+
+// FTPS or SFTP error (6001, 6002)
+FROM logs-bpftpserver.log-*
+| WHERE event.code IN ("6001", "6002")
+| KEEP @timestamp, event.code, source.ip, message
+| SORT @timestamp DESC
+
+// Running in limited mode (5002)
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "5002"
+| KEEP @timestamp, message
+| SORT @timestamp DESC
+
+// Admin changes (8001)
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "8001"
+| KEEP @timestamp, message
+| SORT @timestamp DESC
+
+// Lines that the pipeline could not read
+FROM logs-bpftpserver.log-*
+| WHERE event.kind == "pipeline_error"
+| KEEP @timestamp, error.message, message
+| SORT @timestamp DESC

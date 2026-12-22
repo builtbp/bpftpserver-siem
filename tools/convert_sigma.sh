@@ -17,8 +17,9 @@ comment() {
   esac
 }
 
+# gen TARGET PIPELINE OUT [FOLDER FILE]   for esql: the settings file that collects the events, and its folder
 gen() {
-  local target=$1 pipeline=$2 out=$3
+  local target=$1 pipeline=$2 out=$3 folder=${4:-} settings=${5:-}
   local tmp f titles out_part
   tmp=$(mktemp)
   {
@@ -27,7 +28,7 @@ gen() {
       comment "$target" "PARTLY LAB-TESTED: splunk/README.md says which searches have run against a live Splunk, and when."
       comment "$target" "The bpftp_events event type names index=bpftpserver; change it in the add-on if you use another index."
     else
-      comment "$target" "They need events collected with elastic/winlogbeat/winlogbeat.yml. elastic/README.md says how they are tested."
+      comment "$target" "They need events collected with $settings. $folder/README.md says how they are tested."
     fi
     for f in sigma/rules/*.yml; do
       # Titles of the rules that produce a query: correlations, or a lone rule.
@@ -64,5 +65,6 @@ PY
 
 status=0
 gen splunk sigma/pipelines/splunk-bpftpserver.yml splunk/searches/detections.spl || status=1
-gen esql sigma/pipelines/elastic-winlogbeat-bpftpserver.yml elastic/esql/detections.esql || status=1
+gen esql sigma/pipelines/elastic-winlogbeat-bpftpserver.yml elastic/esql/detections.esql elastic elastic/winlogbeat/winlogbeat.yml || status=1
+gen esql sigma/pipelines/elastic-json-bpftpserver.yml elastic/json-log/detections.esql elastic/json-log elastic/json-log/filebeat.yml || status=1
 exit $status

@@ -1,0 +1,72 @@
+# Deploy to Microsoft Sentinel
+
+> **Tested in Microsoft Sentinel, on 2026-12-21**, with made-up events. No event has come through the Azure Monitor Agent yet. See [What was tested](#what-was-tested).
+
+[`azuredeploy.json`](azuredeploy.json) installs everything in this folder into a workspace that you already have:
+
+- The function `BPFTPEvents` and the four ASIM [parsers](parsers/README.md)
+- The seven [analytics rules](analytics-rules/README.md), switched on
+- The [workbook](workbooks/README.md)
+- A data collection rule. It tells the Azure Monitor Agent to collect the events of BulletProof FTP Server and nothing else.
+
+It does not create a workspace, and it does not change the settings of yours.
+
+## Before you start
+
+1. You need a Log Analytics workspace with Microsoft Sentinel.
+2. You need two roles on its resource group: **Microsoft Sentinel Contributor** for the functions, the rules and the workbook, and **Monitoring Contributor** for the data collection rule. The role **Contributor** covers both.
+3. Did you install any of these files by hand before? Then delete your functions, rules and workbook first. The template does not find them, and installs its own next to them. With two functions of the same name, every query that uses the name fails, also the queries of the rules. With two copies of a rule, every alert comes twice.
+
+## Deploy
+
+Open [the template in the Azure portal](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fbuiltbp%2Fbpftpserver-siem%2Fmain%2Fsentinel%2Fazuredeploy.json), choose the resource group of your workspace, enter the name of the workspace, and create it.
+
+Or use the [Azure CLI](https://learn.microsoft.com/cli/azure/) in the root folder of this repository. The first command only shows what would change:
+
+````
+az deployment group what-if --resource-group RESOURCE-GROUP --template-file sentinel/azuredeploy.json --parameters workspace=WORKSPACE
+az deployment group create --resource-group RESOURCE-GROUP --template-file sentinel/azuredeploy.json --parameters workspace=WORKSPACE
+````
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `workspace` | none | The name of the workspace. It must be in the resource group that you deploy to. |
+| `enableRules` | `true` | With `false`, the rules are installed but switched off. |
+
+If a rule fails because it does not know `BPFTPEvents`, deploy again a few minutes later. That did not happen in our tests, but a workspace needs a moment to learn a new function.
+
+The template cannot do one thing for you: Microsoft's own ASIM parsers find the new ones only after you [add a line for each](parsers/README.md#install-the-asim-parsers), as steps 2 and 3 there describe.
+
+## Collect the events of your servers
+
+The data collection rule collects nothing until you add a server to it.
+
+1. Connect the server to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview), unless it is a virtual machine in Azure.
+2. In the Azure portal, open **Monitor > Data Collection Rules** and the rule `bpftpserver-events-WORKSPACE`. It ends in the name of your workspace. A name with more than 45 characters is cut, and a code follows it.
+3. Under **Resources**, choose **Add** and pick the server. Azure installs the Azure Monitor Agent on it.
+
+Does another data collection rule already send the Application log of that server to the same workspace? Then use only one of the two. With both, [every event arrives twice](https://learn.microsoft.com/azure/azure-monitor/vm/data-collection#duplicate-data-warning), and the analytics rules count it twice.
+
+Which events the server writes is a setting of the server. See [Before you start](parsers/README.md#before-you-start) for the parsers.
+
+## Deploy again
+
+You can deploy again at any time, for example to get a newer version of these files. What to know:
+
+- It replaces the functions, the rules, the workbook and the data collection rule. If you want to change something for yourself, change a copy with another name.
+- It switches all seven rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
+- It restarts the schedule of all rules, also of those that did not change. An alert from the minutes around the deployment can then come twice, or not at all.
+- Do not delete a rule that you do not want. Switch it off. Microsoft Sentinel can [refuse the ID of a deleted rule](https://techcommunity.microsoft.com/discussions/microsoftsentinel/issue-while-deploying-sentienl-rules/4278369) for days or longer, and then the next deployment fails.
+
+## What was tested
+
+In a Microsoft Sentinel workspace, on 2026-12-21, with the Azure CLI:
+
+- **First deployment.** The workspace had no function `BPFTPEvents` and had never seen the rules. This worked three times out of three, in less than a minute each time.
+- **Second deployment.** It replaced everything without a conflict. Afterwards the functions, the rules, the workbook and the data collection rule in the workspace were the same as the files here.
+- **Rules switched off.** With `enableRules=false`, all seven rules were there and switched off. The next deployment without it switched them on again.
+- **The workspace.** Its retention, daily cap and tags did not change.
+
+Not tested yet: the link that opens the template in the portal, and a server that was added to the data collection rule.
+
+For every change, [`tests/test_sentinel_deployment.py`](../tests/test_sentinel_deployment.py) checks that the template holds exactly the functions, rules and workbook in this folder, that the rules wait for the functions, and that everything goes into the workspace you name. [`build_azuredeploy.py`](tools/build_azuredeploy.py) generates the template from those files.
