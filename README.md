@@ -19,11 +19,11 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 | [`elastic/`](elastic/) | Winlogbeat settings, searches and detections in ES\|QL, a Kibana dashboard; later an ingest pipeline for the JSON log |
 | [`sigma/`](sigma/) | Vendor-neutral [Sigma](https://sigmahq.io/) detection rules (brute force, password spray, mass download, mass delete, bans, license, TLS/SSH errors) and the pipelines that map them to Splunk and Elastic |
 | [`samples/`](samples/) | Synthetic events, for testing parsers and rules |
-| [`tests/`](tests/), [`tools/`](tools/) | Tests, among them the [Elastic recipe](tests/recipe/) on a clean Windows machine, and the scripts that generate samples and queries |
+| [`tests/`](tests/), [`tools/`](tools/) | Tests, among them the [Elastic recipe](tests/recipe/) on a new Windows machine, and the scripts that generate samples and queries |
 
 ## Event and field reference
 
-The event IDs and field names are a stable contract: an event ID is never renumbered or reused. The full reference will be published in the BulletProof FTP Server documentation and linked here.
+The event IDs and field names are a stable contract: an event ID is never renumbered or reused. The [field reference](https://bpftpserver.com/docs/siem/splunk#field-reference) in the documentation lists every event and field.
 
 ## Requirements
 

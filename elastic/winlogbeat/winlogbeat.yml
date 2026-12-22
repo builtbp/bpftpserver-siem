@@ -1,5 +1,5 @@
 # Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat.
-# The steps are at https://bpftpserver.com/docs/siem/elastic
+# The steps are in elastic/README.md in https://github.com/builtbp/bpftpserver-siem
 # The three ${...} values come from the Winlogbeat keystore, so this file holds no secret.
 
 winlogbeat.event_logs:

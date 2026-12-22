@@ -1,6 +1,6 @@
 name: Elastic recipe
 
-# Follows elastic/README.md from start to finish on a clean Windows machine: installs the BulletProof
+# Follows elastic/README.md from start to finish on a new Windows machine: installs the BulletProof
 # FTP Server build that customers can download, makes real traffic, collects the events with
 # Winlogbeat, and compares every search with the Windows log. All of it, the server and
 # Elasticsearch included, is on one throwaway machine.
