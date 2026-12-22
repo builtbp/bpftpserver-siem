@@ -6,10 +6,10 @@ from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" a
 
 // BulletProof FTP Server Brute Force Against One Account; BulletProof FTP Server Password Spray (rules/bpftp_credential_attacks.yml)
 from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" and event.code=="2003" and not bpftpserver.auth_method=="publickey"
-| eval timebucket=date_trunc(5minutes, @timestamp) | stats event_count=count() by timebucket, source.ip, user.name
+| eval timebucket=date_trunc(5minutes, @timestamp) | stats event_count=count() by timebucket, source.address, user.name
 | where event_count >= 10
 from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" and event.code=="2003" and not bpftpserver.auth_method=="publickey"
-| eval timebucket=date_trunc(10minutes, @timestamp) | stats value_count=count_distinct(user.name) by timebucket, source.ip
+| eval timebucket=date_trunc(10minutes, @timestamp) | stats value_count=count_distinct(user.name) by timebucket, source.address
 | where value_count >= 5
 
 // BulletProof FTP Server Running in Limited Mode (rules/bpftp_license_limited_mode.yml)

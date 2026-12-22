@@ -10,7 +10,7 @@ transformations:
     mapping:
       EventID: event.code
       User: user.name
-      ClientIP: source.ip
+      ClientIP: source.address
       SessionID: bpftpserver.session
       Path: file.path
       Detail: message

@@ -5,6 +5,7 @@ Every user name, address, host name and path in the tests is made up.
 """
 
 import datetime as dt
+import hmac
 import pathlib
 import re
 import xml.etree.ElementTree as ElementTree
@@ -63,6 +64,54 @@ def event(event_id, values, when=START, ingested=None, data=None, level=4, **for
         INGESTED: ingested or when + dt.timedelta(minutes=1),
     })
     return row
+
+
+# The server can be set to keep user names, addresses and paths out of the Windows Event Log. A hash then stands where the
+# value was, or nothing. The rest of this block does the same to an event, as the server's source does it. It leaves out
+# the admin change (8001).
+
+# The server's name for what happened. An event whose text is left out starts with it.
+ACTIONS = {2001: "FTPClient_IPConnected", 2002: "FTPClient_LoggedIn", 3001: "UL_Start", 3002: "UL_Done", 3003: "UL_Abort",
+           3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow", 3022: "RenameDst_Allow", 3023: "MKDIR_Allow",
+           3024: "CHDIR_Allow", 4001: "Upload_Deny", 4002: "DL_Deny", 4003: "Delete_Deny", 4004: "RenameDst_Deny", 4005: "MKDIR_Deny",
+           4006: "CHDIR_Deny", 4011: "FTPClient_BannedIP", 4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error"}
+# What the text of an event can hold. It is left out when one of these is hidden. Any other event: all three.
+TEXT_HOLDS = {2001: {"ip"}, 2002: {"user"}, 2003: {"user", "ip"}, 2004: set(), 4010: set(), 4011: {"ip"}, 4012: set(), 4013: set(),
+              4015: {"ip"}, 4016: set(), **{n: {"path"} for n in (*range(3001, 3025), *range(4001, 4007))}}
+
+
+def hash_of(kind, value):
+    """The server's hash of a user name ("user"), an address ("ip") or a path ("path"), with the key of its documentation."""
+    text = value.lower().replace("\\", "/") if kind == "path" else value.lower()
+    return "hash:" + hmac.new(bytes(range(32)), ("%s:%s" % (kind, text)).encode(), "sha256").hexdigest()[:32] if value else ""
+
+
+def own_words(reason, user):
+    """What is left of the reason of a failed login: the server's own words, up to the first value of the client."""
+    reason = reason.removeprefix("User:[%s]" % user)
+    if "[" in reason:
+        reason = reason[:reason.index("[")].rstrip()
+        reason = reason[:reason.rfind(" ") + 1]
+    return reason.strip()
+
+
+def hide(event_id, values, user="keep", ip="keep", path="keep"):
+    """The values of an event after the server hid some of them. Each kind is "keep", "hash" or "drop"."""
+    modes = {"user": user, "ip": ip, "path": path}
+    hidden = {kind for kind, mode in modes.items() if mode != "keep"}
+    if not hidden or names_for(event_id) not in (ACTIVITY, LOGIN_FAILED):
+        return values
+
+    def instead(kind, value):
+        return value if kind not in hidden else hash_of(kind, value) if modes[kind] == "hash" else ""
+
+    name, address, session, where, text, *rest = values
+    # A rename holds two paths, except for a refusal of its first step.
+    paths = where.split(" -> ", 1) if event_id in (3022, 4004) and "(Initial Protocol Request)" not in text else [where]
+    if hidden & TEXT_HOLDS.get(event_id, set(modes)):
+        action = "UL_Partial_Deleted" if "Partial file of" in text else ACTIONS.get(event_id, "Event")
+        text = own_words(text, name) if event_id == 2003 else action + ": details left out by the privacy setting"
+    return [instead("user", name), instead("ip", address), session, " -> ".join(filter(None, (instead("path", p) for p in paths))), text, *rest]
 
 
 def sample_events(name):

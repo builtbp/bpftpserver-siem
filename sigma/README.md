@@ -50,7 +50,7 @@ The rules use their own log source, `product: bpftpserver`, `service: eventlog`.
 | --- | --- | --- | --- | --- | --- |
 | `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` | `event.code` | `EventID` |
 | `User` | 1 | `bpftp_user` | `winlog.event_data.User` | `user.name` | `User` |
-| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` | `source.ip` | `ClientIP` |
+| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` | `source.address` | `ClientIP` |
 | `SessionID` | 3 | `bpftp_session` | `winlog.event_data.SessionID` | `bpftpserver.session` | `SessionID` |
 | `Path` | 4 | `bpftp_path` | `winlog.event_data.Path` | `file.path` | `FilePath` |
 | `Detail` | 5 | `bpftp_detail` | `winlog.event_data.Detail` | `message` | `Detail` |

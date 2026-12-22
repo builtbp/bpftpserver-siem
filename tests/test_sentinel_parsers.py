@@ -8,6 +8,7 @@ Needs PyYAML. Run: python3 -m unittest discover -s tests
 """
 
 import datetime as dt
+import itertools
 import pathlib
 import re
 import sys
@@ -19,7 +20,7 @@ sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
 import build_asim_parsers  # noqa: E402
 from kql_lite import KqlError, Table, Workspace, has, has_any_ipv4_prefix  # noqa: E402
 from offline_workspace import (  # noqa: E402
-    MESSAGE_IDS, PARSERS, START, event, load_parser, names_for, open_workspace, sample_events)
+    MESSAGE_IDS, PARSERS, START, event, hash_of, hide, load_parser, names_for, open_workspace, sample_events, username_type)
 
 AUTHENTICATION = "AuthenticationBuiltBPBulletProofFTPServer"
 FILE_EVENT = "FileEventBuiltBPBulletProofFTPServer"
@@ -296,7 +297,8 @@ MANDATORY = """Dvc EventCount EventEndTime EventProduct EventResult EventSchema 
     EventVendor TimeGenerated Type""".split()
 MANDATORY_FILE_EVENT = "ActorUsername TargetFilePath TargetFilePathType".split()
 NEEDS_TYPE = {"DvcDomain": "DvcDomainType", "DvcId": "DvcIdType", "TargetUsername": "TargetUsernameType", "TargetDomain": "TargetDomainType",
-              "TargetDvcId": "TargetDvcIdType", "TargetAppName": "TargetAppType", "ActorUsername": "ActorUsernameType"}
+              "TargetDvcId": "TargetDvcIdType", "TargetAppName": "TargetAppType", "ActorUsername": "ActorUsernameType",
+              "SrcDvcId": "SrcDvcIdType"}
 ALIASES = {
     "Authentication": {"Application": "TargetAppName", "IpAddr": "SrcIpAddr", "User": "TargetUsername", "Src": "SrcIpAddr",
                        "Dst": "TargetFQDN", "Dvc": "DvcFQDN", "LogonTarget": "TargetAppName"},
@@ -308,6 +310,7 @@ ALLOWED = {
     "EventSeverity": "Informational|Low|Medium|High",
     "DvcIdType": "|AzureResourceId|MDEid|MD4IoTid|VMConnectionId|AwsVpcId|VectraId|AppGateId|Other",
     "TargetDvcIdType": "|AzureResourceId|MDEid|MD4IoTid|VMConnectionId|AwsVpcId|VectraId|AppGateId|Other",
+    "SrcDvcIdType": "|AzureResourceId|MDEid|MD4IoTid|VMConnectionId|AwsVpcId|VectraId|AppGateId|Other",
     "DvcDomainType": "|Windows|FQDN",
     "TargetDomainType": "|Windows|FQDN|ResourceGroup",
     "TargetUsernameType": "|UPN|Windows|DN|Simple",
@@ -335,7 +338,8 @@ COMMON_COLUMNS = """
     EventResult:string EventOriginalResultDetails:string EventOriginalType:string EventMessage:string EventUid:string EventSeverity:string
     EventVendor:string EventProduct:string EventSchema:string EventSchemaVersion:string AdditionalFields:dynamic
     Dvc:string DvcHostname:string DvcDomain:string DvcDomainType:string DvcFQDN:string DvcId:string DvcIdType:string DvcScopeId:string DvcOs:string
-    SrcIpAddr:string Src:string IpAddr:string User:string Application:string TargetAppName:string TargetAppType:string"""
+    SrcIpAddr:string SrcDvcId:string SrcDvcIdType:string Src:string IpAddr:string User:string Application:string
+    TargetAppName:string TargetAppType:string"""
 COLUMNS = {
     "Authentication": COMMON_COLUMNS + """
         EventResultDetails:string LogonMethod:string LogonProtocol:string LogonTarget:string
@@ -652,12 +656,69 @@ class FileEvents(unittest.TestCase):
             self.assertEqual((row["EventSubType"], row["EventOriginalType"], row["FilePath"]), ("", str(event_id), expected[1]))
 
 
+class HiddenValues(unittest.TestCase):
+    """The server can write a hash, or nothing, in place of user names, addresses and paths."""
+
+    def test_the_hashes_in_the_servers_documentation(self):
+        for kind, value, digits in (("user", "anna", "da881843ac447a1d1f61efda2637f345"), ("ip", "203.0.113.5", "e92fa3675eab251ea92c1b32ccf7d4fe"),
+                                    ("ip", "2001:db8::5", "d60312f53ade89aea4f82cbef0c3a429"), ("path", "/home/anna/report.pdf", "e9bac1510ed9e17fcc39a076fb817acd"),
+                                    ("path", "\\Home\\Anna\\Report.PDF", "e9bac1510ed9e17fcc39a076fb817acd")):
+            self.assertEqual(hash_of(kind, value), "hash:" + digits)
+
+    def output(self, events):
+        workspace = open_workspace([event(i, values) for i, values in events])
+        return {schema: {r["EventUid"]: r for r in workspace.query("ASim" + suffix).rows} for schema, suffix in SCHEMAS.items()}
+
+    def expected(self, schema, row, values, seen, modes):
+        """The record of an event with hidden values: "row" is the record without them, "seen" are the values that arrive."""
+        (user, address, _, path, text, *_), (_, ip, where) = values, modes
+        row = {**row, "EventMessage": seen[4], "User": seen[0], "SrcDvcId": seen[1] if ip == "hash" else ""}
+        row["SrcDvcIdType"] = "Other" if row["SrcDvcId"] else ""
+        if ip != "keep":
+            row.update(SrcIpAddr="", IpAddr="", Src=row["SrcDvcId"] if schema == "Authentication" else "")
+        if row["EventOriginalResultDetails"]:
+            row["EventOriginalResultDetails"] = seen[4]
+        name = "TargetUsername" if schema == "Authentication" else "ActorUsername"
+        row.update({name: seen[0], name + "Type": username_type(seen[0])})
+        if schema == "Authentication":
+            if "table is full" in text and seen[4] != text:  # Nothing is left of this text that sets it apart.
+                row["EventResultDetails"] = POLICY
+        elif where != "keep":
+            # A hash does not say whether it stands for a path or a file name, a file or a folder.
+            source, _, target = seen[3].partition(" -> ")
+            row.update(TargetFilePath=target or source, FilePath=target or source, TargetFilePathType="", TargetFileName="", FileName="",
+                       SrcFilePath=source if row["SrcFilePath"] else "", SrcFilePathType="", SrcFileName="")
+            if row["EventOriginalType"] in ("3021", "4003"):
+                row.update(EventType="FileDeleted", EventSubType="")
+        return row
+
+    def test_every_way_to_hide(self):
+        events = REAL_EVENTS + [(2003, ["admin", "203.0.113.50", "", "", reason, "SFTP", "password", "failure"]) for reason, _ in REASONS]
+        plain = self.output(events)
+        for modes in itertools.product(("keep", "hash", "drop"), repeat=3):
+            seen = [hide(i, values, *modes) for i, values in events]
+            hidden = self.output([(i, values) for (i, _), values in zip(events, seen)])
+            for schema in SCHEMAS:
+                self.assertEqual(list(hidden[schema]), list(plain[schema]), modes)  # The same events, so an aborted upload still counts once.
+                for uid, row in hidden[schema].items():
+                    n = int(uid.removeprefix("item-"))
+                    with self.subTest(modes=modes, event=events[n]):
+                        self.assertEqual(row, self.expected(schema, plain[schema][uid], events[n][1], seen[n], modes))
+
+    def test_only_a_hash_is_hidden(self):
+        """A client can ask for any file name, so a name that only looks like a hash is a name."""
+        for path in ("hash:", "hash:report.csv", "hash:" + "0" * 31, "hash:" + "0" * 33, "hash:" + "A" * 32, "my hash:" + "0" * 32):
+            row = open_workspace([event(4003, ["alice", "198.51.100.23", "", path, "text", "", "denied"])]).query("ASim" + FILE_EVENT).rows[0]
+            self.assertEqual((row["EventType"], row["TargetFileName"], row["TargetFilePathType"]), ("FileCreated", path, "FileNameOnly"))
+
+
 class Filters(unittest.TestCase):
     """A filtering parser returns exactly the rows that its filter keeps from the unfiltered output."""
 
     NAMES = ["alice", "ALICE", "smith&jones", "smith", "jones", "O'Brien", 'say "hi"', "<b>", "CONTOSO\\carol", "carol", "dave@example.com",
-             "x", "&lt;", "amp", "Data", "Name", "nobody"]
-    PATHS = ["D:\\FTP", "report.csv", "R&D", "old.tmp", "a.txt", "b.txt", "D:\\FTP\\R&D\\old.tmp", "plan <1>.txt", "nas", "gt", "->", "missing"]
+             "x", "&lt;", "amp", "Data", "Name", "nobody", "hash", hash_of("user", "alice")]
+    PATHS = ["D:\\FTP", "report.csv", "R&D", "old.tmp", "a.txt", "b.txt", "D:\\FTP\\R&D\\old.tmp", "plan <1>.txt", "nas", "gt", "->", "missing",
+             hash_of("path", "D:\\FTP\\alice\\a.txt"), hash_of("path", "D:\\FTP\\alice\\b.txt")]
     PREFIXES = ["198.51.100.", "198.51.100.23", "203.0.113.5", "203.", "198.51.100.2", "192.0.2.", "2001:db8:", "198.51"]
 
     @classmethod
@@ -669,6 +730,7 @@ class Filters(unittest.TestCase):
                 path = "" if event_id == 2003 else "D:\\FTP\\R&D\\plan <1>.txt"
                 rows.append(event(event_id, [name, "203.0.113.%d" % (5 + n), "", path] + values, START + dt.timedelta(minutes=n), quotes_escaped=n % 2 == 0))
         rows[3]["Computer"] = "ftp02"
+        rows += [event(i, hide(i, values, "hash", "hash", "hash"), START + dt.timedelta(hours=1, seconds=n)) for n, (i, values) in enumerate(REAL_EVENTS)]
         cls.workspace = open_workspace(rows)
 
     def check(self, suffix, arguments, keep):

@@ -14,13 +14,23 @@ PUT _ingest/pipeline/bpftpserver-json
     { "date": { "field": "bpftpserver.time", "formats": ["ISO8601"] } },
     { "remove": { "field": "bpftpserver.time" } },
     { "script": {
-        "description": "Remove what the server did not know: an empty text, port 0, -1 bytes or milliseconds",
+        "description": "Put the hash of a hidden value in its place, and remove what the server did not know: an empty text, port 0, -1 bytes or milliseconds",
         "source": """
           Map log = ctx.bpftpserver;
-          log.values().removeIf(value -> value == null || value == '' || value == -1);
+          if (log.data instanceof Map) {
+            // user_hash in data belongs to user, and account_hash to account in data. The Windows events have it as hash:... too.
+            for (String name : new ArrayList(log.data.keySet())) {
+              if (name.endsWith('_hash')) {
+                String hidden = name.substring(0, name.length() - 5);
+                Map place = log.containsKey(hidden) ? log : log.data;
+                place.put(hidden, 'hash:' + log.data.remove(name));
+              }
+            }
+          }
+          log.values().removeIf(value -> value == null || value == '' || value == -1 || (value instanceof Map && value.isEmpty()));
           if (log.client_port == 0) { log.remove('client_port'); }
-          // Before the login it is true for every FTP and FTPS client.
-          if (log.logged_in != true) { log.remove('anonymous'); }
+          // An admin change has no client. Its user is the Windows account that made it.
+          if (log.data?.admin_user != null) { log.user = log.data.admin_user; }
         """ } },
 
     { "rename": { "field": "bpftpserver.action", "target_field": "event.action", "ignore_missing": true } },
@@ -73,6 +83,8 @@ PUT _ingest/pipeline/bpftpserver-json
             "5002": { "type": ["error"] },
             "6001": { "category": ["network"], "type": ["connection"] },
             "6002": { "category": ["network"], "type": ["connection"] },
+            "6010": { "type": ["error"] },
+            "6011": { "type": ["info"] },
             "7001": { "type": ["error"] },
             "7002": { "type": ["error"] },
             "7003": { "type": ["error"] },
@@ -93,8 +105,6 @@ PUT _ingest/pipeline/bpftpserver-json
           ctx.event.dataset = 'bpftpserver.log';
 
           def id = log.remove('event_id');
-          // Limited mode has the Event ID of every license error here, and its own in the Windows Event Log.
-          if (id == 5001 && ctx.message != null && ctx.message.toLowerCase().contains('running in limited mode')) { id = 5002; }
           def known = null;
           if (id != null && id != 0) {
             ctx.event.code = id.toString();
