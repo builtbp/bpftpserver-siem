@@ -56,7 +56,10 @@ def matches(rule, f):
         found = []
         for key, wanted in conditions.items():
             name, _, how = key.partition("|")
-            value = f.get(POSITION[name], "")
+            # The events about log outputs (8002 to 8004) have values of their own, and the text comes first.
+            about_output = f.get("bpftp_event_id") in ("8002", "8003", "8004")
+            assert not about_output or name == "Detail", key
+            value = f.get("bpftp_p1" if about_output else POSITION[name], "")
             assert how in ("", "contains"), key
             found.append(wanted in value if how else wanted == value)
         return all(found)
@@ -165,7 +168,7 @@ def generated_section(target, rule_file):
 
 class StandaloneDetections(unittest.TestCase):
     """Rules that fire on a single event: 4015 address banned, 5002 limited mode,
-    6001/6002 FTPS or SFTP errors, 8002 log output stopped."""
+    6001/6002 FTPS or SFTP errors, 8002/8003 log output stopped or lost lines."""
 
     @classmethod
     def setUpClass(cls):
@@ -177,7 +180,7 @@ class StandaloneDetections(unittest.TestCase):
 
     def test_the_four_standalone_rules(self):
         self.assertEqual(sorted(tuple(sorted(r["ids"])) for r in self.rules.values()),
-                         [("4015",), ("5002",), ("6001", "6002"), ("8002",)])
+                         [("4015",), ("5002",), ("6001", "6002"), ("8002", "8003")])
 
     def test_each_event_id_matches_a_sample(self):
         seen = {f.get("bpftp_event_id") for f in self.evs}
@@ -187,8 +190,17 @@ class StandaloneDetections(unittest.TestCase):
 
     def test_unrelated_samples_do_not_match(self):
         for rule in self.rules.values():
-            hits = [f for f in self.evs if matches(rule, f)]
-            self.assertEqual(len(hits), len(rule["ids"]), rule["title"])
+            hits = [f["bpftp_event_id"] for f in self.evs if matches(rule, f)]
+            # The sample 8003 says that nothing was lost.
+            self.assertEqual(sorted(hits), sorted(rule["ids"] - {"8003"}), rule["title"])
+
+    def test_an_output_that_works_again(self):
+        """An outage of less than a minute gives no 8002. The 8003 after it is the only sign that lines are missing."""
+        rule = self.rules["BulletProof FTP Server Log Output Stopped"]
+        (sample,) = [f for f in self.evs if f.get("bpftp_event_id") == "8003"]
+        for text, expected in (("No record was lost.", False), ("1 record was lost.", True), ("12 records were lost.", True)):
+            again = {**sample, "bpftp_p1": "JSON log works again. It had stopped at 2026-11-29 14:02:39 for 20 seconds. " + text}
+            self.assertEqual(matches(rule, again), expected, text)
 
     def test_generated_queries_select_the_rule_ids(self):
         for rule in self.rules.values():

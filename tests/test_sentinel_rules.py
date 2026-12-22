@@ -78,6 +78,12 @@ def failed_login(when, delay=MINUTE, user="admin", address="203.0.113.50", serve
     return {**row, "Computer": server}
 
 
+def log_output(number, output, text, when=START):
+    """The server's report about one of its logs: 8002 when it stopped, 8003 when it works again."""
+    values = [text, output, "failed" if number == 8002 else "working", "482", "0", "0", "0", "60", "Access is denied", ""]
+    return event(number, values, when, level=3 if number == 8002 else 4)
+
+
 def shown(value):
     """A value as Microsoft Sentinel writes it into the details of an alert."""
     if isinstance(value, dt.datetime):
@@ -226,7 +232,7 @@ class Detections(unittest.TestCase):
         def at(server, number, address="", detail="error"):
             return {**event(number, ["", address, "", "", detail, "", "failure"]), "Computer": server}
         def stopped(output):
-            return event(8002, [output + " stopped working.", output, "failed", "482", "0", "0", "0", "60", "Access is denied", ""], level=3)
+            return log_output(8002, output, output + " stopped working.")
         # The server writes a ban without an address of its own. BPFTPEvents reads ClientIP from this text, so three bans give three results.
         ban = "BAN-IP: [-%s] was added to the ban-ip-list."
         for name, results, rows in (
@@ -241,6 +247,17 @@ class Detections(unittest.TestCase):
                 self.assertEqual(len(alerts), results)
                 self.assertEqual({alert[rule["customDetails"]["Events"]] for alert in alerts}, {len(rows)})
                 self.assertEqual(sum(alert["Events"] for alert in alerts), len(rows))
+
+    def test_a_log_output_that_works_again(self):
+        """An outage of less than a minute gives only an 8003, and the server writes that only if lines were lost."""
+        again = "JSON log works again. It had stopped at 2026-11-29 14:02:39 for %s (Access is denied). %s"
+        rule, short = RULES["BPFTPLogOutputStopped"], log_output(8003, "json", again % ("20 seconds", "3 records were lost."))
+        self.assertEqual([alert["Events"] for _, alert in run(rule, [short])], [1])
+        # A longer one: an alert when it stops, and one more with the final number if lines were lost.
+        stopped = log_output(8002, "json", "JSON log stopped working at 2026-11-29 14:02:39 (Access is denied). 2 records are lost so far.")
+        for end, expected in (("No record was lost.", 1), ("1 record was lost.", 2), ("41 records were lost.", 2)):
+            rows = [stopped, log_output(8003, "json", again % ("40 minutes", end), START + 40 * MINUTE)]
+            self.assertEqual(len(run(rule, rows)), expected, end)
 
     def test_normal_use_that_sigma_leaves_out(self):
         """An SSH client that offers its keys is not an attack, and an allowed address is not a ban."""

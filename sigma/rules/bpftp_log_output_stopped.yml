@@ -9,8 +9,13 @@ logsource:
     service: eventlog
 detection:
     selection:
-        EventID: 8002
-    condition: selection
+        EventID:
+            - 8002
+            - 8003
+    # 8003 says that the output works again. An outage of less than a minute gives only this event, and only if lines were lost.
+    filter_nothing_lost:
+        Detail|contains: 'No record was lost'
+    condition: selection and not filter_nothing_lost
 falsepositives:
     - The syslog collector was restarted
 level: high

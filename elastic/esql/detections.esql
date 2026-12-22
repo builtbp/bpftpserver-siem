@@ -16,7 +16,7 @@ from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="5002"
 
 // BulletProof FTP Server Log Output Stopped (rules/bpftp_log_output_stopped.yml)
-from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="8002"
+from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and (winlog.event_id in ("8002", "8003")) and not winlog.event_data.Detail like "*No record was lost*"
 
 // BulletProof FTP Server Mass Delete by One User (rules/bpftp_mass_delete.yml)
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="3021"
