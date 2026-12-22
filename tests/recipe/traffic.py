@@ -155,7 +155,7 @@ def aborted_download(ftp, name):
     conn.close()
     try:
         ftp.voidresp()
-    except ftplib.error_temp:  # 426
+    except ftplib.Error:  # 426, or 501 when Windows says that the connection was reset
         return
     raise SystemExit("the server did not notice the end of the download")
 
