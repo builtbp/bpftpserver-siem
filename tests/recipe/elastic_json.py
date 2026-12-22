@@ -47,9 +47,15 @@ def pipeline():
     return console_request((FOLDER / "pipeline.console").read_text(encoding="utf-8"))
 
 
+def script_values(name):
+    """The parameter with this name, from the script of the pipeline that has it."""
+    scripts = [step["script"].get("params", {}) for step in pipeline()[2]["processors"] if "script" in step]
+    return next(values[name] for values in scripts if name in values)
+
+
 def event_kinds():
-    """{Event ID: its category and type}, from the pipeline."""
-    return next(step["script"]["params"]["events"] for step in pipeline()[2]["processors"] if "params" in step.get("script", {}))
+    """{Event ID: its category and type}"""
+    return script_values("events")
 
 
 def make_key(folder):
@@ -143,38 +149,29 @@ def as_event(found, computer):
 def lines_sent():
     """How many lines the pipeline has read so far. It also reads a line that Elasticsearch already has."""
     nodes = call("GET", "/_nodes/stats/ingest")["nodes"].values()
-    return sum(node["ingest"]["pipelines"].get("bpftpserver-json", {}).get("count", 0) for node in nodes)
+    return sum(node["ingest"]["pipelines"].get("bpftpserver", {}).get("count", 0) for node in nodes)
 
 
-def documents(wanted):
-    """Every document, once Filebeat has sent this many lines."""
+def documents(sent, stored):
+    """Every document, once the pipeline has read this many lines and Elasticsearch has stored this many."""
+    def found():
+        call("POST", "/%s/_refresh?ignore_unavailable=true" % STREAM)
+        return call("POST", "/%s/_search?ignore_unavailable=true" % STREAM, {"size": 10000})["hits"]["hits"]
     end = time.monotonic() + 180
-    while lines_sent() < wanted and time.monotonic() < end:
+    while (lines_sent() < sent or len(found()) < stored) and time.monotonic() < end:
         time.sleep(3)
-    time.sleep(5)  # for a line that it should not send
-    call("POST", "/%s/_refresh?ignore_unavailable=true" % STREAM)
-    found = call("POST", "/%s/_search?ignore_unavailable=true" % STREAM, {"size": 10000, "sort": ["log.offset"]})
-    return [hit["_source"] for hit in found["hits"]["hits"]]
+    time.sleep(5)  # for a line that Filebeat should not send
+    return [hit["_source"] for hit in found()]
 
 
-def check(folder, times_sent):
-    failed = []
+def lines_of(folder, pattern):
+    return [text for log in sorted(pathlib.Path(folder).glob(pattern)) for text in log.read_text(encoding="utf-8").split("\n") if text]
 
-    def report(name, good, detail=""):
-        print("%s  %s%s" % ("PASS" if good else "FAIL", name, "" if not detail else ": " + detail))
-        if not good:
-            failed.append(name)
 
-    texts = [text for log in sorted(pathlib.Path(folder).glob("*.jsonl")) for text in log.read_text(encoding="utf-8").split("\n") if text]
-    sent = [text for text in texts if '"action":"FTPClient_Protocol_' not in text]
-    kinds = event_kinds()
-    wanted = [document(text, kinds) for text in sent]
-    found, read = documents(len(sent) * times_sent), lines_sent()
-    report("Filebeat sent every line %s" % ("once" if times_sent == 1 else "%d times" % times_sent), read == len(sent) * times_sent,
-           "%d lines in the log, %d without the commands, %d sent" % (len(texts), len(sent), read))
-    report("Elasticsearch has every line once", len(found) == len(sent), "%d lines" % len(found))
-
-    got = [{name: value for name, value in flat(source) if not name.startswith(ADDED)} for source in found]
+def compare(report, wanted, found, computer, added=ADDED):
+    """Compares the documents and the rows of every search with what they should be."""
+    report("Elasticsearch has every line once", len(found) == len(wanted), "%d lines" % len(found))
+    got = [{name: value for name, value in flat(source) if not name.startswith(added)} for source in found]
     for item in got:
         if item["event.kind"] == "pipeline_error":  # it has no time of its own, and says what was wrong
             del item["@timestamp"], item["error.message"]
@@ -186,7 +183,6 @@ def check(folder, times_sent):
     for text in list((right - left).elements())[:3]:
         print("      there and not expected: %s" % text)
 
-    computer = found[0]["host"]["name"]
     events = [as_event(item, computer) for item in wanted if item["event.kind"] == "event"]
     searches, detections = elastic.expected(events)
     actions = collections.Counter((item.get("event.code"), item.get("event.action")) for item in wanted)
@@ -198,8 +194,17 @@ def check(folder, times_sent):
     print("      the log has %d Event IDs and %d actions" % (len({code for code, _ in actions} - {None}), len({a for _, a in actions} - {None})))
     times = {"gte": min(e.time for e in events).isoformat(), "lte": "now+1d"}
     elastic.compare(report, FOLDER, searches, detections, times)
-    print("%d checks failed" % len(failed) if failed else "Every check passed")
-    return 1 if failed else 0
+
+
+def check(folder, times_sent):
+    report, kinds = elastic.Report(), event_kinds()
+    texts = lines_of(folder, "*.jsonl")
+    sent = [text for text in texts if '"action":"FTPClient_Protocol_' not in text]
+    found, read = documents(len(sent) * times_sent, len(sent)), lines_sent()
+    report("Filebeat sent every line %s" % ("once" if times_sent == 1 else "%d times" % times_sent), read == len(sent) * times_sent,
+           "%d lines in the log, %d without the commands, %d sent" % (len(texts), len(sent), read))
+    compare(report, [document(text, kinds) for text in sent], found, found[0]["host"]["name"])
+    return report.end()
 
 
 if __name__ == "__main__":

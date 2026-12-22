@@ -5,6 +5,7 @@ name: Elastic recipe
 # with Winlogbeat, and compares every search with the Windows log.
 # json-log: follows elastic/json-log/README.md with Filebeat. No build that customers can download
 # writes the JSON log yet, so a script writes the samples to it as the server does.
+# syslog: follows elastic/syslog/README.md on a Linux machine. A script sends the samples as the server does.
 # All of a job, Elasticsearch included, is on one throwaway machine.
 on:
   workflow_dispatch:
@@ -13,6 +14,7 @@ on:
       - "elastic/**"
       - "sigma/**"
       - "samples/json-log/**"
+      - "samples/syslog/**"
       - "tests/recipe/**"
       - ".github/workflows/elastic-recipe.yml"
 
@@ -171,3 +173,47 @@ jobs:
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1
+
+  syslog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ES_PASSWORD: recipe-${{ github.run_id }}
+    services:
+      # Only this throwaway machine can reach it. Encryption, a private authority and passwords are on, as it comes.
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+        env:
+          discovery.type: single-node
+          cluster.routing.allocation.disk.threshold_enabled: "false"
+          ES_JAVA_OPTS: -Xms1g -Xmx1g
+          ELASTIC_PASSWORD: recipe-${{ github.run_id }}
+        ports:
+          - 127.0.0.1:9200:9200
+        options: >-
+          --name elasticsearch
+          --health-cmd "curl -sk https://localhost:9200 | grep -q 'missing authentication'"
+          --health-interval 5s
+          --health-retries 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: The certificate of Elasticsearch's authority
+        run: |
+          docker cp elasticsearch:/usr/share/elasticsearch/config/certs/http_ca.crt "$RUNNER_TEMP/http_ca.crt"
+          echo "ES_CA_FILE=$RUNNER_TEMP/http_ca.crt" >> "$GITHUB_ENV"
+      - name: README steps 1 to 5, the pipeline, the API key, Filebeat, its certificate and its keystore
+        timeout-minutes: 5
+        run: tests/recipe/install_collector.sh
+      - name: The messages, as the server sends them
+        run: python tests/recipe/send_syslog.py localhost 6514 "$(cat "$RUNNER_TEMP/fingerprint")" samples/syslog/*.log
+      - name: Compare Elasticsearch with the messages
+        timeout-minutes: 6
+        run: python tests/recipe/elastic_syslog.py check samples/syslog
+      - name: What went wrong
+        if: failure()
+        run: |
+          sudo journalctl -u filebeat --no-pager | tail -n 40 | cut -c 1-400
+          docker logs elasticsearch 2>&1 | tail -n 40 | cut -c 1-400

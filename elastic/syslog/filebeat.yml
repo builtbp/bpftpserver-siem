@@ -1,0 +1,36 @@
+# Receive BulletProof FTP Server's syslog messages with Filebeat, and send them to Elasticsearch.
+# The steps are in elastic/syslog/README.md in https://github.com/builtbp/bpftpserver-siem
+# The three ${...} values come from the Filebeat keystore, so this file holds no secret.
+
+filebeat.inputs:
+  - type: tcp
+    host: "0.0.0.0:6514"
+    ssl:
+      certificate: /etc/filebeat/syslog.crt
+      key: /etc/filebeat/syslog.key
+    # The server writes the length of each message in front of it (octet counting).
+    framing: rfc6587
+    max_message_size: 64KiB
+    # A quiet server sends one message in 5 minutes, and Filebeat closes a connection after that time if this is not set.
+    timeout: 24h
+    # The message has the name of the FTP server. Without this, host.name is the machine that Filebeat runs on.
+    publisher_pipeline.disable_host: true
+    processors:
+      - syslog:
+          field: message
+          format: rfc5424
+      # Most messages are commands of the clients and answers of the server. Remove this to send them too.
+      - drop_event.when.regexp:
+          log.syslog.msgid: '^FTPClient_Protocol_'
+
+output.elasticsearch:
+  hosts: ["https://${ES_HOST}:9200"]
+  "api_key": "${ES_API_KEY}"
+  ssl:
+    ca_trusted_fingerprint: "${ES_CA_FINGERPRINT}"
+  index: logs-bpftpserver.log-default
+  pipeline: bpftpserver
+
+# Elasticsearch already has an index template for logs-*.
+setup.template.enabled: false
+setup.ilm.enabled: false

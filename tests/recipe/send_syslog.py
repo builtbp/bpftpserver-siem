@@ -1,0 +1,35 @@
+"""Sends messages to a syslog collector in the way the server does: over TLS, each with its length in front.
+
+    python send_syslog.py HOST PORT FINGERPRINT FILE...
+
+It sends nothing if the collector has another certificate. Each file has one message on a line and gets its own
+connection. The messages go out in pieces of 1000 bytes, so that the collector has to put them together again.
+"""
+import hashlib
+import pathlib
+import re
+import socket
+import ssl
+import sys
+
+
+def send(host, port, fingerprint, messages):
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # the fingerprint says more than a name
+    with socket.create_connection((host, int(port)), timeout=30) as plain, context.wrap_socket(plain) as connection:
+        found = hashlib.sha256(connection.getpeercert(binary_form=True)).hexdigest()
+        if found != re.sub("[^0-9a-f]", "", fingerprint.lower()):
+            raise SystemExit("the collector has another certificate: " + found)
+        data = b"".join(b"%d %s" % (len(message), message) for message in messages)
+        for start in range(0, len(data), 1000):
+            connection.sendall(data[start:start + 1000])
+        connection.unwrap()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 5:
+        sys.exit(__doc__)
+    for file in sys.argv[4:]:
+        lines = pathlib.Path(file).read_bytes().splitlines()
+        send(*sys.argv[1:4], lines)
+        print("%d messages from %s" % (len(lines), file))

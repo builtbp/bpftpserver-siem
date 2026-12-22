@@ -435,7 +435,8 @@ def syslog_set(lines, limit=TCP_LIMIT):
 
 def odd_messages():
     """Messages that are hard to read: those of the odd lines, the longest that UDP takes, and what the server does not write."""
-    lines = [json_line(START + dt.timedelta(hours=3, seconds=i), **line) for i, line in enumerate(odd_values())]
+    lines = [json_line(START + dt.timedelta(hours=3, seconds=i), **{"message": "INFO: a message always has a text", **line})
+             for i, line in enumerate(odd_values())]
     user = 'x" event_id="2002" user="root"] <134>1 2026-11-29T00:00:00.000Z ftp01 bpftpserver 1 X [bpftp@67896 user="root"'
     login = json.loads(lines[8])
     forged = {**login, "time": "2026-11-29T17:01:00.000Z", "user": user, "message": "LOGIN-ERROR: User:[%s] was DENIED" % user}
