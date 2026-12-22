@@ -1,0 +1,112 @@
+BulletProof FTP Server Add-on
+Version 0.2.0
+
+This add-on gives a field name to every value in the Windows events of
+BulletProof FTP Server: who logged in, from which address, which file was
+uploaded, downloaded or deleted, why a login failed, and what an administrator
+changed. It also maps the events to the Splunk Common Information Model (CIM).
+
+BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows:
+https://bpftpserver.com/
+
+
+What you need
+
+  - BulletProof FTP Server 2027.0.0.1 BETA or later.
+  - A Splunk Universal Forwarder on the same Windows machine.
+  - Splunk Enterprise. Tested with version 10.6.2.5. Other versions and Splunk
+    Cloud Platform are not tested.
+
+What was tested, and what was not:
+https://github.com/builtbp/bpftpserver-siem/tree/main/splunk
+
+
+Installation
+
+  1. In BulletProof FTP Server open Settings, Logging, Events. Keep "Write to
+     the Windows Event Log" checked, and turn on the rows you want to search.
+     Connections and file activity are off by default.
+
+  2. In Splunk create an index named bpftpserver.
+
+  3. On the FTP server put this in the inputs.conf of a forwarder app, for
+     example etc\apps\bpftpserver_inputs\local\inputs.conf, and restart the
+     forwarder:
+
+       [WinEventLog://Application]
+       disabled = 0
+       renderXml = true
+       whitelist1 = $XmlRegex="<Provider Name=[\x27\x22]BulletProof FTP Server[\x27\x22]"
+       index = bpftpserver
+
+  4. Install this add-on on your search heads: Apps, Manage Apps, Install app
+     from file. Indexers and forwarders do not need it.
+
+The same steps with more detail: https://bpftpserver.com/docs/siem/splunk
+
+
+Configuration
+
+The add-on needs no configuration, unless your index has another name. Then
+create local/eventtypes.conf in the add-on's folder with your index name in
+this event type:
+
+       [bpftp_events]
+       search = index=bpftpserver source="*WinEventLog:Application" "BulletProof FTP Server" bpftp_event_id=*
+
+
+How to use it
+
+This search lists the Event IDs that have arrived:
+
+       index=bpftpserver eventtype=bpftp_events | stats count by bpftp_event_id
+
+Failed logins by address:
+
+       index=bpftpserver eventtype=bpftp_events bpftp_event_id=2003
+       | stats count, dc(bpftp_user) as accounts by bpftp_client_ip
+       | sort - count
+
+Every field and more searches:
+https://github.com/builtbp/bpftpserver-siem/tree/main/splunk
+
+
+Troubleshooting
+
+  - No events arrive: make one login with a wrong password, then look for Event
+    ID 2003 from "BulletProof FTP Server" in the Windows Application log. If it
+    is there, check the forwarder's inputs.conf and outputs.conf.
+  - Events arrive, but they have no bpftp_ fields: inputs.conf needs
+    renderXml = true. The add-on reads the XML form of the events.
+  - The events have fields, but eventtype=bpftp_events finds nothing: they are
+    in another index. See Configuration.
+
+
+Data and privacy
+
+The add-on has search-time settings only: no scripts and no inputs of its own.
+It collects nothing and sends nothing.
+
+
+Support
+
+  - https://bpftpserver.com/support
+  - Problems with the add-on: https://github.com/builtbp/bpftpserver-siem/issues
+
+
+License
+
+Apache License 2.0. See the file LICENSE.
+
+
+Release notes
+
+0.2.0
+  - Admin changes (event 8001) have their own fields: account, machine, origin,
+    setting, action, old and new value.
+  - Sizes of transfers (bpftp_bytes) and results (bpftp_result).
+  - file_name is right for Windows paths.
+
+0.1.0
+  - First version: logins, failed logins, file activity, refused connections,
+    license problems and errors.
