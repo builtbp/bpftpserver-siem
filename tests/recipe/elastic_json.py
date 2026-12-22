@@ -32,7 +32,7 @@ OTHERS = ("time", "event_id", "protocol", "path", "target_path", "duration_ms") 
 LISTS = ("related.user", "related.ip")
 # Filebeat and the pipeline add these. They are not values of the log. The data stream adds nothing to a
 # document: data_stream.type, dataset and namespace are only in its mapping.
-ADDED =("agent.", "ecs.", "host.", "input.", "log.offset", "log.file.", "event.ingested")
+ADDED = ("agent.", "ecs.", "host.", "input.", "log.offset", "log.file.", "event.ingested")
 
 
 def console_request(text):
