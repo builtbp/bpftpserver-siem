@@ -640,6 +640,8 @@ class Filters(unittest.TestCase):
     def test_application_and_host(self):
         self.check_list(AUTHENTICATION, "targetappname_has_any", ["BulletProof", "sshd"], lambda r, wanted: "BulletProof" in wanted)
         self.check_list(FILE_EVENT, "dvchostname_has_any", ["ftp01", "ftp02", "ftp03"], lambda r, wanted: r["DvcHostname"] in wanted)
+        for full in ("ftp01.example.com", "example"):  # The whole computer name counts, as in Microsoft's parsers for Windows events.
+            self.assertTrue(self.check(FILE_EVENT, "dvchostname_has_any=dynamic(['%s'])" % full, lambda r: full in r["DvcFQDN"]))
         self.assertEqual(self.check(AUTHENTICATION, "srchostname_has_any=dynamic(['pc7'])", lambda r: False), [])
         self.assertEqual(self.check(FILE_EVENT, "hashes_has_any=dynamic(['d55c5a4d'])", lambda r: False), [])
 

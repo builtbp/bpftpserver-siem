@@ -5,7 +5,7 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 > **Tested from start to finish.** For every change to this folder, the **Elastic recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 5 below, makes FTP traffic, and runs every search. It compares each value and each search result with the Windows log. Winlogbeat and Elasticsearch are 9.6.0.
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested on 2026-12-17 and 2026-12-18 with lab builds of the server.
-> - The test writes four events to the Windows log itself, in the server's format: address banned (4015), FTPS and SFTP errors (6001, 6002) and admin changes (8001). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
+> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002) and an admin change (8001). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - Not tested: the Elastic Agent, Elastic Cloud and Logstash.
 
 | File | What it is |
