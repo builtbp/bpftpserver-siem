@@ -688,7 +688,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n// 8002: an output stopped or lost records. 8003: it works again. 8004: the heartbeat of the Windows Event Log.\n| where EventID in (8002, 8003, 8004)\n| summarize arg_max(TimeGenerated, State, Dropped, Waiting, Detail) by Computer, Output\n| extend Output = case(\n    Output == 'eventlog', 'Windows Event Log',\n    Output == 'json', 'JSON log',\n    Output == 'text', 'Text log',\n    Output == 'syslog', 'Syslog',\n    Output)\n// Failed outputs first.\n| order by State asc, TimeGenerated desc\n| take 100\n| project Computer, Output, Last = TimeGenerated, State, Dropped, Waiting, Detail",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n// 8002: an output stopped or lost records. 8003: it works again. 8004: the heartbeat of the Windows Event Log.\n| where EventID in (8002, 8003, 8004)\n| summarize arg_max(TimeGenerated, State, Dropped, Detail) by Computer, Output\n| extend Output = case(\n    Output == 'eventlog', 'Windows Event Log',\n    Output == 'json', 'JSON log',\n    Output == 'text', 'Text log',\n    Output == 'syslog', 'Syslog',\n    Output)\n// Failed outputs first.\n| order by State asc, TimeGenerated desc\n| take 100\n| project Computer, Output, Last = TimeGenerated, State, Dropped, Detail",
         "size": 0,
         "title": "Log outputs: the latest report about each",
         "noDataMessage": "No events about log outputs in this time range. The server writes them in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial.",
@@ -700,6 +700,35 @@
         "resourceType": "microsoft.operationalinsights/workspaces",
         "visualization": "table",
         "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "State",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "failed",
+                    "representation": "failed",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "working",
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "Blank",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            }
+          ],
           "filter": true,
           "labelSettings": [
             {
@@ -720,11 +749,7 @@
             },
             {
               "columnId": "Dropped",
-              "label": "Records lost since the server started"
-            },
-            {
-              "columnId": "Waiting",
-              "label": "Records waiting"
+              "label": "Records lost since start"
             },
             {
               "columnId": "Detail",

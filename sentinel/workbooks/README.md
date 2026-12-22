@@ -37,8 +37,8 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 
 - The queries of 12 of the 13 tiles, tables and charts gave the right numbers, for all servers, for one, for two, and for a server without events. They ran on 857 events that 2027.0.0.1 BETA wrote for FTP clients, on 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and on a few made-up ones. Each result was compared with a separate count of the same events.
 - The same check gave the right numbers for the events that the Azure Monitor Agent collected from a test build on Windows Server 2022: the 898 of the test, and one that the server's setup had written.
-- The 13th, the table of log outputs, gave the right rows for made-up events. No build that you can download writes these events yet.
-- The workbook was looked at in the Azure portal with the light theme, and in the Microsoft Defender portal with the dark theme. Every tile, table and chart was there. Both pickers were tried in the Azure portal.
+- These 12 were looked at in the Azure portal with the light theme, and in the Microsoft Defender portal with the dark theme. Every tile, table and chart was there. Both pickers were tried in the Azure portal.
+- The 13th, the table of log outputs, gave the right rows for made-up events, and was looked at with such events in the Azure portal. No build that you can download writes these events yet.
 - The [template](../DEPLOY.md) installs the workbook.
 
 For every change, [`tests/test_sentinel_workbook.py`](../../tests/test_sentinel_workbook.py) runs every query offline: without events, with a few, with more than a table can show, and on the [samples](../../samples/). It also checks that every part follows the time range and the server picker, that tables and charts name columns that their query returns, and that an empty part says why it is empty. The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.

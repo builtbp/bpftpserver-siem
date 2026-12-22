@@ -53,8 +53,8 @@ def failed_login(user, address, reason, minutes=0, protocol="FTP", server="ftp01
     return {**row, "Computer": server}
 
 
-def log_output(event_id, output, state="working", dropped=0, waiting=0, detail="text", minutes=0, server="ftp01.example.com"):
-    values = [detail, output, state, "482", str(waiting), str(dropped), "", "", "", "2027.0.0.1" if event_id == 8004 else ""]
+def log_output(event_id, output, state="working", dropped=0, detail="text", minutes=0, server="ftp01.example.com"):
+    values = [detail, output, state, "482", "0", str(dropped), "", "", "", "2027.0.0.1" if event_id == 8004 else ""]
     return {**event(event_id, values, START + minutes * MINUTE, level=3 if event_id == 8002 else 4), "Computer": server}
 
 
@@ -189,16 +189,16 @@ class Content(unittest.TestCase):
     def test_log_outputs(self):
         """The latest report about each output, the failed ones first."""
         rows = [log_output(8004, "eventlog", minutes=n) for n in (0, 5, 10)] + [log_output(8004, "eventlog", server="ftp02.example.com", minutes=8)]
-        rows += [log_output(8002, "syslog", "failed", waiting=12, minutes=6), log_output(8003, "syslog", dropped=7, detail="Syslog works again.", minutes=9)]
+        rows += [log_output(8002, "syslog", "failed", minutes=6), log_output(8003, "syslog", dropped=7, detail="Syslog works again.", minutes=9)]
         rows += [log_output(8003, "json", minutes=1), log_output(8002, "json", "failed", dropped=3, detail="JSON log stopped.", minutes=7)]
         rows += [log_output(8002, "later", "failed", minutes=2), activity(9001, detail="Server error B", minutes=11, level=2)]
-        shown = [[row[c] for c in ("Computer", "Output", "Last", "State", "Dropped", "Waiting", "Detail")] for row in show("log outputs", rows).rows]
+        shown = [[row[c] for c in ("Computer", "Output", "Last", "State", "Dropped", "Detail")] for row in show("log outputs", rows).rows]
         self.assertEqual(shown, [
-            ["ftp01.example.com", "JSON log", START + 7 * MINUTE, "failed", 3, 0, "JSON log stopped."],
-            ["ftp01.example.com", "later", START + 2 * MINUTE, "failed", 0, 0, "text"],
-            ["ftp01.example.com", "Windows Event Log", START + 10 * MINUTE, "working", 0, 0, "text"],
-            ["ftp01.example.com", "Syslog", START + 9 * MINUTE, "working", 7, 0, "Syslog works again."],
-            ["ftp02.example.com", "Windows Event Log", START + 8 * MINUTE, "working", 0, 0, "text"]])
+            ["ftp01.example.com", "JSON log", START + 7 * MINUTE, "failed", 3, "JSON log stopped."],
+            ["ftp01.example.com", "later", START + 2 * MINUTE, "failed", 0, "text"],
+            ["ftp01.example.com", "Windows Event Log", START + 10 * MINUTE, "working", 0, "text"],
+            ["ftp01.example.com", "Syslog", START + 9 * MINUTE, "working", 7, "Syslog works again."],
+            ["ftp02.example.com", "Windows Event Log", START + 8 * MINUTE, "working", 0, "text"]])
 
     def test_admin_changes(self):
         values = ["EXAMPLE\\admin", "PC1", "local", "console", "Logging", "Log/Level", "changed", "1", "2"]
