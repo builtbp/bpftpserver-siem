@@ -41,6 +41,8 @@ The template cannot do one thing for you: Microsoft's own ASIM parsers find the 
 
 The data collection rule collects nothing until you add a server to it.
 
+You need two roles on the resource group of the server: **Azure Connected Machine Resource Administrator** to connect it and to install the agent, and **Monitoring Contributor** to add it to the rule. The role **Contributor** covers both. For a virtual machine in Azure, the first one is **Virtual Machine Contributor**.
+
 1. Connect the server to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview), unless it is a virtual machine in Azure. In the Azure portal that is **Azure Arc > Machines > Onboard/Create > Onboard existing machines**. The form there also connects SQL Server unless you clear **Connect SQL Server**.
 2. In the Azure portal, open **Monitor > Data Collection Rules**. On the tab **Data collection rules**, open `bpftpserver-events-WORKSPACE`. It ends in the name of your workspace. A name with more than 45 characters is cut, and a code follows it.
 3. Open **Configuration > Resources**, choose **Add**, check the server and choose **Apply**. Azure installs the Azure Monitor Agent on it. The server does not need a restart.
