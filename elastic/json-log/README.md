@@ -6,8 +6,8 @@ Send BulletProof FTP Server's JSON Lines log to Elasticsearch with Filebeat. A p
 >
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 6 below. A script writes the log in the way the server does, renames included, while Filebeat reads it. The check compares every value and every search with the log. Filebeat and Elasticsearch are 9.6.0.
 >
-> - The lines in that check are [samples](../../samples/): made up, in the form of a log that a lab build of the server wrote. That log, 3,140 lines, went through the same settings and pipeline once, on 2026-12-21, and arrived without a wrong value.
-> - Not tested: a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
+> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs went through the same settings and pipeline too, and arrived without a wrong value: 3,140 lines on 2026-12-21, and 1,619 lines of a newer build on 2026-12-22, with admin changes (8001), limited mode (5002) and hidden values.
+> - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
 
 Use this log or the Windows events, not both: most events are in both, and a search over the two would count them twice.
 
@@ -102,7 +102,8 @@ FROM logs-bpftpserver.log-*::failures
 - **A line that Filebeat sends again is stored once**, for example after a power failure. The pipeline gives it the same document ID, so Elasticsearch keeps one. This works within one index of the data stream, and Elasticsearch starts a new index after 30 days or 50 GB.
 - **Keep the folder `C:\Program Files\Filebeat-Data`** if you install Filebeat again. It has Filebeat's place in the log. Without it Filebeat sends the whole log again, and the lines from an earlier index are stored twice.
 - **A line that the pipeline cannot read is kept** in `message`, with `event.kind` set to `pipeline_error`. The last search finds these lines.
-- **Limited mode.** The log has a line about it if the license ends while the server runs. A server that starts in limited mode says so only in the Windows Event Log (event 5002).
+- **Hidden values.** The Enterprise edition can write a hash in place of a user name, an address or a path (Settings, Logging, Events, **Rules for Each Output**). It arrives in the same field, as `hash:` and the hash. The searches and rules still work, because the same name always has the same hash.
+- **Heartbeat.** The server writes event 8004 every 5 minutes. One of the searches lists the servers that have stopped doing so.
 - **Old logs.** Filebeat also sends what is in the log when it starts, and in old log files that are not compressed. Each event keeps its own time.
 
 ## Value names
@@ -119,9 +120,9 @@ FROM logs-bpftpserver.log-*::failures
 | `protocol` | `network.protocol`, in lower case |
 | `user` | `user.name` |
 | `logged_in` | `bpftpserver.logged_in` |
-| `anonymous` | `bpftpserver.anonymous`, only after a login. Before it, the log has `true` for every FTP and FTPS client |
+| `anonymous` | `bpftpserver.anonymous` |
 | `group` | `user.group.name` |
-| `client_ip` | `source.ip`, and `source.address` |
+| `client_ip` | `source.address`, and `source.ip` if it is an IP address |
 | `client_port` | `source.port` |
 | `client_host` | `source.domain` |
 | `auth_method` | `bpftpserver.auth_method` |
@@ -132,5 +133,6 @@ FROM logs-bpftpserver.log-*::failures
 | `duration_ms` | `event.duration`, in nanoseconds |
 | `reason` | `event.reason` |
 | `message` | `message` |
+| `data` | `bpftpserver.data`, with the names it has in the log. For an admin change (8001) `user.name` has `admin_user` too |
 
 A value that the server does not know is left out. A value that a later build adds arrives as `bpftpserver.` and its name in the log.

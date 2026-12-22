@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
 
 import build_analytics_rules  # noqa: E402
 from kql_lite import INGESTED, Table  # noqa: E402
-from offline_workspace import EVENT_COLUMNS, START, event, open_workspace, sample_events  # noqa: E402
+from offline_workspace import EVENT_COLUMNS, START, event, hash_of, hide, open_workspace, sample_events  # noqa: E402
 
 MINUTE = dt.timedelta(minutes=1)
 RULES = {path.stem: yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "sentinel" / "analytics-rules").glob("*.yaml"))}
@@ -220,6 +220,25 @@ class Detections(unittest.TestCase):
             keys = [tuple(alert[k] for k in sigma["correlation"]["group-by"]) for _, alert in alerts]
             self.assertEqual(set(keys), test_detections.fired(sigma, base, logs), sigma["title"])
             self.assertEqual(len(keys), 1, "%s: one burst, one alert" % sigma["title"])
+
+    def test_counting_rules_with_hidden_values(self):
+        """A server can hide names, addresses and paths. Hashes count like the values. Without a value there is nothing to count by."""
+        rows, values = sample_events("detection-traffic.xml")
+        first = min(r["TimeGenerated"] for r in rows).replace(minute=0, second=0)
+        kinds = {"User": "user", "ClientIP": "ip"}
+        for sigma in test_detections.load_rules()[1]:
+            rule, by = next(r for r in RULES.values() if r["id"] == sigma["id"]), sigma["correlation"]["group-by"]
+            (_, plain), = run(rule, rows, first)
+            for mode in ("hash", "drop"):
+                hidden = [{**event(i, hide(i, v, mode, mode, mode), r["TimeGenerated"]), "Computer": r["Computer"]} for r, (i, v) in zip(rows, values)]
+                found = [[alert[key] for key in by] for _, alert in run(rule, hidden, first)]
+                self.assertEqual(found, [[hash_of(kinds[key], plain[key]) for key in by]] if mode == "hash" else [], (sigma["title"], mode))
+
+    def test_a_ban_with_a_hidden_address(self):
+        """Nothing of its text is left: not the address, and not the mark that says whether the address is banned or allowed."""
+        for mark in "-!+":
+            values = hide(4015, ["", "", "", "", "BAN-IP: [%s203.0.113.50] was added to the ban-ip-list." % mark, "", ""], ip="hash")
+            self.assertEqual([alert["ClientIP"] for _, alert in run(RULES["BPFTPAddressBanned"], [event(4015, values)])], [""], mark)
 
     def test_single_event_rules(self):
         rows = sample_events("basic-events.xml")[0]

@@ -62,6 +62,20 @@ BPFTPEvents
 
 The `Notes` in each `vim` file say how events map to ASIM, and which events are left out.
 
+## Hidden names, addresses and paths
+
+The Enterprise edition can hide user names, client addresses and paths in the Windows Event Log. This needs a server build later than 2027.0.0.1 BETA, and you turn it on under **Settings > Logging > Events > Rules for Each Output**. The server then writes a hash (`hash:` and 32 digits), or nothing. The same value always gets the same hash, but each server makes its own.
+
+| Hidden | In `BPFTPEvents` | In the ASIM parsers |
+| --- | --- | --- |
+| User name | The hash is in `User` | The hash is in `TargetUsername` or `ActorUsername` |
+| Address | The hash is in `ClientIP` | `SrcIpAddr` is empty, because it is for addresses only. The hash is in `SrcDvcId`, with `Other` as `SrcDvcIdType` |
+| Path | The hash is in `FilePath` | The hash is in `TargetFilePath` and `SrcFilePath`, without a file name and a path type |
+
+The server also leaves out the texts that can hold such a value. So with hidden paths, the ASIM parser cannot tell a removed folder from a deleted file, or a refused FTP upload from a refused delete.
+
+The [notes on the analytics rules](../analytics-rules/README.md#if-the-server-hides-names-or-addresses) say what this means for alerts.
+
 ## Check the events of your own server
 
 Turn on every event, then log in, fail a login, and upload, download, rename and delete a file. This shows the newest event of each kind, with its values in their columns:
@@ -87,6 +101,7 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 
 - **With the Azure Monitor Agent.** It collected 898 events that a test build newer than 2027.0.0.1 BETA wrote on Windows Server 2022, for FTP, FTPS and SFTP clients and for changes of settings. `BPFTPEvents` gave the same values as the event in the Windows log for each of them, with and without value names. `_Im_Authentication` and `_Im_FileEvent` returned their logins and files.
 - **With events that were put in by hand.** `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote for FTP clients, with 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and with made-up events of every kind, with and without value names. The real events are logins, failed logins, refused SSH keys, uploads, downloads, renames, deletes, refused requests, a ban, FTPS and SFTP errors, and limited mode. The events about log outputs (8002 to 8004) are made up: no build that you can download writes them yet.
+- **With hidden values.** These events are made up too: no build that you can download hides values yet. They cover every kind of event and every reason for a failed login, with each combination of kept, hashed and left out names, addresses and paths. The ASIM parsers gave the records that follow from the server's source, and had no errors in Microsoft's tests.
 - The four ASIM parsers have no errors in Microsoft's [ASIM tests](https://aka.ms/ASimTestingTools) for the schema and the data.
 - Each filter parameter returns the same events as a filter on the full result.
 - `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.

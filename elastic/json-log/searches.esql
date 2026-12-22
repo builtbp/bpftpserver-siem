@@ -19,7 +19,7 @@ FROM logs-bpftpserver.log-*
 FROM logs-bpftpserver.log-*
 | WHERE event.code == "2003" AND bpftpserver.auth_method != "publickey"
 | EVAL period = DATE_TRUNC(5 minutes, @timestamp)
-| STATS attempts = COUNT(*) BY period, source.ip, user.name
+| STATS attempts = COUNT(*) BY period, source.address, user.name
 | WHERE attempts >= 10
 | SORT period DESC
 
@@ -27,7 +27,7 @@ FROM logs-bpftpserver.log-*
 FROM logs-bpftpserver.log-*
 | WHERE event.code == "2003" AND bpftpserver.auth_method != "publickey"
 | EVAL period = DATE_TRUNC(10 minutes, @timestamp)
-| STATS accounts = COUNT_DISTINCT(user.name) BY period, source.ip
+| STATS accounts = COUNT_DISTINCT(user.name) BY period, source.address
 | WHERE accounts >= 5
 | SORT period DESC
 
@@ -57,7 +57,7 @@ FROM logs-bpftpserver.log-*
 // FTPS or SFTP error (6001, 6002)
 FROM logs-bpftpserver.log-*
 | WHERE event.code IN ("6001", "6002")
-| KEEP @timestamp, event.code, source.ip, message
+| KEEP @timestamp, event.code, source.address, message
 | SORT @timestamp DESC
 
 // Running in limited mode (5002)
@@ -66,11 +66,24 @@ FROM logs-bpftpserver.log-*
 | KEEP @timestamp, message
 | SORT @timestamp DESC
 
-// Admin changes (8001)
+// Admin changes (8001): who changed what
 FROM logs-bpftpserver.log-*
 | WHERE event.code == "8001"
-| KEEP @timestamp, message
+| KEEP @timestamp, user.name, bpftpserver.data.page, bpftpserver.data.setting, bpftpserver.data.change, message
 | SORT @timestamp DESC
+
+// A log output stopped or lost lines, or works again (8002, 8003)
+FROM logs-bpftpserver.log-*
+| WHERE event.code IN ("8002", "8003")
+| KEEP @timestamp, event.code, bpftpserver.data.output, bpftpserver.data.lost, message
+| SORT @timestamp DESC
+
+// Servers without a heartbeat for 15 minutes (8004). There is one every 5 minutes. Use a range of a day or more
+FROM logs-bpftpserver.log-*
+| WHERE event.code == "8004"
+| STATS last_heartbeat = MAX(@timestamp) BY host.name
+| WHERE last_heartbeat < NOW() - 15 minutes
+| SORT last_heartbeat
 
 // Lines that the pipeline could not read
 FROM logs-bpftpserver.log-*
