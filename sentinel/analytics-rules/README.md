@@ -16,6 +16,18 @@ The files are generated from the [Sigma rules](../../sigma/) by [`build_analytic
 
 Two exceptions come from the Sigma rules too. Refused SSH keys are not counted as failed logins, because an SSH client usually offers all its keys before the password. An address that somebody adds to the list to allow it is not a ban.
 
+## If the server hides names or addresses
+
+The Enterprise edition can [write a hash](../parsers/README.md#hidden-names-addresses-and-paths) in place of user names and addresses, or leave them out. Choose the hash:
+
+- **With hashes the rules find the same**, because the same name or address always has the same hash. The alert shows the hash. Sentinel makes an account entity from it, but no IP entity.
+- **Without them, the four rules that count raise no alert.** The rules for brute force and password spraying need the names and the addresses. The rules for mass downloads and mass deletes need the names.
+
+Two things are different with hashes too:
+
+- Each server makes its own hashes. So attempts on several servers do not add up.
+- An alert about a ban does not say which address it was. The server also hides whether an address was banned or allowed, so an address that somebody adds to allow it raises the same alert.
+
 ## Install
 
 The [template](../DEPLOY.md) installs the rules, with the function and the workbook. To install them by hand instead:
@@ -73,6 +85,7 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 - **What an alert shows.** The address and the account arrived as entities, also for `DOMAIN\name` accounts and IPv6 addresses. The server is an entity in the alerts on single events, and a custom detail in the others. `FirstEvent` and `LastEvent` were the times of the events.
 - **On real events that were put in by hand.** 2027.0.0.1 BETA wrote 857 events during a test with FTP clients. A newer test build wrote 692 with FTP, FTPS and SFTP clients. The rules raised exactly the alerts that a separate count of the same events gives, each rule at least one.
 - **Exceptions.** Twelve refused SSH keys raised no alert, and ten wrong passwords with five refused keys raised one alert that counts ten. An address on the list of allowed addresses raised none.
+- **Hidden values.** A temporary rule returned a made-up event with a hash in place of the name and the address. Its alert showed both hashes, with an account entity and without an IP entity.
 - **Speed.** With a million made-up events a day, a query usually took 1 to 4 seconds. The slowest of 63 runs took 22 seconds.
 
 For every change, [`tests/test_sentinel_rules.py`](../../tests/test_sentinel_rules.py) checks that thresholds, windows, grouping, exceptions, severity and ATT&CK tags are the same as in Sigma, and that the files follow [Microsoft's format](https://learn.microsoft.com/azure/sentinel/isv/sentinel-analytic-rules-creation). It also runs the published queries on a simulated schedule, on the [samples](../../samples/) and on bursts that arrive late, in parts, or from a server whose clock is ahead. The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.
