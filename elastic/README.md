@@ -91,4 +91,4 @@ Winlogbeat takes the names of an event's values from the first event of each kin
 
 ## Dashboard
 
-In Kibana open **Stack Management > Saved Objects**, select **Import**, and choose [`dashboard/bpftpserver.ndjson`](dashboard/bpftpserver.ndjson). It opens with the last 24 hours. **Bytes downloaded by account** adds up finished (3012) and aborted (3013) downloads. The [screenshot](screenshots/dashboard.png) shows synthetic test data.
+In Kibana open **Stack Management > Saved Objects**, select **Import**, and choose [`dashboard/bpftpserver.ndjson`](dashboard/bpftpserver.ndjson). It opens with the last 24 hours. **Bytes downloaded by account** adds up finished (3012) and aborted (3013) downloads. The [screenshot](screenshots/dashboard.png) shows made-up events.

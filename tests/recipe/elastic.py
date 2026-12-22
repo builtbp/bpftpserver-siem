@@ -2,6 +2,7 @@
 
     python elastic.py key FILE          create the API key with the request in elastic/README.md
     python elastic.py commands FILE     write the "test and start" commands in elastic/README.md to FILE
+    python elastic.py wait FOLDER       wait until every event saved by list_events.ps1 has arrived
     python elastic.py check FOLDER      compare Elasticsearch with the Windows log saved by list_events.ps1
 
 "check" works out the expected rows of every search from the Windows log, so a search passes only
@@ -212,6 +213,11 @@ if __name__ == "__main__":
         make_key(target)
     elif command == "commands":
         pathlib.Path(target).write_text(readme_block("powershell", "Start-Service"), encoding="ascii", newline="\r\n")
+    elif command == "wait":
+        wanted = len((pathlib.Path(target) / "events.xml").read_text(encoding="utf-8-sig").splitlines())
+        arrived = len(documents(wanted))
+        print("%d events in Windows, %d in Elasticsearch" % (wanted, arrived))
+        sys.exit(arrived != wanted)
     elif command == "check":
         sys.exit(check(target))
     else:

@@ -83,9 +83,15 @@ jobs:
           Stop-Process -Name bpftpserver -Force
       - name: Events this build cannot cause
         run: tests/recipe/write_events.ps1
+      # This sets the clock far ahead, and Winlogbeat skips events older than three days. So wait first
+      # until Winlogbeat has sent everything.
       - name: Limited mode, after the end of the trial
-        timeout-minutes: 4
-        run: tests/recipe/end_trial.ps1 -Dir '${{ steps.server.outputs.dir }}'
+        timeout-minutes: 8
+        run: |
+          tests/recipe/list_events.ps1
+          python tests/recipe/elastic.py wait C:\recipe
+          if ($LASTEXITCODE) { exit 1 }
+          tests/recipe/end_trial.ps1 -Dir '${{ steps.server.outputs.dir }}'
 
       - name: Events in the Windows log
         run: tests/recipe/list_events.ps1
