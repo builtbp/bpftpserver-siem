@@ -241,7 +241,7 @@ class Detections(unittest.TestCase):
 
     def test_the_details_of_an_alert_fit(self):
         """Sentinel drops each detail that does not fit into 2 KB as a whole. A client must not be able to cause that."""
-        for letter in ("x", '"', "\\", "\u6f22"):
+        for letter in ("x", '"', "\\", "\u6f22", "\U0001f600"):
             for length in (30, 150, 4000):
                 names = ["%02d %s" % (n, letter * length) for n in range(45)]
                 servers = ["ftp%02d.example.com" % n for n in range(20)]

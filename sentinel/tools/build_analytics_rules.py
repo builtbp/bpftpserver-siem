@@ -33,7 +33,7 @@ OUTPUT = ROOT / "sentinel" / "analytics-rules"
 #   cut          for a rule that counts: names that clients send, made short enough for the details
 #   details      shown in the alert: name -> column. The times of its events and the servers follow in every alert
 # Sentinel takes the details of an alert in this order, up to 2 KB, and drops each one that does not fit as a whole.
-# A text of 600 characters fits in any alphabet: with quotes or in Chinese it takes at most 1.8 KB.
+# A text of 400 characters leaves room for the others, whatever a client sends: a character takes at most 4 bytes.
 RULES = {
     "0b871cea-93bd-4d30-a82f-b4b035217a07": {
         "file": "BPFTPAddressBanned",
@@ -63,7 +63,7 @@ RULES = {
         "every": "5m",
         "total": "AccountCount",
         "add": {"FailedLogins": "count()", "Accounts": "make_set(substring(User, 0, 100), 20)"},
-        "cut": {"Accounts": "substring(strcat_array(Accounts, ', '), 0, 600)"},
+        "cut": {"Accounts": "substring(strcat_array(Accounts, ', '), 0, 400)"},
         "details": {"Accounts": "Accounts", "AccountCount": "AccountCount", "FailedLogins": "FailedLogins"},
         "title": "from {{ClientIP}}",
     },
@@ -137,7 +137,7 @@ NewEvents
 | summarize
     {columns}
     by {by}
-| extend Details = substring(strcat_array(Messages, ' | '), 0, 600), FirstEvent = First, LastEvent = Last
+| extend Details = substring(strcat_array(Messages, ' | '), 0, 400), FirstEvent = First, LastEvent = Last
 """
 
 # A rule that counts events in a window.
