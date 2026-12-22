@@ -7,13 +7,12 @@ when Splunk returns exactly those. The names are those of the Windows events, so
 """
 import collections
 import json
-import pathlib
 import re
 import sys
 
 import splunk
 from elastic import Event
-from elastic_json import moment
+from elastic_json import lines_of, moment
 
 LINES = "index=bpftpserver sourcetype=bpftpserver:json "
 README = (splunk.REPO / "splunk/json-log/README.md").read_text(encoding="utf-8")
@@ -71,12 +70,12 @@ def event(text, computer):
     return found, {name: value for name, value in fields.items() if value is not None}
 
 
-def check(folder):
+def compare(page, source, readme, texts, command, event):
+    """Compares Splunk with the lines of a log: "source" is the search for all of them, and "event" the function that reads one."""
     report = splunk.Report()
-    texts = [text for log in sorted(pathlib.Path(folder).glob("*.jsonl")) for text in log.read_text(encoding="utf-8").split("\n") if text]
-    sent = [text for text in texts if not COMMAND.match(text)]
-    splunk.arrived(len(sent), LINES)
-    rows = splunk.run(LINES + "| table " + splunk.COLUMNS)[1]
+    sent = [text for text in texts if not command.match(text)]
+    splunk.arrived(len(sent), source)
+    rows = splunk.run(source + "| table " + splunk.COLUMNS)[1]
     left, right = collections.Counter(sent), collections.Counter(row["_raw"] for row in rows)
     report("Splunk has every line once, without the commands", left == right,
            "%d lines in the log, %d without the commands, %d in Splunk" % (len(texts), len(sent), len(rows)))
@@ -91,20 +90,26 @@ def check(folder):
             events[text] = event(text, rows[0]["host"])
         except (ValueError, KeyError, TypeError):  # not a line of the log, or only a part of one
             broken.add(text)
-    report("a line that is not complete is no event", bool(broken)
+    report("a line that cannot be read is no event", bool(broken)
            and not any("bpftp_event_id" in found.get(text, {}) for text in broken), "%d lines" % len(broken))
     report.values(found, {text: (line.time, fields) for text, (line, fields) in events.items()})
+    wrong = {(row["host"], events[text][0].computer) for text, row in found.items() if text in events and row["host"] != events[text][0].computer}
+    report("every event has its host", not wrong, str(wrong or ""))
     lines = [events[text][0] for text in sent if text in events]  # the log can have the same line twice
     report.searches([line for line in lines if line.id != NO_NUMBER])
 
     # The three searches on the page itself.
-    actions, no_number, not_complete = re.findall("`(%s[^`]*)`" % re.escape(LINES), README)
-    report.rows("json-log/README.md, step 5", splunk.table(actions),
-                [(name, str(count)) for name, count in collections.Counter(json.loads(line.record)["action"] for line in lines).items()])
-    report.rows("json-log/README.md, events without an Event ID", splunk.table(no_number + " | table _raw"),
+    actions, no_number, unread = re.findall("`(%s[^`]*)`" % re.escape(source), readme)
+    kinds = collections.Counter(events[text][1]["bpftp_log_action"] for text in sent if text in events)
+    report.rows(page + "/README.md, the kinds of events", splunk.table(actions), [(name, str(count)) for name, count in kinds.items()])
+    report.rows(page + "/README.md, events without an Event ID", splunk.table(no_number + " | table _raw"),
                 [(line.record,) for line in lines if line.id == NO_NUMBER])
-    report.rows("json-log/README.md, lines that are not complete", splunk.table(not_complete + " | table _raw"), [(text,) for text in broken])
+    report.rows(page + "/README.md, lines that cannot be read", splunk.table(unread + " | table _raw"), [(text,) for text in broken])
     return report.end()
+
+
+def check(folder):
+    return compare("json-log", LINES, README, lines_of(folder, "*.jsonl"), COMMAND, event)
 
 
 if __name__ == "__main__":

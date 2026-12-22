@@ -142,7 +142,7 @@ class SplunkJson(unittest.TestCase):
 
     def test_the_event_type_and_the_check_use_the_source_type(self):
         search = conf("TA-bpftpserver/default/eventtypes.conf")["bpftp_events"]["search"]
-        self.assertIn('OR sourcetype="%s")' % JSON_LOG, search)
+        self.assertIn('OR sourcetype="%s"' % JSON_LOG, search)
         self.assertIn("sourcetype=%s " % JSON_LOG, splunk_json.LINES)
         self.assertIn(search, (PROPS.parent.parent / "README.txt").read_text(encoding="utf-8"))
         self.assertEqual(settings("EVAL", JSON_LOG).keys() - settings("EVAL").keys(), {
