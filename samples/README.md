@@ -24,8 +24,18 @@ The form is that of a log that a lab build of the server wrote, and the values i
 | [`json-log/detection-traffic.jsonl`](json-log/detection-traffic.jsonl) | The 217 events of the detection traffic above |
 | [`json-log/odd-lines.jsonl`](json-log/odd-lines.jsonl) | 22 lines that are hard to read: long names, line breaks and control characters in a name, sizes over 4 GB, an address that is not an IP address, values that a rule of the server hides, cut-off lines |
 
+## Syslog messages
+
+The same events as messages in the RFC 5424 format, one on a line. The form follows the server's syslog contract. No build you can download sends them yet.
+
+| File | Contents |
+| --- | --- |
+| [`syslog/basic-messages.log`](syslog/basic-messages.log) | The 48 basic lines of the JSON Lines log above |
+| [`syslog/detection-traffic.log`](syslog/detection-traffic.log) | The 217 events of the detection traffic above |
+| [`syslog/odd-messages.log`](syslog/odd-messages.log) | 24 messages that are hard to read: a user name that looks like the end of a message, values with quotes and brackets, shortened values, the longest messages that the server sends over UDP and TCP, hidden values, and three that the server does not send |
+
+Over TCP and TLS the server writes the length of a message, in bytes, and a space in front of it. The files do not have that.
+
 ## Make them again
 
 `python3 tools/make_samples.py` writes the files again. The tests fail if they are out of date.
-
-Planned: the same events as RFC 5424 syslog, once the server writes that format.

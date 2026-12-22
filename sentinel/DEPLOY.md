@@ -5,7 +5,7 @@
 [`azuredeploy.json`](azuredeploy.json) installs everything in this folder into a workspace that you already have:
 
 - The function `BPFTPEvents` and the four ASIM [parsers](parsers/README.md)
-- The seven [analytics rules](analytics-rules/README.md), switched on
+- The nine [analytics rules](analytics-rules/README.md), switched on
 - The [workbook](workbooks/README.md)
 - A data collection rule. It tells the Azure Monitor Agent to collect the events of BulletProof FTP Server and nothing else.
 
@@ -58,7 +58,7 @@ Which events the server writes is a setting of the server. See [Before you start
 You can deploy again at any time, for example to get a newer version of these files. What to know:
 
 - It replaces the functions, the rules, the workbook and the data collection rule. If you want to change something for yourself, change a copy with another name.
-- It switches all seven rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
+- It switches all nine rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
 - It restarts the schedule of all rules, also of those that did not change. An alert from the minutes around the deployment can then come twice, or not at all.
 - Do not delete a rule that you do not want. Switch it off. Microsoft Sentinel can [refuse the ID of a deleted rule](https://techcommunity.microsoft.com/discussions/microsoftsentinel/issue-while-deploying-sentienl-rules/4278369) for days or longer, and then the next deployment fails.
 
@@ -68,7 +68,7 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22, with the Azure CLI:
 
 - **First deployment.** The workspace had no function `BPFTPEvents` and had never seen the rules. This worked three times out of three, in less than a minute each time.
 - **Second deployment.** It replaced everything without a conflict. Afterwards the functions, the rules, the workbook and the data collection rule in the workspace were the same as the files here.
-- **Rules switched off.** With `enableRules=false`, all seven rules were there and switched off. The next deployment without it switched them on again.
+- **Rules switched off.** With `enableRules=false`, all rules were there and switched off. The next deployment without it switched them on again.
 - **The workspace.** Its retention, daily cap and tags did not change.
 - **A real server.** A Windows Server 2022 outside Azure, with the Azure Connected Machine agent 1.71 and the Azure Monitor Agent 1.47.1, was added to the data collection rule. BulletProof FTP Server wrote 898 events there. Each one arrived once, 34 seconds to 3 minutes and 19 seconds after it was written, with the same values as in the Windows log. Events of another program in the same log did not arrive.
 - **While the server was connected.** After another deployment the server was still on the rule. When the agent's main process was ended, it started again, and no event was lost or came twice.

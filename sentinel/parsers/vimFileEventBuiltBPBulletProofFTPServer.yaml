@@ -4,7 +4,7 @@
 Parser:
   Title: File event ASIM filtering parser for BuiltBP BulletProof FTP Server
   Version: '0.1.0'
-  LastUpdated: Dec 21, 2026
+  LastUpdated: Dec 22, 2026
 Product:
   Name: BulletProof FTP Server
 Normalization:
@@ -26,6 +26,7 @@ Notes: |
   - The server writes Windows paths. The path type is set from each value.
   - TargetFileSize is the number of bytes sent or received. For an aborted or resumed transfer that is less than the size of the file.
   - For a refused rename the server may log only the old name. SrcFilePath and TargetFilePath are then the same.
+  - The server can be set to write a hash in place of user names, addresses and paths, or nothing. The hash of an address is in SrcDvcId, with the type "Other", and SrcIpAddr is empty. The hash of a path is in TargetFilePath, without a type and a file name. It does not show whether it stands for a file or a folder, so a removed folder is a FileDeleted event, and so is a refused FTP upload (4003).
   - The filter srcipaddr_has_any_prefix finds IPv4 addresses only, as in other ASIM parsers.
   - The filter hashes_has_any returns nothing, because the events hold no file hash.
   - The filter dvchostname_has_any looks at the full computer name, as in Microsoft's parsers for Windows events. So 'ftp01.example.com' finds that server, and 'example' finds every server of the domain example.com.
@@ -103,9 +104,13 @@ ParserQuery: |
           dynamic(['&lt;', '&gt;', '&quot;', '&apos;', '&amp;']),
           dynamic(['<', '>', '"', "'", '&']))
   };
+  // -- The server can be set to hide names, addresses and paths. It then writes "hash:" and 32 digits, or nothing.
+  let IsHash = (Value: string) {
+      Value matches regex '^hash:[0-9a-f]{32}$'
+  };
   let PathType = (Path: string) {
       case(
-          isempty(Path), '',
+          isempty(Path) or IsHash(Path), '',
           Path matches regex @'^(\\\\\?\\)?[A-Za-z]:', 'Windows Local',
           Path startswith @'\\', 'Windows Share',
           Path startswith '/', 'Unix',
@@ -113,7 +118,7 @@ ParserQuery: |
           'FileNameOnly')
   };
   let FileNameOf = (Path: string) {
-      extract(@'([^\\/]+)[\\/]*$', 1, Path)
+      iff(IsHash(Path), '', extract(@'([^\\/]+)[\\/]*$', 1, Path))
   };
   // -- Filtering version only: begin
   // -- True when a value in the list holds a character that XML escapes. The raw text then holds the escape and
@@ -156,17 +161,22 @@ ParserQuery: |
       _SubscriptionId
   | extend
       ActorUsername = Field(Values, 1),
-      // -- An IPv6 address can end in a zone, such as "% 5". ASIM wants the address only.
-      SrcIpAddr = tostring(split(Field(Values, 2), '%')[0]),
+      ClientIP = Field(Values, 2),
       ActorSessionId = Field(Values, 3),
       Path = Field(Values, 4),
       EventMessage = Field(Values, 5),
       TargetFileSize = tolong(Field(Values, 6)),
       Result = Field(Values, 7)
-  // -- The second event for the same aborted upload.
-  | where not(EventID == 3003 and EventMessage startswith 'INFO: upload aborted. Partial file of')
+  | extend
+      // -- ASIM wants an address or nothing in SrcIpAddr. An IPv6 address can end in a zone, such as "% 5".
+      SrcIpAddr = iff(IsHash(ClientIP), '', tostring(split(ClientIP, '%')[0])),
+      // -- The same address has the same hash, so it still tells the clients of one server apart.
+      SrcDvcId = iff(IsHash(ClientIP), ClientIP, ''),
+      SrcDvcIdType = iff(IsHash(ClientIP), 'Other', '')
+  // -- The second event for the same aborted upload. When the server hides paths, only the start of its text is another one.
+  | where not(EventID == 3003 and (EventMessage startswith 'INFO: upload aborted. Partial file of' or EventMessage startswith 'UL_Partial_'))
   // -- A refused upload that the server wrote as a refused delete.
-  | extend IsRefusedUpload = EventID == 4003 and isnotempty(Path) and Path != '<invalid path>' and not(Path matches regex @'[\\/]')
+  | extend IsRefusedUpload = EventID == 4003 and isnotempty(Path) and Path != '<invalid path>' and not(Path matches regex @'[\\/]') and not(IsHash(Path))
   // -- The path of a removed folder ends with a backslash. The path of a file never does.
   | extend IsFolder = EventID in (3021, 4003) and Path matches regex @'[^\\/][\\/]+$'
   | extend
@@ -228,7 +238,7 @@ ParserQuery: |
       FilePath = TargetFilePath,
       FileName = TargetFileName,
       Application = TargetAppName
-  | project-away Computer, EventID, Values, Path, Result, IsRefusedUpload, IsFolder, IsRename, Arrow
+  | project-away Computer, EventID, Values, ClientIP, Path, Result, IsRefusedUpload, IsFolder, IsRename, Arrow
   };
   parser(
     starttime=starttime,
