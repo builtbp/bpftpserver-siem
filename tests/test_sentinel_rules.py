@@ -226,17 +226,18 @@ class Detections(unittest.TestCase):
             return {**event(number, ["", address, "", "", detail, "", "failure"]), "Computer": server}
         def stopped(output):
             return event(8002, [output + " stopped working.", output, "failed", "482", "0", "0", "0", "60", "Access is denied", ""], level=3)
-        ban = "BAN-IP: [-%s] was added to the ban-ip-list."  # BPFTPEvents reads the address from this text.
-        for name, rows in (
-                ("BPFTPSecureProtocolError", [at("ftp01", 6001, "203.0.113.50"), at("ftp01", 6002)]),
-                ("BPFTPSecureProtocolError", [at("ftp01", 6001, "203.0.113.50")] * 4 + [at("ftp02", 6002)] * 3),
-                ("BPFTPAddressBanned", [at("ftp01", 4015, detail=ban % address) for address in ("203.0.113.50", "203.0.113.51", "203.0.113.52")]),
-                ("BPFTPLimitedMode", [at("ftp01", 5002), at("ftp02", 5002)]),
-                ("BPFTPLogOutputStopped", [stopped("text"), stopped("json"), stopped("json")])):
+        # The server writes a ban without an address of its own. BPFTPEvents reads ClientIP from this text, so three bans give three results.
+        ban = "BAN-IP: [-%s] was added to the ban-ip-list."
+        for name, results, rows in (
+                ("BPFTPSecureProtocolError", 2, [at("ftp01", 6001, "203.0.113.50"), at("ftp01", 6002)]),
+                ("BPFTPSecureProtocolError", 2, [at("ftp01", 6001, "203.0.113.50")] * 4 + [at("ftp02", 6002)] * 3),
+                ("BPFTPAddressBanned", 3, [at("ftp01", 4015, detail=ban % address) for address in ("203.0.113.50", "203.0.113.51", "203.0.113.52")]),
+                ("BPFTPLimitedMode", 2, [at("ftp01", 5002), at("ftp02", 5002)]),
+                ("BPFTPLogOutputStopped", 2, [stopped("text"), stopped("json"), stopped("json")])):
             rule = RULES[name]
             with self.subTest(name, events=len(rows)):
                 alerts = [alert for _, alert in run(rule, rows)]
-                self.assertGreater(len(alerts), 1)
+                self.assertEqual(len(alerts), results)
                 self.assertEqual({alert[rule["customDetails"]["Events"]] for alert in alerts}, {len(rows)})
                 self.assertEqual(sum(alert["Events"] for alert in alerts), len(rows))
 
