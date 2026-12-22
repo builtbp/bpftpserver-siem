@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the Splunk add-on package: TA-bpftpserver-<version>.tgz.
 
-The archive has one top-level folder, TA-bpftpserver, and holds only the files
-of splunk/TA-bpftpserver. It is reproducible: entries are sorted, timestamps,
+The archive has one top-level folder, TA-bpftpserver, and holds the files of
+splunk/TA-bpftpserver, LICENSE and NOTICE. It is reproducible: entries are sorted, timestamps,
 owners and modes are fixed, text files are written with LF line endings (so a
 Windows checkout with CRLF gives the same bytes), and the gzip header carries
 no name or time.
@@ -27,6 +27,7 @@ MTIME = 1735689600  # 2025-01-01T00:00:00Z, fixed for reproducibility
 SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 SKIP_SUFFIXES = (".pyc", ".swp", ".bak", ".orig", "~")
 SKIP_DIRS = {"__pycache__", ".git", "local"}
+ROOT_FILES = ("LICENSE", "NOTICE")  # the license asks for a copy of both in every package
 
 
 def app_version(app_dir=APP_DIR):
@@ -52,7 +53,7 @@ def collect(app_dir=APP_DIR):
         if path.name in SKIP_NAMES or path.name.endswith(SKIP_SUFFIXES):
             continue
         files.append((rel.as_posix(), path))
-    return files
+    return sorted(files + [(name, ROOT / name) for name in ROOT_FILES])
 
 
 def read_normalised(path):

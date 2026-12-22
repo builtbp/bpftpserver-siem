@@ -1,7 +1,7 @@
 """Check the Microsoft Sentinel analytics rules against the Sigma rules, and run them offline on a schedule.
 
 The runs are simulated: each one sees the events that a scheduled rule in Microsoft Sentinel would
-see at that time. sentinel/analytics-rules/README.md lists what only a live workspace can prove.
+see at that time. sentinel/analytics-rules/README.md says what was tested in Microsoft Sentinel itself.
 
 Needs PyYAML. Run: python3 -m unittest discover -s tests
 """

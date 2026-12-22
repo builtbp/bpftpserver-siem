@@ -14,6 +14,7 @@ error once "project" or "summarize" has dropped it: in Kusto the function then r
 """
 
 import datetime as dt
+import json
 import re
 
 INGESTED = "$ingested"
@@ -48,15 +49,16 @@ TOKEN = re.compile(r"""
     (?P<space>(?:\s+|//[^\n]*)+)
   | (?P<verbatim>@"(?:[^"]|"")*"|@'(?:[^']|'')*')
   | (?P<string>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')
-  | (?P<timespan>\d+[dhm]\b)
+  | (?P<timespan>\d+(?:\.\d+)?(?:ms|d|h|m|s)\b)
+  | (?P<real>\d+\.\d+)
   | (?P<int>\d+)
   | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
-  | (?P<op>==|!=|<=|>=|[-+<>=!~|()\[\]{},;:])
+  | (?P<op>==|!=|<=|>=|=~|!~|[-+*/%<>=!~|()\[\]{},;:.])
 """, re.VERBOSE)
-UNITS = {"d": "days", "h": "hours", "m": "minutes"}
+UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds", "ms": "milliseconds"}
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
-COMPARISONS = ("==", "!=", "<", ">", "<=", ">=")
-TEXT_OPERATORS = ("contains", "startswith", "endswith")
+COMPARISONS = ("==", "!=", "<", ">", "<=", ">=", "=~", "!~")
+TEXT_OPERATORS = ("has", "contains", "startswith", "endswith")
 AGGREGATES = ("count", "countif", "count_distinct", "count_distinctif", "sum", "sumif", "min", "max", "make_set", "take_any")
 
 
@@ -82,9 +84,10 @@ def tokenize(text):
         elif kind == "string":
             kind, value = "literal", unescape(value[1:-1])
         elif kind == "timespan":
-            kind, value = "literal", dt.timedelta(**{UNITS[value[-1]]: int(value[:-1])})
-        elif kind == "int":
-            kind, value = "literal", int(value)
+            number, unit = re.fullmatch(r"([\d.]+)([a-z]+)", value).groups()
+            kind, value = "literal", dt.timedelta(**{UNITS[unit]: float(number)})
+        elif kind in ("int", "real"):
+            kind, value = "literal", int(value) if kind == "int" else float(value)
         tokens.append((kind, value))
     return tokens + [("end", "")]
 
@@ -211,8 +214,14 @@ class Parser:
         return ("not", node) if negate else node
 
     def addition(self):
-        node = self.unary()
+        node = self.product()
         while self.sees("+") or self.sees("-"):
+            node = ("math", self.take_kind("op"), node, self.product())
+        return node
+
+    def product(self):
+        node = self.unary()
+        while self.sees("*") or self.sees("/") or self.sees("%"):
             node = ("math", self.take_kind("op"), node, self.unary())
         return node
 
@@ -246,9 +255,7 @@ class Parser:
             self.take(")")
             return node
         if name == "datetime":
-            self.take("null")
-            self.take(")")
-            return ("literal", None)
+            return ("literal", self.datetime_value())
         args = []
         while not self.skip(")"):
             label = None
@@ -269,6 +276,19 @@ class Parser:
         if self.skip("null"):
             return None
         return self.take_kind("literal")
+
+    def datetime_value(self):
+        text = ""
+        while not self.skip(")"):
+            value = self.peek()[1]
+            text += "%02d" % value if isinstance(value, int) else str(value)
+            self.at += 1
+        if text == "null":
+            return None
+        found = re.fullmatch(r"(\d+)-(\d+)-(\d+)", text)
+        if not found:
+            raise KqlError("cannot read datetime(%s)" % text)
+        return dt.datetime(*map(int, found.groups()), tzinfo=UTC)
 
     def datatable(self):
         columns, cells = [], []
@@ -328,15 +348,16 @@ class Parser:
             return ("invoke", self.primary())
         if word == "summarize":
             aggregates = [] if self.sees("by") else self.list_of(self.named)
-            self.take("by")
-            return ("summarize", aggregates, self.list_of(self.named))
+            return ("summarize", aggregates, self.list_of(self.named) if self.skip("by") else [])
         if word in ("order", "sort"):
             self.take("by")
             return ("sort", self.list_of(self.ordering))
         if word == "top":
-            limit = self.take_kind("literal")
+            limit = self.addition()
             self.take("by")
             return ("top", limit, self.ordering())
+        if word == "take":
+            return ("take", self.addition())
         raise KqlError("operator not supported: " + word)
 
 
@@ -353,10 +374,12 @@ def regex(pattern):
 def text_of(value):
     if value is None:
         return ""
-    if isinstance(value, (bool, list, dict)):
-        raise KqlError("cannot turn this into text: %r" % (value,))
+    if isinstance(value, bool):
+        return "true" if value else "false"
     if isinstance(value, dt.datetime):
         return value.strftime("%Y-%m-%dT%H:%M:%S.") + "%06d0Z" % value.microsecond
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
     return str(value)
 
 
@@ -406,6 +429,8 @@ def replace_strings(text, lookups, rewrites):
 
 
 def floor(value, step):
+    if value is None:
+        return None
     return EPOCH + (value - EPOCH) // step * step if isinstance(value, dt.datetime) else value // step * step
 
 
@@ -422,6 +447,7 @@ SCALARS = {
     "isempty": lambda v: v is None or v == "",
     "isnotempty": lambda v: v is not None and v != "",
     "isnull": lambda v: v is None,
+    "long": whole_number,
     "max_of": lambda *a: max((v for v in a if v is not None), default=None),
     "not": lambda v: None if v is None else not v,
     "replace_strings": replace_strings,
@@ -556,6 +582,8 @@ class Workspace:
             return None
         if isinstance(left, str) != isinstance(right, str):
             raise KqlError("comparing %r with %r" % (left, right))
+        if operator in ("=~", "!~"):
+            return (left.lower() == right.lower()) is (operator == "=~")
         if operator in ("==", "!="):
             return (left == right) is (operator == "==")
         return {"<": left < right, ">": left > right, "<=": left <= right, ">=": left >= right}[operator]
@@ -566,14 +594,24 @@ class Workspace:
             raise KqlError("%s needs strings, found %r and %r" % (operator, left, right))
         if operator == "matches regex":
             return regex(right).search(left) is not None
+        if operator == "has":
+            return has(left, right)
         left, right = left.lower(), right.lower()
         return {"contains": right in left, "startswith": left.startswith(right), "endswith": left.endswith(right)}[operator]
 
     @staticmethod
     def math(operator, left, right):
+        if left is None or right is None:
+            return None
         if isinstance(left, str) or isinstance(right, str):
             raise KqlError("arithmetic on a string")
-        return left + right if operator == "+" else left - right
+        if operator == "+":
+            return left + right
+        if operator == "-":
+            return left - right
+        if operator == "*":
+            return left * right
+        return (left // right if isinstance(left, int) else left / right) if operator == "/" else left % right
 
     # Tabular operators
 
@@ -617,6 +655,9 @@ class Workspace:
             raise KqlError("function not supported: " + call[1])
         return function(table, *(self.run(node, env, None) for _, node in call[2]))
 
+    def do_take(self, table, env, limit):
+        return Table(table.columns, table.rows[:self.run(limit, env, None)])
+
     def do_sort(self, table, env, keys):
         rows = list(table.rows)
         for node, descending in reversed(keys):
@@ -627,13 +668,15 @@ class Workspace:
         return Table(table.columns, rows)
 
     def do_top(self, table, env, limit, key):
-        return Table(table.columns, self.do_sort(table, env, [key]).rows[:limit])
+        return self.do_take(self.do_sort(table, env, [key]), env, limit)
 
     def do_summarize(self, table, env, aggregates, by):
         groups = {}
         for r in table.rows:
             values = {name: self.run(node, env, r) for name, node in by}
             groups.setdefault(tuple(text_of(v) for v in values.values()), (values, []))[1].append(r)
+        if not by and not groups:
+            groups[()] = ({}, [])
         columns = [name for name, _ in by]
         for name, node in aggregates:
             columns += [name] if name else [argument[1] for _, argument in node[2]]

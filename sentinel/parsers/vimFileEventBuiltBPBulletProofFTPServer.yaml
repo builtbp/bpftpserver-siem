@@ -28,6 +28,7 @@ Notes: |
   - For a refused rename the server may log only the old name. SrcFilePath and TargetFilePath are then the same.
   - The filter srcipaddr_has_any_prefix finds IPv4 addresses only, as in other ASIM parsers.
   - The filter hashes_has_any returns nothing, because the events hold no file hash.
+  - The filter dvchostname_has_any looks at the full computer name, as in Microsoft's parsers for Windows events. So 'ftp01.example.com' finds that server, and 'example' finds every server of the domain example.com.
 ParserName: vimFileEventBuiltBPBulletProofFTPServer
 EquivalentBuiltInParser: _Im_FileEvent_BuiltBPBulletProofFTPServer
 ParserParams:
