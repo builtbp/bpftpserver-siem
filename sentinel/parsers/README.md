@@ -24,7 +24,7 @@ The `vim` parsers take filter parameters and the `ASim` parsers do not. ASIM nee
 
 ## Install BPFTPEvents
 
-The [template](../DEPLOY.md) installs all the parsers, with the rules and the workbook. The steps here do it by hand.
+The [template](../DEPLOY.md) installs all the parsers, with the rules and the workbook. The steps here do it by hand. Do not do both: with two functions of the same name, every query that uses the name fails.
 
 In the workspace, open **Logs**, paste the contents of [`BPFTPEvents.kql`](BPFTPEvents.kql) and choose **Save > Save as function**. The name is `BPFTPEvents` and it has no parameters. Then try it. If the name is not known yet, wait a minute:
 

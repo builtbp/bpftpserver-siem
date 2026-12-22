@@ -108,12 +108,18 @@ def workbook(content):
 
 
 def collection_rule():
-    """Tells the Azure Monitor Agent what to collect. It collects nothing until a server is added to it."""
+    """Tells the Azure Monitor Agent what to collect. It collects nothing until a server is added to it.
+
+    Every workspace needs its own rule. Otherwise a deployment to a second workspace in the same resource group sends the
+    events of the first one there. The name of a rule can have 64 characters and the name of a workspace 63, so a long
+    name is cut and gets a code that no other workspace has.
+    """
+    workspace = "parameters('workspace')"
+    cut = "concat(take(%s, 31), '-', uniqueString(parameters('workspaceId')))" % workspace
     return {
         "type": "Microsoft.Insights/dataCollectionRules",
         "apiVersion": "2024-03-11",
-        # One for each workspace, so that a second deployment in the same resource group cannot redirect the first one's events.
-        "name": "[take(concat('bpftpserver-events-', last(split(parameters('workspaceId'), '/'))), 64)]",
+        "name": "[concat('bpftpserver-events-', if(greater(length(%s), 45), %s, %s))]" % (workspace, cut, workspace),
         "location": "[parameters('region')]",
         "kind": "Windows",
         "properties": {
@@ -130,18 +136,19 @@ def in_the_region_of_the_workspace(resources):
     return {
         "type": "Microsoft.Resources/deployments",
         "apiVersion": "2025-04-01",
-        "name": "[take(concat('bpftpserver-', parameters('workspace')), 64)]",
+        "name": "[concat('bpftpserver-', uniqueString(%s))]" % WORKSPACE,
         "properties": {
             "mode": "Incremental",
             "expressionEvaluationOptions": {"scope": "inner"},
             "parameters": {
+                "workspace": {"value": "[parameters('workspace')]"},
                 "workspaceId": {"value": "[%s]" % WORKSPACE},
                 "region": {"value": "[reference(%s, '2025-07-01', 'Full').location]" % WORKSPACE},
             },
             "template": {
                 "$schema": SCHEMA,
                 "contentVersion": VERSION,
-                "parameters": {"workspaceId": {"type": "string"}, "region": {"type": "string"}},
+                "parameters": {name: {"type": "string"} for name in ("workspace", "workspaceId", "region")},
                 "resources": resources,
             },
         },

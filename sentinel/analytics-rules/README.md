@@ -18,7 +18,7 @@ Two exceptions come from the Sigma rules too. Refused SSH keys are not counted a
 
 ## Install
 
-The [template](../DEPLOY.md) installs the rules, with the function and the workbook. To install them by hand:
+The [template](../DEPLOY.md) installs the rules, with the function and the workbook. To install them by hand instead:
 
 1. Install [`BPFTPEvents`](../parsers/README.md#install-bpftpevents) first. Every rule reads from it.
 2. In Microsoft Sentinel, open **Analytics**, choose **Create > Scheduled query rule** and copy the values from the file. The files use the format of [Microsoft's own rules](https://github.com/Azure/Azure-Sentinel), which the portal cannot import.

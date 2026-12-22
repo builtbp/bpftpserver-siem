@@ -105,8 +105,9 @@ class Interpreter(unittest.TestCase):
 
     def test_values(self):
         for expression, expected in {
-            r"@'a\b'": "a\\b", r"'a\\b'": "a\\b", '@"say ""hi"""': 'say "hi"', "3 - 2 + 1": 2, "3 - (2 + 1)": 0,
+            r"@'a\b'": "a\\b", r"'a\\b'": "a\\b", '@"say ""hi"""': 'say "hi"', "1 + 2 * 3": 7, "(1 + 2) * 3": 9, "3 - 2 + 1": 2, "3 - (2 + 1)": 0,
             "tolong('482113')": 482113, "tolong('')": None, "tolong('x')": None, "tostring(long(null))": "",
+            "'Dir/file' has 'FILE'": True, "'Dirfile' has 'file'": False, "'a&b' has 'b'": True, "'a' =~ 'A'": True,
             "'Dir/file' has_any ('FILE')": True, "'Dirfile' has_any ('file')": False, "'a&b' has_any ('x', 'b')": True,
             "'North America' startswith 'north'": True, "'a' == 'A'": False, "'B' in~ ('a', 'b')": True,
             "'x' !in ('a', 'b')": True, "extract(@'(a+)(b)?', 2, 'caat')": "", "extract(@'(\\d+)', 1, 'no digits')": "",

@@ -569,13 +569,16 @@
     {
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
-      "name": "[take(concat('bpftpserver-', parameters('workspace')), 64)]",
+      "name": "[concat('bpftpserver-', uniqueString(resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))))]",
       "properties": {
         "mode": "Incremental",
         "expressionEvaluationOptions": {
           "scope": "inner"
         },
         "parameters": {
+          "workspace": {
+            "value": "[parameters('workspace')]"
+          },
           "workspaceId": {
             "value": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]"
           },
@@ -587,6 +590,9 @@
           "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
           "contentVersion": "0.1.0.0",
           "parameters": {
+            "workspace": {
+              "type": "string"
+            },
             "workspaceId": {
               "type": "string"
             },
@@ -612,7 +618,7 @@
             {
               "type": "Microsoft.Insights/dataCollectionRules",
               "apiVersion": "2024-03-11",
-              "name": "[take(concat('bpftpserver-events-', last(split(parameters('workspaceId'), '/'))), 64)]",
+              "name": "[concat('bpftpserver-events-', if(greater(length(parameters('workspace')), 45), concat(take(parameters('workspace'), 31), '-', uniqueString(parameters('workspaceId'))), parameters('workspace')))]",
               "location": "[parameters('region')]",
               "kind": "Windows",
               "properties": {

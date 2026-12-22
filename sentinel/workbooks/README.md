@@ -20,7 +20,7 @@ Each table shows up to 100 rows: the highest counts, or the latest events.
 
 ## Install
 
-The [template](../DEPLOY.md) installs the workbook, with the function and rules. To install it by hand:
+The [template](../DEPLOY.md) installs the workbook, with the function and the rules. To install it by hand instead:
 
 1. Install [`BPFTPEvents`](../parsers/README.md#install-bpftpevents) first. Every query reads from it.
 2. In Microsoft Sentinel, open **Threat management > Workbooks**, choose **Add workbook** and then **Edit**.

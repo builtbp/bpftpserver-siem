@@ -6,6 +6,7 @@ Needs PyYAML. Run: python3 -m unittest discover -s tests
 """
 
 import datetime as dt
+import hashlib
 import json
 import pathlib
 import re
@@ -49,13 +50,15 @@ def evaluate(template, given):
     """The resources as Azure would see them: every text in [square brackets] is an expression, which reads as a Python call."""
     functions = {
         "concat": lambda *parts: "".join(parts),
+        "greater": lambda a, b: a > b,
         "guid": lambda *parts: str(uuid.uuid5(uuid.NAMESPACE_URL, "-".join(parts))),
-        "last": lambda parts: parts[-1],
+        "if_": lambda condition, yes, no: yes if condition else no,
+        "length": len,
         "parameters": lambda name: values[name],
         "reference": lambda name, version, full: types.SimpleNamespace(location="region of " + name.split("/")[-1]),
         "resourceId": resource_id,
-        "split": lambda text, by: text.split(by),
         "take": lambda text, length: text[:length],
+        "uniqueString": lambda *parts: hashlib.sha256("-".join(parts).encode()).hexdigest()[:13],  # Azure's has 13 characters too.
     }
 
     def value(item):
@@ -65,7 +68,7 @@ def evaluate(template, given):
         if isinstance(item, list):
             return [value(inner) for inner in item]
         if isinstance(item, str) and item.startswith("[") and item.endswith("]"):
-            return eval(item[1:-1], {"__builtins__": {}, **functions})
+            return eval(re.sub(r"\bif\(", "if_(", item[1:-1]), {"__builtins__": {}, **functions})
         return item
 
     values = {name: value(given.get(name, about.get("defaultValue"))) for name, about in template["parameters"].items()}
@@ -140,11 +143,16 @@ class Template(unittest.TestCase):
 
     def test_each_workspace_has_its_own_collection_rule_and_workbook(self):
         """Otherwise a deployment to a second workspace in the group would take over what the first one uses."""
-        for index in (-1, -2):
-            names = [deployed(workspace=name)[index]["name"] for name in ("first-workspace", "second-workspace")]
-            self.assertEqual(len(set(names)), 2, names)
         self.assertEqual(self.collections[0]["name"], "bpftpserver-events-example-workspace")
-        self.assertLessEqual(len(deployed(workspace="w" * 63)[-1]["name"]), 64)
+        self.assertEqual(deployed(workspace="w" * 45)[-1]["name"], "bpftpserver-events-" + "w" * 45)
+        # A name can have 64 characters, so the long names of workspaces must differ in what is left of them.
+        for pair in (("first-workspace", "second-workspace"), ("w" * 45 + "1", "w" * 45 + "2"), ("w" * 62 + "1", "w" * 62 + "2")):
+            for index in (-1, -2):
+                names = [deployed(workspace=name)[index]["name"] for name in pair]
+                self.assertEqual(len(set(names)), 2, names)
+                self.assertLessEqual(max(map(len, names)), 64)
+            names = [evaluate(TEMPLATE, {"workspace": name})[-1]["name"] for name in pair]
+            self.assertEqual((len(set(names)), max(map(len, names)) <= 64), (2, True), names)
 
     def test_functions(self):
         sources = {"BPFTPEvents": ("", (SENTINEL / "parsers" / "BPFTPEvents.kql").read_text(encoding="utf-8"))}

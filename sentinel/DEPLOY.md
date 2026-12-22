@@ -15,6 +15,7 @@ It does not create a workspace, and it does not change the settings of yours.
 
 1. You need a Log Analytics workspace with Microsoft Sentinel.
 2. You need two roles on its resource group: **Microsoft Sentinel Contributor** for the functions, the rules and the workbook, and **Monitoring Contributor** for the data collection rule. The role **Contributor** covers both.
+3. Did you install any of these files by hand before? Then delete your functions, rules and workbook first. The template does not find them, and installs its own next to them. With two functions of the same name, every query that uses the name fails, also the queries of the rules. With two copies of a rule, every alert comes twice.
 
 ## Deploy
 
@@ -41,7 +42,7 @@ The template cannot do one thing for you: Microsoft's own ASIM parsers find the 
 The data collection rule collects nothing until you add a server to it.
 
 1. Connect the server to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview), unless it is a virtual machine in Azure.
-2. In the Azure portal, open **Monitor > Data Collection Rules** and the rule `bpftpserver-events-WORKSPACE`. It ends in the name of your workspace.
+2. In the Azure portal, open **Monitor > Data Collection Rules** and the rule `bpftpserver-events-WORKSPACE`. It ends in the name of your workspace. A name with more than 45 characters is cut, and a code follows it.
 3. Under **Resources**, choose **Add** and pick the server. Azure installs the Azure Monitor Agent on it.
 
 Does another data collection rule already send the Application log of that server to the same workspace? Then use only one of the two. With both, [every event arrives twice](https://learn.microsoft.com/azure/azure-monitor/vm/data-collection#duplicate-data-warning), and the analytics rules count it twice.
@@ -54,6 +55,7 @@ You can deploy again at any time, for example to get a newer version of these fi
 
 - It replaces the functions, the rules, the workbook and the data collection rule. If you want to change something for yourself, change a copy with another name.
 - It switches all seven rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
+- It can restart the schedule of the rules. An alert from the minutes around the deployment can then come twice, or not at all.
 - Do not delete a rule that you do not want. Switch it off. Microsoft Sentinel can [refuse the ID of a deleted rule](https://techcommunity.microsoft.com/discussions/microsoftsentinel/issue-while-deploying-sentienl-rules/4278369) for days or longer, and then the next deployment fails.
 
 ## What was tested
