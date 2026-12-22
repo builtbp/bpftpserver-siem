@@ -35,7 +35,7 @@ query: |
       StartTime = min(TimeGenerated),
       EndTime = max(TimeGenerated)
       by Computer, ClientIP
-  | extend Details = substring(strcat_array(Messages, ' | '), 0, 600), FirstEvent = First, LastEvent = Last
+  | extend Details = substring(strcat_array(Messages, ' | '), 0, 400), FirstEvent = First, LastEvent = Last
 entityMappings:
   - entityType: IP
     fieldMappings:
