@@ -23,9 +23,27 @@ Planned: an ingest pipeline for the server's JSON Lines log, with field names fr
 
 In BulletProof FTP Server open Settings, Logging, Events, and keep "Write to the Windows Event Log" checked. Connections and file activity are off by default. Turn on the rows you want searches for.
 
-### 2. Create an API key
+### 2. Create two API keys
 
-In Kibana open Dev Tools and run this request:
+In Kibana open Dev Tools and run these two requests. The first key is only for the setup in step 5, and expires after a day.
+
+```json
+POST /_security/api_key
+{
+  "name": "winlogbeat-setup",
+  "expiration": "1d",
+  "role_descriptors": {
+    "winlogbeat_setup": {
+      "cluster": ["monitor", "manage_index_templates", "manage_ilm", "manage_ingest_pipelines"],
+      "indices": [
+        { "names": ["winlogbeat-*"], "privileges": ["manage"] }
+      ]
+    }
+  }
+}
+```
+
+The second key stays on the FTP server. It can add events, but not read, change or delete them.
 
 ```json
 POST /_security/api_key
@@ -33,24 +51,24 @@ POST /_security/api_key
   "name": "winlogbeat-bpftpserver",
   "role_descriptors": {
     "winlogbeat_bpftpserver": {
-      "cluster": ["monitor", "manage_index_templates", "manage_ilm", "manage_ingest_pipelines"],
+      "cluster": ["monitor", "read_ilm", "read_pipeline"],
       "indices": [
-        { "names": ["winlogbeat-*"], "privileges": ["all"] }
+        { "names": ["winlogbeat-*"], "privileges": ["view_index_metadata", "create_doc", "auto_configure"] }
       ]
     }
   }
 }
 ```
 
-The answer has an `id` and an `api_key`. Write them down as one value, `id` first, with a colon between them. Winlogbeat does not accept the `encoded` value.
+Each answer has an `id` and an `api_key`. Write them down as one value, `id` first, with a colon between them. Winlogbeat does not accept the `encoded` value.
 
 ### 3. Install Winlogbeat on the FTP server
 
 Extract the [Winlogbeat ZIP for Windows](https://www.elastic.co/downloads/beats/winlogbeat) to `C:\Program Files\Winlogbeat`, and replace its `winlogbeat.yml` with [the one in this folder](winlogbeat/winlogbeat.yml).
 
-### 4. Store the address and the key
+### 4. Store the address and the setup key
 
-In PowerShell as an administrator. Each `add` command asks for one value.
+In PowerShell as an administrator, run these commands one by one. Each `add` command asks for one value.
 
 ```powershell
 cd "C:\Program Files\Winlogbeat"
@@ -61,23 +79,39 @@ cd "C:\Program Files\Winlogbeat"
 ```
 
 - `ES_HOST`: the name or address of the Elasticsearch server, as its certificate has it, without `https://` and the port.
-- `ES_API_KEY`: the value from step 2.
+- `ES_API_KEY`: the first key from step 2, `winlogbeat-setup`.
 - `ES_CA_FINGERPRINT`: the SHA-256 fingerprint of the authority that signed the Elasticsearch certificate. On the Elasticsearch server this prints it:
 
 ```bash
 sudo openssl x509 -in /etc/elasticsearch/certs/http_ca.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':'
 ```
 
-### 5. Test the connection and start the service
+### 5. Set up the index and start the service
+
+Test the connection and set up the index:
 
 ```powershell
 .\winlogbeat.exe test config
 .\winlogbeat.exe test output
-.\winlogbeat.exe setup --index-management
+.\winlogbeat.exe setup --index-management --pipelines
+```
+
+Replace the setup key with the second key, `winlogbeat-bpftpserver`. This command asks for it:
+
+```powershell
+.\winlogbeat.exe keystore add ES_API_KEY --force
+```
+
+Start the service:
+
+```powershell
+.\winlogbeat.exe test output
 powershell -ExecutionPolicy Bypass -File .\install-service-winlogbeat.ps1
 Start-Service winlogbeat
 Get-Service winlogbeat
 ```
+
+After an update of Winlogbeat, store a new setup key and repeat step 5. Each version has its own index template and pipelines, and the second key cannot add them.
 
 ### 6. Search
 
@@ -87,7 +121,7 @@ If a search answers `Unknown column`, no event with that value has arrived yet.
 
 ## Value names
 
-Winlogbeat takes the names of an event's values from the first event of each kind that it reads. If that event has no names, for example because an earlier build wrote it, Winlogbeat numbers the values of every event of that kind: `param1`, `param2` and so on. It counts from `param0` if Windows has no description of the event. The script in [`winlogbeat.yml`](winlogbeat/winlogbeat.yml) turns those numbers into names. The searches and the dashboard use only names: `winlog.event_data.User`, `winlog.event_data.ClientIP`. The names per event are in [`sigma/README.md`](../sigma/README.md#log-source-and-fields).
+Winlogbeat takes the names of an event's values from the first event of each kind that it reads. If that event has no names, for example because an earlier build wrote it, Winlogbeat numbers the values of every event of that kind: `param1`, `param2` and so on. It counts from `param0` if Windows has no description of the event. The script in [`winlogbeat.yml`](winlogbeat/winlogbeat.yml) turns those numbers into names. An event that the script does not know, from a later build, keeps its numbers. The searches and the dashboard use only names: `winlog.event_data.User`, `winlog.event_data.ClientIP`. The names per event are in [`sigma/README.md`](../sigma/README.md#log-source-and-fields).
 
 ## Dashboard
 

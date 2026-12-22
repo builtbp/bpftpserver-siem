@@ -7,7 +7,7 @@ function Write-One([int]$Id, [int]$Category, [string]$Level, [string[]]$Values) 
     $log.WriteEvent([Diagnostics.EventInstance]::new($Id, $Category, $Level), [object[]]$Values)
     "Written by the test: $Id"
 }
-Write-One 4015 4 Warning '', '', '', '', '[-203.0.113.7] was added to the ban-ip-list.', '', ''
+Write-One 4015 4 Warning '', '', '', '', 'BAN-IP: [-203.0.113.7] was added to the ban-ip-list.', '', ''
 if ($env:RECIPE_PROTOCOLS -notmatch 'FTPS') { Write-One 6001 6 Error '', '203.0.113.7', '000001', '', 'FTPS-ERROR: the handshake failed', '', 'failure' }
 if ($env:RECIPE_PROTOCOLS -notmatch 'SFTP') { Write-One 6002 6 Error '', '203.0.113.7', '000002', '', 'SFTP-ERROR: the handshake failed', '', 'failure' }
 Write-One 8001 9 Information 'EXAMPLE\administrator', 'EXAMPLE-PC', 'local console', 'console', 'Connections', 'FtpServer/Port', 'changed', '"21"', '"2121"'

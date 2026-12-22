@@ -13,18 +13,23 @@ winlogbeat.event_logs:
       - script:
           lang: javascript
           source: |
+            var activity = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"];
             var names = {
               "0": ["Message"], "1000": ["Message"], "5002": ["Message"], "6010": ["Message"], "6011": ["Message"],
               "2003": ["User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result"],
               "8001": ["User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"]
             };
-            var others = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"];
+            [2001, 2002, 2004, 3001, 3002, 3003, 3011, 3012, 3013, 3021, 3022, 3023, 3024,
+             4001, 4002, 4003, 4004, 4005, 4006, 4010, 4011, 4012, 4013, 4014, 4015, 4016,
+             5001, 6001, 6002, 7001, 7002, 7003, 9001, 9002, 9003, 9004
+            ].forEach(function (id) { names[id] = activity; });
             function process(event) {
               var id = event.Get("winlog.event_id");
-              if (id > 8001 && id < 9000) return;  // later events, with other values
-              var list = names[id] || others;
-              // The numbers start at 0 when Windows has no description of the event.
-              var first = event.Get("winlog.event_data.param0") ? 0 : 1;
+              var list = names[id];
+              if (!list) return;  // an event this file does not know
+              // The numbers start at 0 when Windows has no description of the event. That can only be 8001,
+              // which came later than the others and always has its last value.
+              var first = id == 8001 && !event.Get("winlog.event_data.param9") ? 0 : 1;
               for (var i = 0; i < list.length; i++) {
                 var number = "winlog.event_data.param" + (first + i);
                 var value = event.Get(number);

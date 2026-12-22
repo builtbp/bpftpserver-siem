@@ -2,6 +2,7 @@
 # Only for a throwaway machine: it installs software and changes the hosts file.
 param(
     [string]$Url = 'https://download.builtbp.com/files/bpftpserver_install-2027.0.0.1-BETA-20261205.exe',
+    [string]$Sha256 = 'A9DB0DC1D9B1BA8D907262ADA401D50A269D1AF89BE48B9056F8F3D80AF4DA0A',
     [string]$Root = 'C:\recipe'
 )
 $ErrorActionPreference = 'Stop'
@@ -13,8 +14,10 @@ $setup = Join-Path $Root 'setup.exe'
 Invoke-WebRequest $Url -OutFile $setup -UseBasicParsing
 $sig = Get-AuthenticodeSignature $setup
 "Installer: $(Split-Path $Url -Leaf)"
-"SHA-256: $((Get-FileHash $setup -Algorithm SHA256).Hash)"
+$hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+"SHA-256: $hash"
 "Signature: $($sig.Status), signed by $($sig.SignerCertificate.GetNameInfo('SimpleName', $false))"
+if ($hash -ne $Sha256) { throw 'this is not the installer this test was written for' }
 if ($sig.Status -ne 'Valid') { throw 'the installer is not validly signed' }
 
 # This copy never asks the live site for updates.
@@ -39,4 +42,4 @@ $dir = $app.InstallLocation.TrimEnd('\')
 $provider = Get-WinEvent -ListProvider 'BulletProof FTP Server'
 $failed = $provider.Events | Where-Object Id -eq 2003 | Select-Object -First 1
 "Event provider: $(@($provider.Events).Count) events registered; 2003 has " + (([xml]$failed.Template).template.data.name -join ', ')
-"dir=$dir" >> $env:GITHUB_OUTPUT
+"SERVER_DIR=$dir" >> $env:GITHUB_ENV

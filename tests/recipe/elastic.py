@@ -1,7 +1,7 @@
 """The Elasticsearch side of the recipe test.
 
-    python elastic.py key FILE          create the API key with the request in elastic/README.md
-    python elastic.py commands FILE     write the "test and start" commands in elastic/README.md to FILE
+    python elastic.py keys FOLDER       create the two API keys with the requests in elastic/README.md
+    python elastic.py commands FILE     write the commands of step 5 in elastic/README.md to FILE
     python elastic.py wait FOLDER       wait until every event saved by list_events.ps1 has arrived
     python elastic.py check FOLDER      compare Elasticsearch with the Windows log saved by list_events.ps1
 
@@ -27,12 +27,13 @@ NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 Event = collections.namedtuple("Event", "record time id named values")
 
 
-def call(method, path, body=None):
+def call(method, path, body=None, key=None):
     context = ssl.create_default_context(cafile=os.environ["ES_CA_FILE"])
-    sign_in = base64.b64encode(("elastic:" + os.environ["ES_PASSWORD"]).encode()).decode()
+    sign_in = base64.b64encode((key or "elastic:" + os.environ["ES_PASSWORD"]).encode()).decode()
     request = urllib.request.Request("https://localhost:9200" + path, method=method,
                                      data=None if body is None else json.dumps(body).encode("utf-8"),
-                                     headers={"Authorization": "Basic " + sign_in, "Content-Type": "application/json"})
+                                     headers={"Authorization": ("ApiKey " if key else "Basic ") + sign_in,
+                                              "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, context=context, timeout=60) as reply:
             return json.load(reply)
@@ -48,12 +49,33 @@ def readme_block(language, text):
     return blocks[0].strip()
 
 
-def make_key(file):
-    first, body = readme_block("json", "/_security/api_key").split("\n", 1)
-    method, path = first.split()
-    answer = call(method, path, json.loads(body))
-    pathlib.Path(file).write_text(answer["id"] + ":" + answer["api_key"], encoding="ascii", newline="")
-    print("API key made with the request in elastic/README.md")
+def make_keys(folder):
+    for name, text in ("ES_API_KEY", "winlogbeat-setup"), ("second.key", "winlogbeat-bpftpserver"):
+        first, body = readme_block("json", text).split("\n", 1)
+        method, path = first.split()
+        answer = call(method, path, json.loads(body))
+        key = answer["id"] + ":" + answer["api_key"]
+        (pathlib.Path(folder) / name).write_text(key, encoding="ascii", newline="")
+    # The README says what the key that stays on the FTP server can do.
+    wanted = {"create_doc": True, "read": False, "index": False, "delete": False, "delete_index": False}
+    index = {"names": ["winlogbeat-test"], "privileges": list(wanted)}
+    found = call("POST", "/_security/user/_has_privileges", {"index": [index]}, key)["index"]["winlogbeat-test"]
+    print("The key that stays on the FTP server:", found)
+    if found != wanted:
+        raise SystemExit("elastic/README.md says this key can add events, but not read, change or delete them")
+
+
+def write_commands(file):
+    """Step 5 in order. It stops at the first command that fails, and reads the second key from a file."""
+    lines = []
+    for text in "setup --index-management", "keystore add ES_API_KEY --force", "Start-Service":
+        lines += readme_block("powershell", text).splitlines()
+    for number, line in enumerate(lines):
+        if line.endswith(" --force"):
+            line = 'cmd /c "%s --stdin < C:\\recipe\\keystore\\second.key"' % line
+        lines[number] = line + ("; if ($LASTEXITCODE) { exit 1 }" if "winlogbeat.exe" in line else "")
+    pathlib.Path(file).write_text("\n".join(lines) + "\n", encoding="ascii", newline="\r\n")
+    print("\n".join(lines))
 
 
 # What Windows has ------------------------------------------------------------------------------
@@ -163,8 +185,9 @@ def check(folder):
     events = windows_events(folder, names)
     config = (REPO / "elastic/winlogbeat/winlogbeat.yml").read_text(encoding="utf-8")
     listed = {int(i): json.loads(n) for i, n in re.findall(r'"(\d+)": (\[[^\]]*\])', config)}
-    others = json.loads(re.search(r"var others = (\[.*?\]);", config).group(1))
-    wrong = sorted(i for i, n in names.items() if listed.get(i, others) != n)
+    activity = json.loads(re.search(r"var activity = (\[.*?\]);", config).group(1))
+    listed.update(dict.fromkeys(json.loads(re.search(r"(\[[\d,\s]+\])\.forEach", config).group(1)), activity))
+    wrong = sorted(i for i, n in names.items() if listed.get(i) != n)
     report("the names in winlogbeat.yml are the ones Windows has", not wrong, "%d Event IDs%s" % (len(names), ", wrong: %s" % wrong if wrong else ""))
 
     unnamed = collections.Counter(e.id for e in events if not e.named)
@@ -209,10 +232,10 @@ def check(folder):
 
 if __name__ == "__main__":
     command, target = sys.argv[1:]
-    if command == "key":
-        make_key(target)
+    if command == "keys":
+        make_keys(target)
     elif command == "commands":
-        pathlib.Path(target).write_text(readme_block("powershell", "Start-Service"), encoding="ascii", newline="\r\n")
+        write_commands(target)
     elif command == "wait":
         wanted = len((pathlib.Path(target) / "events.xml").read_text(encoding="utf-8-sig").splitlines())
         arrived = len(documents(wanted))

@@ -43,7 +43,6 @@ jobs:
           "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
 
       - name: Install the BulletProof FTP Server build customers can download
-        id: server
         run: tests/recipe/install_server.ps1
 
       # A copy in another folder writes its values without names, as an earlier build would.
@@ -52,7 +51,7 @@ jobs:
         env:
           BPFTP_SKIP_ELEVATION: "1"
         run: |
-          Copy-Item '${{ steps.server.outputs.dir }}' C:\recipe\copy -Recurse
+          Copy-Item $env:SERVER_DIR C:\recipe\copy -Recurse
           tests/recipe/start_server.ps1 -Dir C:\recipe\copy
           python tests/recipe/traffic.py protocols
           if ($LASTEXITCODE) { exit 1 }
@@ -61,21 +60,24 @@ jobs:
       - name: Start Elasticsearch
         timeout-minutes: 12
         run: tests/recipe/install_elastic.ps1
-      - name: README steps 2 to 4, the API key, Winlogbeat and its keystore
+      - name: README steps 2 to 4, the API keys, Winlogbeat and its keystore
         timeout-minutes: 5
         run: tests/recipe/install_winlogbeat.ps1
       - name: README step 5, commands to run
         run: python tests/recipe/elastic.py commands C:\recipe\step5.ps1
-      - name: README step 5, test the connection and start the service
+      - name: README step 5, set up the index and start the service
         timeout-minutes: 5
         shell: powershell
         working-directory: C:\Program Files\Winlogbeat
-        run: powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
+        run: |
+          powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item -Recurse C:\recipe\keystore
 
       - name: The installed server, a little of everything, then traffic above the limits
         timeout-minutes: 12
         run: |
-          tests/recipe/start_server.ps1 -Dir '${{ steps.server.outputs.dir }}'
+          tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR
           python tests/recipe/traffic.py protocols
           if ($LASTEXITCODE) { exit 1 }
           python tests/recipe/traffic.py limits
@@ -91,7 +93,7 @@ jobs:
           tests/recipe/list_events.ps1
           python tests/recipe/elastic.py wait C:\recipe
           if ($LASTEXITCODE) { exit 1 }
-          tests/recipe/end_trial.ps1 -Dir '${{ steps.server.outputs.dir }}'
+          tests/recipe/end_trial.ps1 -Dir $env:SERVER_DIR
 
       - name: Events in the Windows log
         run: tests/recipe/list_events.ps1
