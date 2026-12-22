@@ -1,5 +1,5 @@
 BulletProof FTP Server Add-on
-Version 0.3.0
+Version 0.4.0
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
@@ -110,6 +110,10 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.4.0
+  - Fields for the state of the server's logs (events 8002, 8003 and 8004).
+  - file_name has the name of a deleted folder. It was empty.
 
 0.3.0
   - A dashboard.

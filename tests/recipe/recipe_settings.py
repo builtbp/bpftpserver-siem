@@ -52,6 +52,8 @@ UploadClose=1
 Download=1
 DownloadClose=1
 CmdDele=1
+MakeDir=1
+ChgDir=1
 
 [Multi-Homed IP]
 Listen_OnSelectedIP=1
