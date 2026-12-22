@@ -1,0 +1,38 @@
+# Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat.
+# The steps are at https://bpftpserver.com/docs/siem/elastic
+# The three ${...} values come from the Winlogbeat keystore, so this file holds no secret.
+
+winlogbeat.event_logs:
+  - name: Application
+    provider:
+      - BulletProof FTP Server
+    ignore_older: 72h
+    processors:
+      # Winlogbeat numbers the values of some events (param1, param2 and so on).
+      # This gives them the names the other events have, so one search finds both.
+      - script:
+          lang: javascript
+          source: |
+            var names = {
+              "0": ["Message"], "1000": ["Message"], "5002": ["Message"], "6010": ["Message"], "6011": ["Message"],
+              "2003": ["User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result"],
+              "8001": ["User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"]
+            };
+            var others = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"];
+            function process(event) {
+              var list = names[event.Get("winlog.event_id")] || others;
+              for (var i = 0; i < list.length; i++) {
+                var number = "winlog.event_data.param" + (i + 1);
+                var value = event.Get(number);
+                if (value) {
+                  event.Put("winlog.event_data." + list[i], value);
+                  event.Delete(number);
+                }
+              }
+            }
+
+output.elasticsearch:
+  hosts: ["https://${ES_HOST}:9200"]
+  api_key: "${ES_API_KEY}"
+  ssl:
+    ca_trusted_fingerprint: "${ES_CA_FINGERPRINT}"

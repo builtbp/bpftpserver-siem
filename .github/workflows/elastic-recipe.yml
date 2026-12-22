@@ -1,0 +1,58 @@
+name: Elastic recipe
+
+# Follows the Elastic recipe from start to finish on a clean Windows machine: installs the
+# BulletProof FTP Server build that customers can download, makes real FTP, FTPS and SFTP
+# traffic, collects the events with Winlogbeat, and runs every search. All of it, the server
+# included, is on one throwaway machine.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "elastic/**"
+      - "tests/recipe/**"
+      - ".github/workflows/elastic-recipe.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elastic-recipe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recipe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+      - name: Install the BulletProof FTP Server build customers can download
+        id: server
+        run: tests/recipe/install_server.ps1
+      - name: Start it
+        run: tests/recipe/start_server.ps1 -Dir '${{ steps.server.outputs.dir }}'
+      - name: FTP, FTPS and SFTP traffic
+        run: python tests/recipe/traffic.py protocols
+      - name: Traffic above the limits
+        run: python tests/recipe/traffic.py limits
+      - name: Events in the Windows log
+        if: always()
+        run: tests/recipe/list_events.ps1
+      - name: Keep a picture of the screen if something failed
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: screen
+          path: C:\recipe\screen.png
+          if-no-files-found: ignore
