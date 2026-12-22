@@ -62,8 +62,9 @@ EXPECTED = {
     (5002, 0): {
         "bpftp_message": "BulletProof FTP Server is running in limited mode because the license subscription has "
                          "expired. Logins are refused.", "action": "unknown", "severity": "high"},
-    (6002, 0): {"bpftp_client_ip": "203.0.113.91", "src": "203.0.113.91", "bpftp_detail": "SFTP-ERROR: the key exchange failed",
-                "bpftp_result": "failure", "action": "failure", "severity": "high"},
+    (6002, 0): {
+        "bpftp_detail": "SFTP-ERROR: SFTP connection from IP:[203.0.113.91] HostName:[host.example.net] refused by the banned-IP list.",
+        "bpftp_result": "failure", "action": "failure", "severity": "high"},
     (8001, 0): {
         **ADMIN, "bpftp_origin": "local console", "bpftp_page": "Connections", "bpftp_setting": "FtpServer/Port",
         "bpftp_change_action": "changed", "bpftp_old_value": '"21"', "bpftp_new_value": '"2121"', "action": "modified",

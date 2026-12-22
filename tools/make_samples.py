@@ -86,7 +86,10 @@ def delete(user, ip, session, path):
 
 
 def login_failed(user, ip, session, protocol, method="password"):
-    return (2003, [user, ip, session, "", "User:[%s] was DENIED: unknown account or wrong password." % user, protocol, method, "failure"])
+    reason = "User:[%s] was DENIED: unknown account or wrong password." % user
+    if protocol == "SFTP":
+        reason = "Invalid %s submitted for user:[%s] IP:[%s] Port:[50022]" % ("Public-Key" if method == "publickey" else "Password", user, ip)
+    return (2003, [user, ip, session, "", reason, protocol, method, "failure"])
 
 
 def basic_rows():
@@ -112,8 +115,8 @@ def basic_rows():
         login_failed("carol", "203.0.113.78", "", "SFTP", "publickey"),
         (4015, ["", "", "", "", "BAN-IP: [-192.0.2.200] was added to the ban-ip-list.", "", ""]),
         (4011, ["", "192.0.2.200", "[000009]", "", "INFO: ftp-client connection failed. IP:[192.0.2.200] is BANNED from the BulletProof FTP Server.", "", "denied"]),
-        (6001, ["", "198.51.100.90", "[000010]", "", "FTPS-ERROR: the TLS handshake failed", "", "failure"]),
-        (6002, ["", "203.0.113.91", "", "", "SFTP-ERROR: the key exchange failed", "", "failure"]),
+        (6001, ["", "198.51.100.90", "[000010]", "", "FTPS-ERROR: SSLHandshake Failed: PeerAddr:[198.51.100.90] SocketType:[ControlSocket] Error, wrong SSL version", "", "failure"]),
+        (6002, ["", "", "", "", "SFTP-ERROR: SFTP connection from IP:[203.0.113.91] HostName:[host.example.net] refused by the banned-IP list.", "", "failure"]),
         (8001, ["EXAMPLE\\administrator", "FTP01", "local console", "console", "Connections", "FtpServer/Port", "changed", '"21"', '"2121"']),
         (8001, ["EXAMPLE\\administrator", "FTP01", "remote desktop from ADMIN-PC 198.51.100.7", "console", "User accounts", "alice/Pass", "changed", "(hidden)", "(hidden)"]),
         (8001, ["EXAMPLE\\administrator", "FTP01", "local console", "console", "Groups", "R&D/HomeDir", "added", "(none)", '"C:\\ftp\\r&d"']),
