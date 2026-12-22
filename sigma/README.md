@@ -3,7 +3,7 @@
 > **Tested with events from a live server.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/).
 >
 > - **Elasticsearch 9.6.0:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) says which events the test writes itself.
-> - **Splunk Enterprise 10.6.2.5:** every rule except limited mode (5002) returned the expected rows on 2026-12-19, with a lab build of the server.
+> - **Splunk Enterprise 10.6.2.5:** every rule except limited mode (5002) returned the expected rows on 2026-12-19, with a lab build of the server. The two exceptions below are newer and have not run there.
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
 
@@ -14,11 +14,16 @@
 | [`bpftp_credential_attacks.yml`](rules/bpftp_credential_attacks.yml) | Brute force: 10+ failed logins for one account from one address in 5 minutes. Password spray: failed logins for 5+ accounts from one address in 10 minutes | high |
 | [`bpftp_mass_download.yml`](rules/bpftp_mass_download.yml) | 100+ finished downloads by one account in 10 minutes | medium |
 | [`bpftp_mass_delete.yml`](rules/bpftp_mass_delete.yml) | 50+ file deletes by one account in 10 minutes | medium |
-| [`bpftp_address_banned.yml`](rules/bpftp_address_banned.yml) | The server banned an address | medium |
+| [`bpftp_address_banned.yml`](rules/bpftp_address_banned.yml) | The server banned an address, or blocked it for a time | medium |
 | [`bpftp_license_limited_mode.yml`](rules/bpftp_license_limited_mode.yml) | The license expired and the server is in limited mode | high |
 | [`bpftp_secure_protocol_error.yml`](rules/bpftp_secure_protocol_error.yml) | FTPS (TLS) or SFTP (SSH) errors | low |
 
 Base rules and the correlation rules built on them share a file, so `sigma-cli` can resolve them.
+
+Two exceptions keep normal use from raising an alert:
+
+- **Refused SSH keys** (event 2003 with the method `publickey`) are not counted as failed logins. An SSH client usually offers all its keys before the password, and the server writes an event for each key it refuses.
+- **An allowed address** is not a ban. The server writes event 4015 for every rule added to its IP list: the text shows `[-address]` for a ban, `[!address]` for a temporary block and `[+address]` for an address that is allowed.
 
 ## Time windows
 
@@ -27,7 +32,7 @@ The correlation rules count events in **fixed windows** aligned to the clock (Sp
 If you need a sliding window in Splunk, replace the `bin` and `stats` lines with `streamstats`, for example for brute force:
 
 ````spl
-eventtype="bpftp_events" bpftp_event_id=2003
+eventtype="bpftp_events" bpftp_event_id=2003 NOT bpftp_auth_method="publickey"
 | sort 0 _time
 | streamstats time_window=5m count as event_count by bpftp_client_ip bpftp_user
 | where event_count >= 10

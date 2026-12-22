@@ -1,7 +1,10 @@
 """Check that tools/package_splunk_ta.py builds a correct add-on package."""
 
 import configparser
+import json
 import pathlib
+import re
+import struct
 import sys
 import tarfile
 import tempfile
@@ -10,6 +13,12 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import package_splunk_ta as pkg  # noqa: E402
+
+
+def app_conf():
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.read(pkg.APP_DIR / "default" / "app.conf", encoding="utf-8")
+    return cp
 
 
 class PackageTest(unittest.TestCase):
@@ -35,7 +44,8 @@ class PackageTest(unittest.TestCase):
             packed = {m.name for m in tar.getmembers() if m.isfile()}
         want = {"TA-bpftpserver/" + rel for rel, _ in pkg.collect()}
         self.assertEqual(packed, want)
-        for need in ("default/app.conf", "default/props.conf", "metadata/default.meta", "app.manifest"):
+        for need in ("default/app.conf", "default/props.conf", "metadata/default.meta", "app.manifest",
+                     "README.txt", "LICENSE", "NOTICE"):
             self.assertIn("TA-bpftpserver/" + need, packed)
 
     def test_no_stray_files_or_executables(self):
@@ -50,7 +60,7 @@ class PackageTest(unittest.TestCase):
     def test_lf_line_endings(self):
         with tarfile.open(self.out) as tar:
             for m in tar.getmembers():
-                if m.isfile():
+                if m.isfile() and not m.name.endswith(".png"):
                     self.assertNotIn(b"\r", tar.extractfile(m).read(), m.name)
 
     def test_deterministic(self):
@@ -74,10 +84,38 @@ class PackageTest(unittest.TestCase):
                 pkg.build(pathlib.Path(tmp) / "out", app)
 
     def test_app_conf_ids_agree(self):
-        cp = configparser.ConfigParser(interpolation=None)
-        cp.read(pkg.APP_DIR / "default" / "app.conf", encoding="utf-8")
+        cp = app_conf()
         self.assertEqual(cp["package"]["id"], "TA-bpftpserver")
         self.assertEqual(cp["id"]["name"], "TA-bpftpserver")
+
+    def test_names_and_versions_agree(self):
+        cp, version = app_conf(), pkg.app_version()
+        info = json.loads((pkg.APP_DIR / "app.manifest").read_text(encoding="utf-8"))["info"]
+        readme = (pkg.APP_DIR / "README.txt").read_text(encoding="utf-8").splitlines()
+        label = cp["ui"]["label"]
+        self.assertTrue(5 <= len(label) <= 80, "Splunkbase takes 5 to 80 characters")
+        self.assertEqual([info["title"], readme[0]], [label, label])
+        self.assertEqual([info["id"]["version"], readme[1]], [version, "Version " + version])
+        self.assertIn(version, readme[readme.index("Release notes"):])
+
+    def test_icons_have_the_sizes_splunk_asks_for(self):
+        for name, size in (("appIcon.png", 36), ("appIconAlt.png", 36), ("appIcon_2x.png", 72), ("appIconAlt_2x.png", 72)):
+            data = (pkg.APP_DIR / "static" / name).read_bytes()
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", name)
+            self.assertEqual(struct.unpack(">II", data[16:24]), (size, size), name)
+
+    def test_readme_has_the_tested_forwarder_input(self):
+        def settings(text):
+            return [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+        tested = settings((ROOT / "splunk" / "forwarder" / "inputs.conf").read_text(encoding="utf-8"))
+        readme = settings((pkg.APP_DIR / "README.txt").read_text(encoding="utf-8"))
+        start = readme.index(tested[0])
+        self.assertEqual(readme[start:start + len(tested)], tested)
+
+    def test_listing_summary_fits_splunkbase(self):
+        listing = (ROOT / "splunk" / "SPLUNKBASE.md").read_text(encoding="utf-8")
+        summary = re.search(r"^### Summary\n\n(.+?)\n\n## ", listing, re.M | re.S).group(1)
+        self.assertTrue(25 <= len(summary) <= 3000, len(summary))
 
 
 if __name__ == "__main__":
