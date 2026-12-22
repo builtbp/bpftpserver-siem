@@ -94,7 +94,7 @@ def fields(event):
         if number == 3022:
             found.update(bpftp_path_from=old, bpftp_path_to=new)
         if number in FILE_CHANGES:
-            found.update(file_path=new, file_name=re.split(r"[\\/]", new)[-1])
+            found.update(file_path=new, file_name=re.split(r"[\\/]", new.rstrip("\\/"))[-1])
         if number == 2003:
             found.update(bpftp_reason=v["Detail"], reason=v["Detail"])
         result = v.get("Result") if v.get("Result") in ("success", "failure") else "unknown"

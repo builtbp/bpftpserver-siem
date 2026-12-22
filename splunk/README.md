@@ -59,7 +59,7 @@ The server writes the values of each event in a fixed order, and the add-on name
 | `bpftp_detail` | Same, and the state of a log (8002, 8003, 8004) | The server's log line for the event. It never holds a password. |
 | `bpftp_result` | Same | `success`, `denied`, `failure` or `aborted`. None for a notice. |
 | `bpftp_bytes`, `bytes` | Finished and aborted transfers (3002, 3003, 3012, 3013) | Size in bytes |
-| `file_path`, `file_name` | Uploads, deletes, renames and new folders (3002, 3021, 3022, 3023) | Full path and last part. For a rename, the new name. |
+| `file_path`, `file_name` | Uploads, deletes, renames and new folders (3002, 3021, 3022, 3023) | Full path and last part. For a rename, the new name. The path of a deleted folder ends with a `\`. |
 | `bpftp_reason`, `reason` | Failed login (2003) | Why the login failed |
 | `bpftp_protocol` | Failed login (2003) | `FTP`, `FTPS` or `SFTP` |
 | `bpftp_auth_method`, `authentication_method` | Failed login (2003) | `password`, `keyboard-interactive` or `publickey` |

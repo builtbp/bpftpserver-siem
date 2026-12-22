@@ -113,6 +113,7 @@ Release notes
 
 0.4.0
   - Fields for the state of the server's logs (events 8002, 8003 and 8004).
+  - file_name has the name of a deleted folder. It was empty.
 
 0.3.0
   - A dashboard.

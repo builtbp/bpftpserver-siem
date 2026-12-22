@@ -94,6 +94,14 @@ def ftp_round(password, data):
     ftp.retrbinary("RETR ftp-file.bin", out.write)
     # An event shows these two names in another form. elastic.py knows which.
     ftp.storbinary("STOR a%20b.txt", io.BytesIO(b"x"))
+    # A folder: make it, open it, rename a file in it, and delete both.
+    ftp.mkd("folder")
+    ftp.cwd("folder")
+    ftp.storbinary("STOR old name.txt", io.BytesIO(b"x"))
+    ftp.rename("old name.txt", "new name.txt")
+    ftp.delete("new name.txt")
+    ftp.cwd("..")
+    ftp.rmd("folder")
     ftp.quit()
     refused(ftp_login, "bell\x07name", WRONG)
     refused(ftp_login, USER, WRONG)
@@ -140,6 +148,18 @@ def garbage(port, first=None):
             pass
 
 
+def aborted_download(ftp, name):
+    ftp.voidcmd("TYPE I")
+    conn = ftp.transfercmd("RETR " + name)
+    conn.recv(1024)
+    conn.close()
+    try:
+        ftp.voidresp()
+    except ftplib.error_temp:  # 426
+        return
+    raise SystemExit("the server did not notice the end of the download")
+
+
 def limits(password):
     # The searches count in fixed periods, and a burst can fall across two of them. Twice the
     # limit is always found.
@@ -152,6 +172,7 @@ def limits(password):
     ftp.storbinary("STOR large.bin", io.BytesIO(bytes(done["large_bytes"])))
     for _ in range(done["large_downloads"]):
         ftp.retrbinary("RETR large.bin", lambda block: None)
+    aborted_download(ftp, "large.bin")
     for n in range(done["deletes"]):
         ftp.storbinary("STOR delete-%03d.tmp" % n, io.BytesIO(b"y"))
     for n in range(done["deletes"]):

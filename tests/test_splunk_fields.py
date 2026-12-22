@@ -125,6 +125,13 @@ class SplunkFields(unittest.TestCase):
         path = fields(EXTRACTS, event)["bpftp_p4"]
         self.assertEqual(add_on_fields(event.replace(path, "/alice/outbound/a.csv"))["file_name"], "a.csv")
 
+    def test_a_deleted_folder(self):
+        event = next(e for e in events("detection-traffic.xml") if ">3021</EventID>" in e)
+        path = fields(EXTRACTS, event)["bpftp_p4"]
+        for deleted, name, category in (path, path.rsplit("\\", 1)[1], "file"), (INBOUND, "inbound", "directory"), ("/alice/in/", "in", "directory"):
+            found = add_on_fields(event.replace(path, deleted))
+            self.assertEqual([found[n] for n in ("file_path", "file_name", "object_category")], [deleted, name, category])
+
     def test_events_of_other_programs_keep_their_fields(self):
         event = events("basic-events.xml")[2].replace("BulletProof FTP Server", "Some Other App")
         others = {name: "theirs" for name in EVALS if not name.startswith("bpftp_")}

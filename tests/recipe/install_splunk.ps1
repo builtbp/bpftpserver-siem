@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Force $Root | Out-Null
 function Install-Msi([string]$Product, [string]$Name, [string[]]$Options) {
     $file = "$Name-$Version-$Build-windows-x64.msi"
     $url = "https://download.splunk.com/products/$Product/releases/$Version/windows/$file"
-    Invoke-WebRequest $url -OutFile "$Root\$file"
+    & "$PSScriptRoot\download.ps1" $url "$Root\$file"
     $wanted = (Invoke-RestMethod "$url.sha512").Trim().Split(' ')[-1]
     if ((Get-FileHash "$Root\$file" -Algorithm SHA512).Hash -ne $wanted) { throw "wrong checksum: $file" }
     $p = Start-Process msiexec -ArgumentList (@('/i', "$Root\$file", 'AGREETOLICENSE=Yes') + $Options + @('/quiet', '/l*v', "$Root\$Name.log")) -Wait -PassThru
