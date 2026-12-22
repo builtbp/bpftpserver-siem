@@ -728,6 +728,15 @@ class WorkingHours(unittest.TestCase):
         for late in (0 * MINUTE, 5 * MINUTE):
             self.assertEqual(sum(alert["Changes"] for _, alert in run(HOURS, rows, late=late)), 150)
 
+    def test_changes_by_a_script_can_be_left_out(self):
+        """With the line that the README gives."""
+        text = (ROOT / "sentinel" / "analytics-rules" / "README.md").read_text(encoding="utf-8")
+        ((line, after),) = re.findall(r"add `(\| where Program [^`]+)` after the line with `(EventID == \d+)`", text)
+        self.assertEqual(HOURS["query"].count(after + "\n"), 1)
+        query = HOURS["query"].replace(after + "\n", after + "\n" + line + "\n")
+        rows = [self.change(START), self.change(START, program='admin API (api_user="webadmin" api_from="198.51.100.8")')]
+        self.assertEqual([[alert["Changes"] for _, alert in run(rule, rows)] for rule in (HOURS, {**HOURS, "query": query})], [[2], [1]])
+
     def test_other_events_are_not_changes(self):
         self.assertEqual(run(HOURS, [failed_login(START), log_output(8002, "json", "JSON log stopped working.")]), [])
 
