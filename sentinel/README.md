@@ -1,6 +1,6 @@
 # Microsoft Sentinel
 
-Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azure Monitor Agent. One template installs the parsers, nine detection rules and a workbook.
+Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azure Monitor Agent. One template installs the parsers, eleven detection rules and a workbook.
 
 [The Microsoft Sentinel page](https://bpftpserver.com/docs/siem/sentinel) on our site has the same steps, and a list of all events and values.
 
@@ -13,7 +13,7 @@ Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azur
 | --- | --- |
 | [Template](DEPLOY.md) | Installs everything below into your workspace, and a data collection rule for this server's events only |
 | [Parsers](parsers/README.md) | A function that gives every value of an event its own column, and parsers for ASIM, Microsoft Sentinel's common set of field names |
-| [Analytics rules](analytics-rules/README.md) | The [Sigma rules](../sigma/) for Microsoft Sentinel: brute force, password spray, mass download, mass delete, banned addresses, limited mode, FTPS and SFTP errors, and a log output that stopped. One more rule alerts when the heartbeats of a server stop |
+| [Analytics rules](analytics-rules/README.md) | The [Sigma rules](../sigma/) for Microsoft Sentinel: brute force, password spray, mass download, mass delete, banned addresses, limited mode, FTPS and SFTP errors, and a log output that stopped. Three more rules alert on a login from a new country, on an admin change outside your working hours, and when the heartbeats of a server stop |
 | [Workbook](workbooks/README.md) | Logins, file activity, refused and banned addresses, errors, log outputs and admin changes, for one server or all |
 
 ## Set it up

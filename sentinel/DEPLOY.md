@@ -5,7 +5,7 @@
 [`azuredeploy.json`](azuredeploy.json) installs everything in this folder into a workspace that you already have:
 
 - The function `BPFTPEvents` and the four ASIM [parsers](parsers/README.md)
-- The nine [analytics rules](analytics-rules/README.md), switched on
+- The [analytics rules](analytics-rules/README.md), switched on: ten of them, and one more if you enter your working hours
 - The [workbook](workbooks/README.md)
 - A data collection rule. It tells the Azure Monitor Agent to collect the events of BulletProof FTP Server and nothing else.
 
@@ -19,7 +19,7 @@ It does not create a workspace, and it does not change the settings of yours.
 
 ## Deploy
 
-Open [the template in the Azure portal](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fbuiltbp%2Fbpftpserver-siem%2Fmain%2Fsentinel%2Fazuredeploy.json), choose the resource group of your workspace, enter the name of the workspace, and create it.
+Open [the template in the Azure portal](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fbuiltbp%2Fbpftpserver-siem%2Fmain%2Fsentinel%2Fazuredeploy.json), choose the resource group of your workspace, enter the name of the workspace, and create it. Enter your time zone and your working hours too if you want an alert for [admin changes outside working hours](analytics-rules/README.md#admin-changes-outside-working-hours).
 
 Or use the [Azure CLI](https://learn.microsoft.com/cli/azure/) in the root folder of this repository. The first command only shows what would change:
 
@@ -32,6 +32,10 @@ az deployment group create --resource-group RESOURCE-GROUP --template-file senti
 | --- | --- | --- |
 | `workspace` | none | The name of the workspace. It must be in the resource group that you deploy to. |
 | `enableRules` | `true` | With `false`, the rules are installed but switched off. |
+| `workingTimeZone` | empty | Your time zone, for the rule about admin changes. It is a name from [Microsoft's list](https://learn.microsoft.com/kusto/query/timezone), such as `America/New_York` or `Europe/Berlin`. Without one, this rule is not installed. |
+| `workingHoursStart` | `08:00` | When your working day starts, in steps of half an hour |
+| `workingHoursEnd` | `18:00` | When it ends. An end before the start is on the next day. |
+| `workingDays` | `Monday to Friday` | Or `Monday to Saturday`, `Sunday to Thursday` or `Every day` |
 
 If a rule fails because it does not know `BPFTPEvents`, deploy again a few minutes later. That did not happen in our tests, but a workspace needs a moment to learn a new function.
 
@@ -58,7 +62,8 @@ Which events the server writes is a setting of the server. See [Before you start
 You can deploy again at any time, for example to get a newer version of these files. What to know:
 
 - It replaces the functions, the rules, the workbook and the data collection rule. If you want to change something for yourself, change a copy with another name.
-- It switches all nine rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
+- It switches all its rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
+- Enter your working hours again. Without a time zone, the template leaves the rule about admin changes as it is.
 - It restarts the schedule of all rules, also of those that did not change. An alert from the minutes around the deployment can then come twice, or not at all.
 - Do not delete a rule that you do not want. Switch it off. Microsoft Sentinel can [refuse the ID of a deleted rule](https://techcommunity.microsoft.com/discussions/microsoftsentinel/issue-while-deploying-sentienl-rules/4278369) for days or longer, and then the next deployment fails.
 
