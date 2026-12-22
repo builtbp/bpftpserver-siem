@@ -78,7 +78,7 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22, with the Azure CLI:
 - **The workspace.** Its retention, daily cap and tags did not change.
 - **A real server.** A Windows Server 2022 outside Azure, with the Azure Connected Machine agent 1.71 and the Azure Monitor Agent 1.47.1, was added to the data collection rule. BulletProof FTP Server wrote 898 events there. Each one arrived once, 34 seconds to 3 minutes and 19 seconds after it was written, with the same values as in the Windows log. Events of another program in the same log did not arrive.
 - **While the server was connected.** After another deployment the server was still on the rule. When the agent's main process was ended, it started again, and no event was lost or came twice.
-- **The link.** It opens the template in the Azure portal, with a field for the workspace and one for the rules. The form was not sent: the deployments above were done with the Azure CLI.
+- **The link.** It opens the template in the Azure portal, with a field for each parameter in the table above. The form was not sent: the deployments above were done with the Azure CLI.
 
 Not tested: a server that is a virtual machine in Azure.
 
