@@ -6,7 +6,7 @@ PUT _ingest/pipeline/bpftpserver
   "description": "BulletProof FTP Server: JSON Lines log and syslog. https://github.com/builtbp/bpftpserver-siem/tree/main/elastic",
   "processors": [
     { "set": { "field": "event.ingested", "copy_from": "_ingest.timestamp" } },
-    { "rename": { "field": "message", "target_field": "event.original", "if": "ctx.log?.syslog == null && ctx.event.original == null" } },
+    { "rename": { "field": "message", "target_field": "event.original", "if": "ctx.event.original == null" } },
     { "fingerprint": {
         "description": "The same ID each time. An index keeps one if Filebeat sends a line again",
         "if": "ctx.log?.offset != null",
@@ -36,7 +36,7 @@ PUT _ingest/pipeline/bpftpserver
             if (params.yes_or_no.contains(name)) { value = value == '1'; }
             (log.containsKey(name) ? log : log.data).put(name, value);
           }
-          log.message = ctx.remove('message');
+          log.message = ctx.event.original;
           ctx.bpftpserver = log;
           ctx.log.syslog.remove('structured_data');
           ctx.host = ['name': ctx.log.syslog.hostname];

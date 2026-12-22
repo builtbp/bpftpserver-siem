@@ -391,7 +391,8 @@ def syslog_text(text):
 
 
 def syslog_value(text, limit=None):
-    """A value as it is between the quotes: at most 480 bytes, or less in a message that would be too long."""
+    """A value as it is between the quotes. The server cuts it to 480 bytes, and then adds the escapes, which do not count.
+    In a message that would be too long, a value has at most "limit" bytes with its escapes."""
     text = re.sub(r'([\\"\]])', r"\\\1", cut(syslog_text(text), 480))
     if limit is not None and len(text.encode("utf-8")) > limit:
         text = cut(text, limit)
