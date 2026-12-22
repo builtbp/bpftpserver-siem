@@ -2,13 +2,13 @@
 // They need events collected with elastic/winlogbeat/winlogbeat.yml. elastic/README.md says how they are tested.
 
 // BulletProof FTP Server Address Banned (rules/bpftp_address_banned.yml)
-from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="4015"
+from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="4015" and not winlog.event_data.Detail like "*[+*"
 
 // BulletProof FTP Server Brute Force Against One Account; BulletProof FTP Server Password Spray (rules/bpftp_credential_attacks.yml)
-from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003"
+from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003" and not winlog.event_data.Method=="publickey"
 | eval timebucket=date_trunc(5minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.ClientIP, winlog.event_data.User
 | where event_count >= 10
-from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003"
+from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003" and not winlog.event_data.Method=="publickey"
 | eval timebucket=date_trunc(10minutes, @timestamp) | stats value_count=count_distinct(winlog.event_data.User) by timebucket, winlog.event_data.ClientIP
 | where value_count >= 5
 

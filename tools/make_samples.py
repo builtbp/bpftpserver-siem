@@ -114,6 +114,7 @@ def basic_rows():
         login_failed("bob", "203.0.113.77", "[000007]", "FTPS"),
         login_failed("carol", "203.0.113.78", "", "SFTP", "publickey"),
         (4015, ["", "", "", "", "BAN-IP: [-192.0.2.200] was added to the ban-ip-list.", "", ""]),
+        (4015, ["", "", "", "", "BAN-IP: [+192.0.2.10] was added to the ban-ip-list.", "", ""]),  # an allowed address
         (4011, ["", "192.0.2.200", "[000009]", "", "INFO: ftp-client connection failed. IP:[192.0.2.200] is BANNED from the BulletProof FTP Server.", "", "denied"]),
         (6001, ["", "198.51.100.90", "[000010]", "", "FTPS-ERROR: SSLHandshake Failed: PeerAddr:[198.51.100.90] SocketType:[ControlSocket] Error, wrong SSL version", "", "failure"]),
         (6002, ["", "", "", "", "SFTP-ERROR: SFTP connection from IP:[203.0.113.91] HostName:[host.example.net] refused by the banned-IP list.", "", "failure"]),
@@ -152,6 +153,9 @@ def attack_set():
     # Normal: 3 failed logins from different addresses, 10 minutes apart.
     for i in range(3):
         add(30 + 10 * i, 0, login_failed("alice", "198.51.100.%d" % (30 + i), "[%06d]" % (300 + i), "FTPS"))
+    # Normal: a client that offers its SSH keys before it logs in, 14 refused keys for 5 accounts in 3 minutes.
+    for i, user in enumerate(["build"] * 10 + ["deploy", "backup", "reports", "mirror"]):
+        add(60, 12 * i, login_failed(user, "198.51.100.70", "", "SFTP", "publickey"))
     return [event_xml(200000 + i, when, event_id, values) for i, (when, event_id, values) in enumerate(rows)]
 
 

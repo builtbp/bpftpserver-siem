@@ -1,6 +1,6 @@
 """Run the Sigma rules' logic against the synthetic detection traffic.
 
-A small evaluator reads each rule's EventID selection and, for correlation
+A small evaluator reads each rule's EventID selection and filters and, for correlation
 rules, its group-by fields, time span and threshold, then applies them to the
 events in samples/eventlog/detection-traffic.xml. Time windows are fixed
 buckets, the same as the Splunk "bin _time span=..." and the ES|QL
@@ -40,11 +40,27 @@ def load_rules():
             if "correlation" in doc:
                 corr.append(doc)
             else:
-                ids = doc["detection"]["selection"]["EventID"]
+                detection = doc["detection"]
+                ids = detection["selection"]["EventID"]
                 ids = ids if isinstance(ids, list) else [ids]
+                filters = [name for name in detection if name.startswith("filter_")]
+                assert detection["condition"] == " and not ".join(["selection"] + filters), path.name
                 base[doc.get("name") or doc["title"]] = {"title": doc["title"], "ids": {str(i) for i in ids},
-                                                         "file": path.name}
+                                                         "filters": [detection[name] for name in filters], "file": path.name}
     return base, corr
+
+
+def matches(rule, f):
+    """True when a rule selects an event and none of its filters leaves it out."""
+    def left_out(conditions):
+        found = []
+        for key, wanted in conditions.items():
+            name, _, how = key.partition("|")
+            value = f.get(POSITION[name], "")
+            assert how in ("", "contains"), key
+            found.append(wanted in value if how else wanted == value)
+        return all(found)
+    return f.get("bpftp_event_id") in rule["ids"] and not any(left_out(c) for c in rule["filters"])
 
 
 def parse_span(s):
@@ -64,11 +80,11 @@ def fired(corr, base, evs):
     ctype = corr["correlation"]["type"]
     group_by = corr["correlation"].get("group-by", [])
     cond = corr["correlation"]["condition"]
-    ids = set().union(*(base[r]["ids"] for r in corr["correlation"]["rules"]))
+    rules = [base[r] for r in corr["correlation"]["rules"]]
     buckets = defaultdict(list)
     epoch = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
     for t, f in evs:
-        if f.get("bpftp_event_id") not in ids:
+        if not any(matches(rule, f) for rule in rules):
             continue
         bucket = (t - epoch) // span
         key = tuple(f.get(POSITION[g], "") for g in group_by)
@@ -171,7 +187,7 @@ class StandaloneDetections(unittest.TestCase):
 
     def test_unrelated_samples_do_not_match(self):
         for rule in self.rules.values():
-            hits = [f for f in self.evs if f.get("bpftp_event_id") in rule["ids"]]
+            hits = [f for f in self.evs if matches(rule, f)]
             self.assertEqual(len(hits), len(rule["ids"]), rule["title"])
 
     def test_generated_queries_select_the_rule_ids(self):
