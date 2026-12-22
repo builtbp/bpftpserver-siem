@@ -8,6 +8,7 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 >
 > - **Elastic:** the [recipe](elastic/) is tested from start to finish with the server build you can download, for every change (the **Elastic recipe** check).
 > - **Splunk:** logins, uploads, downloads and failed logins over FTP, FTPS and SFTP were tested in a lab, and every detection search but limited mode (5002) found live traffic. See [`splunk/`](splunk/).
+> - **Audit commands:** tested with the server build you can download, for every change (the **Audit export** check).
 > - **Sigma rules, samples and the add-on package:** checked for every change (the **Validate** check).
 
 ## What's here
@@ -18,6 +19,7 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 | [`sentinel/`](sentinel/) | Planned: Microsoft Sentinel parsers, a workbook and analytics rules |
 | [`elastic/`](elastic/) | Winlogbeat settings, searches and detections in ES\|QL, a Kibana dashboard; later an ingest pipeline for the JSON log |
 | [`sigma/`](sigma/) | Vendor-neutral [Sigma](https://sigmahq.io/) detection rules (brute force, password spray, mass download, mass delete, bans, license, TLS/SSH errors) and the pipelines that map them to Splunk and Elastic |
+| [`audit/`](audit/) | Commands that count the events and export them for an auditor |
 | [`samples/`](samples/) | Synthetic events, for testing parsers and rules |
 | [`tests/`](tests/), [`tools/`](tools/) | Tests, among them the [Elastic recipe](tests/recipe/) on a new Windows machine, and the scripts that generate samples and queries |
 
