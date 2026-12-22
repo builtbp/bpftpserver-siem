@@ -4,6 +4,7 @@
 
 filebeat.inputs:
   - type: tcp
+    # Every machine that can reach this port can send events. Let only the FTP server in: step 5 in the README.
     host: "0.0.0.0:6514"
     ssl:
       certificate: /etc/filebeat/syslog.crt

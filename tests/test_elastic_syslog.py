@@ -43,6 +43,10 @@ class ElasticSyslog(unittest.TestCase):
         self.assertIn("| **Port** | `%s` |" % port, README)
         self.assertIn("open TCP port %s " % port, README)
 
+    def test_a_quiet_connection_stays_open(self):
+        """The server sends one message in 5 minutes when nothing happens. Filebeat closes a connection after that time if nothing is set."""
+        self.assertRegex(INPUT["timeout"], "^[1-9][0-9]*h$")
+
     def test_only_commands_stay_behind(self):
         pattern = INPUT["processors"][1]["drop_event.when.regexp"]["log.syslog.msgid"]
         dropped = 0
