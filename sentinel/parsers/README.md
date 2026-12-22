@@ -4,9 +4,10 @@
 
 | File | What it returns |
 | --- | --- |
-| [`BPFTPEvents.kql`](BPFTPEvents.kql) | Every BulletProof FTP Server event, with one column per value |
+| [`BPFTPEvents.kql`](BPFTPEvents.kql) | Every BulletProof FTP Server event, with one column per value. It reads the Windows events, and the ones that the server [sent itself](#events-that-the-server-sent-itself) |
 | [`vimAuthenticationBuiltBPBulletProofFTPServer.yaml`](vimAuthenticationBuiltBPBulletProofFTPServer.yaml)<br>[`ASimAuthenticationBuiltBPBulletProofFTPServer.yaml`](ASimAuthenticationBuiltBPBulletProofFTPServer.yaml) | Logins, failed logins and logoffs in the ASIM [Authentication schema](https://aka.ms/ASimAuthenticationDoc), version 1.0.0 |
 | [`vimFileEventBuiltBPBulletProofFTPServer.yaml`](vimFileEventBuiltBPBulletProofFTPServer.yaml)<br>[`ASimFileEventBuiltBPBulletProofFTPServer.yaml`](ASimFileEventBuiltBPBulletProofFTPServer.yaml) | Uploads, downloads, deletes, renames and new folders in the ASIM [File Event schema](https://aka.ms/ASimFileEventDoc), version 1.0.0 |
+| The four files whose names end in `LogShipping` | The same as the four above, for events that the server [sent itself](#events-that-the-server-sent-itself) |
 
 Most people need only `BPFTPEvents`. ASIM is Microsoft Sentinel's common set of field names. Add the ASIM parsers if you use rules, workbooks or hunting queries that are written for ASIM, so that they include your FTP server.
 
@@ -14,7 +15,7 @@ The `vim` parsers take filter parameters and the `ASim` parsers do not. ASIM nee
 
 ## Before you start
 
-1. The events must arrive in the `Event` table. Install the Azure Monitor Agent on the FTP server; a server outside Azure must be connected to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview) first. Then add the server to the data collection rule that the [template](../DEPLOY.md#collect-the-events-of-your-servers) creates. Or create a rule of your own, with a **Windows Event Logs** data source. Choose **Custom** and enter:
+1. The events must arrive in the `Event` table. (There is [another way](../DEPLOY.md#without-an-agent-log-shipping), without an agent, for later builds of the server.) Install the Azure Monitor Agent on the FTP server; a server outside Azure must be connected to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview) first. Then add the server to the data collection rule that the [template](../DEPLOY.md#collect-the-events-of-your-servers) creates. Or create a rule of your own, with a **Windows Event Logs** data source. Choose **Custom** and enter:
 
    ````
    Application!*[System[Provider[@Name='BulletProof FTP Server']]]
@@ -37,7 +38,7 @@ BPFTPEvents
 
 ## Install the ASIM parsers
 
-1. Save the `ParserQuery` of each of the four files as a function. The function name is `ParserName`, and the parameters are the ones under `ParserParams`, in the same order.
+1. Save the `ParserQuery` of each of the four files as a function. The function name is `ParserName`, and the parameters are the ones under `ParserParams`, in the same order. If you use log shipping, do the same with the four `LogShipping` files. They need the table `BPFTPServer_CL`.
 2. Microsoft's custom unifying parsers are the place for parsers of your own. If your workspace has none yet, [deploy the empty ones](https://aka.ms/ASimDeployEmptyCustomUnifyingParsers). Do not deploy them again later: that replaces the ones you have with empty ones.
 3. Add one line to the `union` in each of these functions, with a comma before it:
 
@@ -47,6 +48,8 @@ BPFTPEvents
    | `ASim_AuthenticationCustom` | `ASimAuthenticationBuiltBPBulletProofFTPServer(disabled=false, pack=pack)` |
    | `Im_FileEventCustom` | `vimFileEventBuiltBPBulletProofFTPServer(starttime=starttime, endtime=endtime, eventtype_in=eventtype_in, srcipaddr_has_any_prefix=srcipaddr_has_any_prefix, actorusername_has_any=actorusername_has_any, targetfilepath_has_any=targetfilepath_has_any, srcfilepath_has_any=srcfilepath_has_any, hashes_has_any=hashes_has_any, dvchostname_has_any=dvchostname_has_any, disabled=false, pack=pack)` |
    | `ASim_FileEventCustom` | `ASimFileEventBuiltBPBulletProofFTPServer(disabled=false, pack=pack)` |
+
+   If you use log shipping, add each line a second time, with `LogShipping` at the end of the name, for example `ASimFileEventBuiltBPBulletProofFTPServerLogShipping(disabled=false, pack=pack)`.
 
 4. Try them:
 
@@ -75,6 +78,24 @@ The Enterprise edition can hide user names, client addresses and paths in the Wi
 The server also leaves out the texts that can hold such a value. So with hidden paths, the ASIM parser cannot tell a removed folder from a deleted file, or a refused FTP upload from a refused delete.
 
 The [notes on the analytics rules](../analytics-rules/README.md#if-the-server-hides-names-or-addresses) say what this means for alerts.
+
+## Events that the server sent itself
+
+> **Not tested in Azure yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
+
+With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are in the table `BPFTPServer_CL`. It has a column for each field of the server's JSON log. `BPFTPEvents` returns these events in the same columns as the Windows events, so the rules, the workbook and your searches need no change. A few things are different:
+
+| | Windows events | Sent by the server |
+| --- | --- | --- |
+| `Protocol` | Only for a failed login | For every event of a client |
+| `RenderedDescription` | The event as a sentence | The line in the server's own log |
+| A line break or another control character in a value | Written as text, for example `\x0A` | The character itself |
+| A `%` before a digit or another `%` | With a space after it | Without the space |
+| Event 1000, for example when the server could not start | Yes | No |
+
+- **An event can arrive twice.** When the server gets no answer, it sends the event again. `BPFTPEvents` leaves out the second copy. The ASIM parsers return both, because [Microsoft's rules](https://learn.microsoft.com/azure/sentinel/normalization-develop-parsers) for such a parser forbid it to remove records. Both copies have the same `EventOriginalUid`.
+- **An event can arrive late.** Azure replaces the time of an event that is more than two days old with the time when it arrived. The column `time` of the table keeps the right time. `BPFTPEvents` cannot see that two copies of such an event are the same.
+- **Many events need a filter.** To find second copies, `BPFTPEvents` has to compare all the events that it reads. With millions of them, filter by time, `EventID` or `Computer` first. In a test with five million made-up events, a count over one day took one second, and one over all of them 4 to 10. A search for one user without a time took 25 seconds, and a list of the newest 100 without a time failed.
 
 ## Check the events of your own server
 
@@ -105,5 +126,12 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 - The four ASIM parsers have no errors in Microsoft's [ASIM tests](https://aka.ms/ASimTestingTools) for the schema and the data.
 - Each filter parameter returns the same events as a filter on the full result.
 - `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.
+
+The events that a server sends itself were tested on Microsoft's query engine only, with rows that were written into the query. No table and no rule in Azure had a part in it:
+
+- **The same traffic, both ways.** A test build had logged 680 events in its JSON log and in the Windows log. `BPFTPEvents` gave the same values for 679 of them. The other one has a line break in a user name (see the table above).
+- **Hidden values.** 2,106 made-up events, with each combination of kept, hashed and left out names, addresses and paths, gave the values that follow from the server's source. So did the events that a test build had logged with hashes in place of these values.
+- **Copies.** 217 events that arrived as 426 copies gave the same result as without copies.
+- **The ASIM parsers** for these events have no errors in Microsoft's tests. For the [samples](../../samples/) they return the same as the ones for Windows events, and in addition the protocol, the port and the host name of the client.
 
 For every change, [`tests/test_sentinel_parsers.py`](../../tests/test_sentinel_parsers.py) also runs the published queries on the [samples](../../samples/) and on made-up events. It uses [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.

@@ -29,6 +29,12 @@ Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azur
    | project TimeGenerated, Computer, Activity, User, ClientIP, Detail
    ````
 
+## Without an agent
+
+> **Not tested in Azure yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
+
+The server can also send its log straight to Azure, without Azure Arc and without the Azure Monitor Agent. The template, the rules and the workbook are the same. See [log shipping](DEPLOY.md#without-an-agent-log-shipping).
+
 ## Azure portal or Defender portal
 
 Microsoft is moving Microsoft Sentinel from the Azure portal to the [Microsoft Defender portal](https://learn.microsoft.com/azure/sentinel/microsoft-sentinel-defender-portal). The workbook was looked at in both, and the rules, their incidents and the function `BPFTPEvents` in the Defender portal. For a new workspace the Azure portal can already say that a page has moved, with a link to the same page in the Defender portal.

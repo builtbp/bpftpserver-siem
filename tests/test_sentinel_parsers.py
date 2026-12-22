@@ -18,13 +18,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
 
 import build_asim_parsers  # noqa: E402
-from kql_lite import KqlError, Table, Workspace, has, has_any_ipv4_prefix  # noqa: E402
+from build_azuredeploy import RECORD_FIELDS  # noqa: E402
+from kql_lite import INGESTED, KqlError, Table, Workspace, has, has_any_ipv4_prefix  # noqa: E402
 from offline_workspace import (  # noqa: E402
-    MESSAGE_IDS, PARSERS, START, event, hash_of, hide, load_parser, names_for, open_workspace, sample_events, username_type)
+    MESSAGE_IDS, PARSERS, START, event, hash_of, hide, load_parser, names_for, open_workspace, record, record_row, sample_events, sample_records, username_type)
 
 AUTHENTICATION = "AuthenticationBuiltBPBulletProofFTPServer"
 FILE_EVENT = "FileEventBuiltBPBulletProofFTPServer"
 SCHEMAS = {"Authentication": AUTHENTICATION, "FileEvent": FILE_EVENT}
+SHIPPING = "LogShipping"  # The end of the names of the ASIM parsers that read the server's own records.
 STATS = " (00:00:01 - 2.000 KB - 2.000 KBytes/s)"
 
 # Every way a <Data> element can arrive: named or not, either quote, empty or self-closed, on one line or not,
@@ -104,6 +106,20 @@ def real_rows(**form):
     return [event(event_id, values, START + dt.timedelta(seconds=n), **form) for n, (event_id, values) in enumerate(REAL_EVENTS)]
 
 
+def real_records():
+    # The server gives no record the event ID 1000.
+    return [record(event_id, values, START + dt.timedelta(seconds=n)) for n, (event_id, values) in enumerate(REAL_EVENTS) if event_id != 1000]
+
+
+def record_of(row):
+    """The record that the server sends itself, for a row of the Event table."""
+    values = open_workspace([row]).query("BPFTPEvents").rows[0]
+    names = ["FilePath" if name == "Path" else name for name in names_for(row["EventID"])]
+    if row["EventID"] in MESSAGE_IDS:
+        names = ["Detail"]
+    return {**record(row["EventID"], ["" if values[name] is None else str(values[name]) for name in names], row["TimeGenerated"]), "computer": row["Computer"]}
+
+
 def named_columns(event_id, values):
     """What BPFTPEvents must return for these values, from the event contract."""
     if event_id in MESSAGE_IDS:
@@ -158,6 +174,7 @@ class Interpreter(unittest.TestCase):
         for expression, expected in {
             "tostring(bag_pack('a', 'x', 'b', 2).a)": "x", "tostring(bag_pack('a', 'x').c)": "", "tostring(bag_pack('a', 'x')['a'])": "x",
             "strcat_array(array_sort_asc(dynamic(['b', 'C', 'a'])), ' ')": "C a b", "tolower('AbC')": "abc",
+            "replace_regex('A-B: C: text: x', @'^(?:[A-Z-]+: )+', '')": "text: x", "replace_regex('text', 'x', 'y')": "teyt",
         }.items():
             with self.subTest(expression):
                 self.assertEqual(self.value(expression), expected)
@@ -169,6 +186,23 @@ class Interpreter(unittest.TestCase):
                          [{"B": "x", "A": 1, "C": "q", "N": 2}, {"B": "y", "A": 2, "C": "r", "N": 1}, {"B": "X", "A": 4, "C": "s", "N": 1}])
         found = workspace.query("let R = T | where A < 3 | project B, D = A; T | join kind=inner R on B | order by A asc")
         self.assertEqual((found.columns, [(r["A"], r["B"], r["B1"], r["D"]) for r in found.rows]), (["A", "B", "C", "B1", "D"], [(1, "x", "x", 1), (2, "y", "y", 2), (3, "x", "x", 1)]))
+
+    def test_union(self):
+        """Tried on Microsoft's engine."""
+        rows = [{"A": 1, "B": "x"}, {"A": 2, "B": "y"}]
+        workspace = Workspace({"Log_1": Table(["A", "B"], rows), "Log_2": Table(["B", "A"], [{"A": 3, "B": "z"}])})
+        for query in ("union Log_1, Log_2", "union Log*", "union (Log_1 | where A > 0), Log_2 | where A < 9", "union isfuzzy=true (union No*thing), (union L*_*)"):
+            self.assertEqual([(r["A"], r["B"]) for r in workspace.query(query).rows], [(1, "x"), (2, "y"), (3, "z")], query)
+        found = workspace.query("union isfuzzy=true (datatable(A: int, C: string, D: long) []), (union No*)")
+        self.assertEqual((found.columns, found.rows), (["A", "C", "D"], []))
+        found = workspace.query("union isfuzzy=true (datatable(A: int, C: string, D: long) []), (union Log_*) | where A == 1")
+        self.assertEqual(found.rows, [{"A": 1, "B": "x", "C": "", "D": None}])
+
+    def test_the_first_row_of_each_group(self):
+        """Tried on Microsoft's engine."""
+        rows = [{"A": 3, "B": "x", "C": "p"}, {"A": 1, "B": "x", "C": "q"}, {"A": 2, "B": "y", "C": "r"}]
+        found = Workspace({"T": Table(["B", "C", "A"], rows)}).query("T | summarize arg_min(A, *) by B")
+        self.assertEqual((found.columns, found.rows), (["B", "A", "C"], [{"B": "x", "A": 1, "C": "q"}, {"B": "y", "A": 2, "C": "r"}]))
 
     def test_the_items_of_one_extend_do_not_see_each_other(self):
         """Tried on Microsoft's engine: B is 10 there too, and a column that is new in the same extend is unknown."""
@@ -191,7 +225,9 @@ class Interpreter(unittest.TestCase):
         for query in ("T | extend B = prev(A)", "T | order by A asc | where A > 0 | extend B = prev(A)", "T | order by A asc | project B = prev(A)",
                       "T | mv-expand A", "T | extend B = 1, C = B", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
                       "T | extend B = extract(@'(?<=x)(y)', 1, 'xy')", "T | where A has 'x'", "No",
-                      "T | project A | extend B = ingestion_time()", "T | extend B = time(24:00)", "T | join kind=leftouter T on A", "T | join kind=inner T on No"):
+                      "T | project A | extend B = ingestion_time()", "T | extend B = time(24:00)", "union No*", "union T, No*", "union isfuzzy=true No*",
+                      "union T, (T | project B = A) | where A == 1", "union T, (T | project A = 'x')", "T | summarize arg_min(A, *) by B = A + 1",
+                      "union (datatable(A: int) []), (datatable(A: long) [])", "T | extend B = replace_regex('a', '(a)', @'\\1')", "T | join kind=leftouter T on A", "T | join kind=inner T on No"):
             with self.subTest(query), self.assertRaises(KqlError):
                 Workspace({"T": Table(["A"], [{"A": 1}])}).query(query)
 
@@ -273,6 +309,96 @@ class EventsFunction(unittest.TestCase):
                 self.assertEqual(row["ClientIP"], expected)
 
 
+class ServerRecords(unittest.TestCase):
+    """BPFTPEvents returns the same for the records that the server sends itself as for the Windows events."""
+
+    # A record always names the protocol, and its text is the line in the server's log. A Windows event names the protocol of a failed login only.
+    OTHER = ("Protocol", "RenderedDescription")
+
+    def read(self, rows=(), records=None):
+        return open_workspace(rows, records=records).query("BPFTPEvents").rows
+
+    def assert_same(self, events, **settings):
+        """The same values as events and as records."""
+        from_events = self.read([event(i, values) for i, values in events])
+        from_records = self.read(records=[record(i, values, **settings) for i, values in events])
+        self.assertEqual(len(from_records), len(events))
+        for a, b, (event_id, values) in zip(from_events, from_records, events):
+            self.assertEqual({k: v for k, v in a.items() if k not in self.OTHER}, {k: v for k, v in b.items() if k not in self.OTHER}, (event_id, values))
+            self.assertEqual(b["Protocol"], a["Protocol"] or settings.get("protocol", ""))
+
+    def test_every_event(self):
+        # The server gives no record the event ID 1000.
+        self.assert_same([(i, values) for i, values in REAL_EVENTS if i != 1000], protocol="SFTP")
+
+    def test_hard_values(self):
+        cases = []
+        for event_id in (3024, 2003, 8001, 8002, 5002):
+            names = names_for(event_id)
+            for shift in range(len(HARD_VALUES)):
+                values = {n: HARD_VALUES[(shift + i) % len(HARD_VALUES)] for i, n in enumerate(names)}
+                values.update({n: "" for n in NUMBERS if n in names})
+                if event_id == 8001:
+                    values.update(Page="User accounts", Setting=values["Setting"].replace("/", "") + "/Pass" if values["Setting"] else "-/Pass",
+                                  **{n: values[n] or "-" for n in ("OldValue", "NewValue")})
+                cases.append((event_id, list(values.values())))
+        self.assert_same(cases)
+
+    def test_samples(self):
+        """The two files of samples are about the same traffic."""
+        for name, lines, others in (("detection-traffic.xml", "detection-traffic.jsonl", ()), ("basic-events.xml", "basic-lines.jsonl", (1000, 5002, 8004))):
+            columns = [c for c in VALUES if c not in self.OTHER] + ["Computer", "EventID", "EventLevelName", "Activity"]
+            events, records = ([[r[c] for c in columns] for r in found if r["EventID"] not in others]  # Those have other values in the two files.
+                               for found in (self.read(sample_events(name)[0]), self.read(records=sample_records(lines))))
+            self.assertGreater(len(events), 20)
+            self.assertEqual(records, events)
+
+    def test_admin_changes(self):
+        for values in (["CONTOSO\\admin", "FTP01", "local console", "service", "Settings -> Security", "Security/MaxAttempts", "changed", '"5"', '"10"'],
+                       ["CONTOSO\\admin", "FTP01", "local console", "console", "User accounts", "alice/Pass", "changed", "(hidden)", "(hidden)"],
+                       ["", "FTP01", "", 'admin API (api_user="anna" api_from="192.0.2.7")', "Groups", "staff/HomeDir", "added", "(none)", '"D:\\FTP"'],
+                       ["", "FTP01", "", 'admin API (api_user="a\\"b\\\\c" api_from="2001:db8::7")', "Groups", "staff/HomeDir", "removed", '"D:\\FTP"', "(none)"],
+                       # The server hides names and addresses: as a hash, or without one.
+                       ["hash:" + "1" * 32, "FTP01", "hash:" + "2" * 32, "console", "User accounts", "hash:%s/Pass" % ("3" * 32), "changed", "-", "-"],
+                       ["", "FTP01", "", 'admin API (api_user="hash:%s" api_from="hash:%s")' % ("4" * 32, "5" * 32), "Groups", "-/HomeDir", "changed", "-", "-"],
+                       ["", "FTP01", "", 'admin API (api_user="-" api_from="-")', "Settings -> Logging -> Events", "LogFile/ChgDir", "changed", "-", "-"]):
+            self.assert_same([(8001, values)])
+
+    def test_every_way_to_hide(self):
+        for modes in itertools.product(("keep", "hash", "drop"), repeat=3):
+            self.assert_same([(i, hide(i, values, *modes)) for i, values in REAL_EVENTS if i != 1000])
+
+    def test_levels(self):
+        for level, name in ((2, "Error"), (3, "Warning"), (4, "Information")):
+            self.assertEqual(self.read(records=[record(9001, [], level=level)])[0]["EventLevelName"], name)
+
+    def test_a_record_that_arrived_more_than_once_counts_once(self):
+        rows = [record(i, values, START + dt.timedelta(seconds=n)) for n, (i, values) in enumerate(REAL_EVENTS)]
+        again = [{**row, INGESTED: row[INGESTED] + dt.timedelta(minutes=minutes)} for minutes in (7, 90) for row in rows[::2]]
+        found = self.read(records=again + rows)
+        self.assertEqual(len(found), len(rows))
+        self.assertEqual(sorted(map(str, found)), sorted(map(str, self.read(records=rows))))  # With the time of the first arrival.
+        # The same event at another time, at another server or with another number is another event.
+        row = rows[0]
+        others = [{**row, "TimeGenerated": START - dt.timedelta(hours=1)}, {**row, "computer": "ftp02"}, {**row, "record_id": "x"}, {**row, "event_id": 2004}]
+        self.assertEqual(len(self.read(records=[row] + others)), 5)
+
+    def test_a_record_without_an_event_id_is_left_out(self):
+        self.assertEqual(self.read(records=[record_row({**dict.fromkeys(RECORD_FIELDS, ""), "event_id": 0, "data": {}, "bytes": -1}, START)]), [])
+
+    def test_a_workspace_can_have_one_table_or_both(self):
+        events, records = [event(*REAL_EVENTS[1])], [record(*REAL_EVENTS[2])]
+        for given, expected in (((events, None), [2001]), ((events, []), [2001]), (([], records), [2002]), ((events, records), [2001, 2002]), (([], None), [])):
+            self.assertEqual([r["EventID"] for r in self.read(*given)], expected)
+
+    def test_the_function_and_the_table_have_the_same_types(self):
+        """Microsoft's engine makes two columns of one that has two types."""
+        text = re.search(r"datatable\((TimeGenerated.*?)\) \[\]", (PARSERS / "BPFTPEvents.kql").read_text(encoding="utf-8"), re.DOTALL).group(1)
+        table = {"TimeGenerated": "datetime", **{name: kind.replace("boolean", "bool") for name, kind in RECORD_FIELDS.items()}}
+        for name, kind in (item.split(": ") for item in re.split(r",\s+", text)):
+            self.assertEqual(table[name], kind, name)
+
+
 # --- ASIM -----------------------------------------------------------------------------------------
 
 EMPTY_LIST = ("dynamic", "dynamic([])")
@@ -340,6 +466,8 @@ COMMON_COLUMNS = """
     Dvc:string DvcHostname:string DvcDomain:string DvcDomainType:string DvcFQDN:string DvcId:string DvcIdType:string DvcScopeId:string DvcOs:string
     SrcIpAddr:string SrcDvcId:string SrcDvcIdType:string Src:string IpAddr:string User:string Application:string
     TargetAppName:string TargetAppType:string"""
+# These are only in what the server sends itself.
+SHIPPING_COLUMNS = "EventOriginalUid:string SrcPortNumber:int SrcHostname:string SrcDomain:string SrcDomainType:string SrcFQDN:string"
 COLUMNS = {
     "Authentication": COMMON_COLUMNS + """
         EventResultDetails:string LogonMethod:string LogonProtocol:string LogonTarget:string
@@ -361,8 +489,11 @@ def code_only(query):
 class AsimText(unittest.TestCase):
     """What Microsoft's rules say about the text of a parser."""
 
+    # For each schema: the parser for Windows events, and the one for the server's own records.
+    ALL = [(schema, suffix + end) for schema, suffix in SCHEMAS.items() for end in ("", SHIPPING)]
+
     def test_parameters_match_microsoft(self):
-        for schema, suffix in SCHEMAS.items():
+        for schema, suffix in self.ALL:
             for prefix, expected in (("vim", PARAMETERS[schema] + SWITCHES), ("ASim", SWITCHES)):
                 parser = load_parser(prefix + suffix)
                 self.assertEqual([(p["Name"], p["Type"], p["Default"]) for p in parser["ParserParams"]], expected)
@@ -375,13 +506,13 @@ class AsimText(unittest.TestCase):
                 self.assertEqual([p.strip() for p in passed.split(",")], ["%s=%s" % (n, n) for n, _, _ in expected])
 
     def test_header(self):
-        for schema, suffix in SCHEMAS.items():
+        for schema, suffix in self.ALL:
             for prefix, built_in in (("vim", "_Im_"), ("ASim", "_ASim_")):
                 parser = load_parser(prefix + suffix)
                 self.assertEqual(list(parser), ["Parser", "Product", "Normalization", "References", "Description", "Notes", "ParserName",
                                                 "EquivalentBuiltInParser", "ParserParams", "ParserQuery"])
                 self.assertEqual(parser["ParserName"], prefix + suffix)
-                self.assertEqual(parser["EquivalentBuiltInParser"], built_in + schema + "_BuiltBPBulletProofFTPServer")
+                self.assertEqual(parser["EquivalentBuiltInParser"], built_in + schema + "_" + suffix.removeprefix(schema))
                 self.assertEqual(parser["Normalization"], {"Schema": schema, "Version": "1.0.0"})
 
     def test_one_record_in_gives_at_most_one_record_out(self):
@@ -389,7 +520,8 @@ class AsimText(unittest.TestCase):
         for path in PARSERS.glob("*.yaml"):
             code = code_only(load_parser(path.stem)["ParserQuery"])
             self.assertIsNone(re.search(banned, code), path.name)
-            self.assertEqual(len(re.findall(r"\bEvent\b", code)), 1, "%s: reads one table once" % path.name)
+            self.assertEqual(re.findall(r"\b(?:Event|BPFTPServer_CL)\b", code), ["BPFTPServer_CL" if path.stem.endswith(SHIPPING) else "Event"],
+                             "%s: reads one table once" % path.name)
             self.assertIsNone(re.search(r"\b(ago|now)\s*\(", code), "%s: filters by time" % path.name)
             for line in code.splitlines():
                 if "TimeGenerated" in line and re.search("[<>]", line):
@@ -401,10 +533,15 @@ class AsimText(unittest.TestCase):
 
     def test_every_query_reads_the_values_the_same_way(self):
         texts = [(PARSERS / "BPFTPEvents.kql").read_text(encoding="utf-8")]
-        texts += [load_parser(p.stem)["ParserQuery"] for p in PARSERS.glob("*.yaml")]
+        texts += [load_parser(p.stem)["ParserQuery"] for p in PARSERS.glob("*.yaml") if not p.stem.endswith(SHIPPING)]
         for pattern in (r"extract_all\(.*?, EventData\)", r"(?s)let Field = .*?\n\};"):
             found = {re.sub(r"\s+", " ", re.search(pattern, t).group()) for t in texts}
             self.assertEqual(len(found), 1, found)
+
+    def test_both_kinds_of_parser_map_the_reasons_the_same_way(self):
+        texts = [load_parser("vim" + AUTHENTICATION + end)["ParserQuery"] for end in ("", SHIPPING)]
+        first, second = (re.search(r"(?s)\| extend Reason = .*?'Other'\)\n", text).group() for text in texts)
+        self.assertEqual(first, second)
 
 
 class AsimOutput(unittest.TestCase):
@@ -416,19 +553,25 @@ class AsimOutput(unittest.TestCase):
         rows[-1]["Computer"] = rows[-2]["Computer"] = "ftp01"
         for row in rows[::2]:
             row["_ResourceId"], row["_SubscriptionId"] = "/subscriptions/example/vm/ftp01", "example"
-        cls.rows = rows
-        cls.workspace = open_workspace(rows)
+        records = sample_records("basic-lines.jsonl") + sample_records("detection-traffic.jsonl") + real_records()
+        records[-1]["computer"] = "ftp01"
+        for number, row in enumerate(records):
+            row["client_port"], row["client_host"] = 50000 + number, ("", "pc7", "pc7.example.net")[number % 3]
+        cls.workspace = open_workspace(rows, records=records)
 
     def tables(self):
         for schema, suffix in SCHEMAS.items():
             for call in ("vim%s()", "ASim%s", "vim%s(pack=true)"):
-                yield schema, call % suffix, self.workspace.query(call % suffix)
+                for end in ("", SHIPPING):
+                    yield schema, call % (suffix + end), self.workspace.query(call % (suffix + end))
 
     def test_columns_and_types(self):
         for schema, call, table in self.tables():
             expected = dict(c.split(":") for c in COLUMNS[schema].split())
             if call.startswith("vimAuthentication"):
                 expected["ASimMatchingUsername"] = "string"
+            if SHIPPING in call:
+                expected.update(c.split(":") for c in SHIPPING_COLUMNS.split() + ["NetworkApplicationProtocol:string"] * (schema == "FileEvent"))
             self.assertEqual(sorted(table.columns), sorted(expected), call)
             self.assertTrue(table.rows)
             for row in table.rows:
@@ -461,12 +604,22 @@ class AsimOutput(unittest.TestCase):
             self.assertEqual(len(set(table.column("EventUid"))), len(table.rows), call)
 
     def test_both_versions_return_the_same(self):
-        for suffix in SCHEMAS.values():
+        for suffix in (name + end for name in SCHEMAS.values() for end in ("", SHIPPING)):
             filtering, plain = self.workspace.query("vim%s()" % suffix), self.workspace.query("ASim" + suffix)
+            self.assertTrue(plain.rows)
             self.assertEqual([{k: v for k, v in r.items() if k != "ASimMatchingUsername"} for r in filtering.rows], plain.rows)
 
+    def test_what_only_the_servers_own_records_have(self):
+        for schema, suffix in SCHEMAS.items():
+            rows = self.workspace.query("ASim" + suffix + SHIPPING).rows
+            self.assertEqual({r["Type"] for r in rows}, {"BPFTPServer_CL"})
+            self.assertEqual(len({r["EventOriginalUid"] for r in rows}), len(rows))
+            self.assertTrue(all(r["SrcPortNumber"] >= 50000 for r in rows))
+            self.assertEqual({(r["SrcHostname"], r["SrcFQDN"]) for r in rows}, {("", ""), ("pc7", ""), ("pc7", "pc7.example.net")})
+            self.assertLessEqual({"FTP"}, {r["LogonProtocol" if schema == "Authentication" else "NetworkApplicationProtocol"] for r in rows})
+
     def test_pack_and_disabled(self):
-        for suffix, keys in ((AUTHENTICATION, {"Method", "Result"}), (FILE_EVENT, {"Result"})):
+        for suffix, keys in ((name + end, keys) for name, keys in ((AUTHENTICATION, {"Method", "Result"}), (FILE_EVENT, {"Result"})) for end in ("", SHIPPING)):
             for prefix in ("vim", "ASim"):
                 self.assertEqual(self.workspace.query("%s%s(disabled=true)" % (prefix, suffix)).rows, [])
                 self.assertEqual(set(map(type, self.workspace.query("%s%s()" % (prefix, suffix)).column("AdditionalFields"))), {type(None)})
@@ -476,9 +629,9 @@ class AsimOutput(unittest.TestCase):
     def test_the_lines_to_add_to_microsofts_custom_parsers(self):
         """The calls in sentinel/parsers/README.md work inside Im_...Custom and ASim_...Custom, which declare these parameters."""
         readme = (PARSERS / "README.md").read_text(encoding="utf-8")
-        for schema, suffix in SCHEMAS.items():
+        for schema, suffix in AsimText.ALL:
             for name, parameters in (("vim" + suffix, PARAMETERS[schema]), ("ASim" + suffix, [])):
-                call = re.search(r"`(%s\(.*\))`" % name, readme).group(1)
+                call = re.search(r"`(%s\(.*\))`" % name.replace(SHIPPING, ""), readme).group(1).replace(name.replace(SHIPPING, ""), name)
                 declared = ["%s: %s=%s" % (n, t, "'*'" if d == "*" else d) for n, t, d in parameters + [("pack", "bool", "false")]]
                 self.workspace.add_function("Custom", "(%s)" % ", ".join(declared), call)
                 self.assertEqual(self.workspace.query("Custom(pack=true)").rows, self.workspace.query(name + "(pack=true)").rows)
@@ -538,12 +691,28 @@ REASONS = [
 ]
 
 
-class LoginEvents(unittest.TestCase):
+class FromEvents(unittest.TestCase):
+    """The tests below run twice: on Windows events, and on the records that the server sends itself about the same things."""
+
+    END = ""  # of the name of the parser
+
+    def row(self, *args, **settings):
+        return record(*args, **settings) if self.END else event(*args, **settings)
+
+    def workspace_of(self, rows):
+        return open_workspace([], records=rows) if self.END else open_workspace(rows)
+
+    def ask(self, rows, call):
+        """The rows that a parser returns, for example with the call "ASimFileEventBuiltBPBulletProofFTPServer"."""
+        return self.workspace_of(rows).query(re.sub(r"(BulletProofFTPServer)\b", r"\1" + self.END, call)).rows
+
+
+class LoginEvents(FromEvents):
     def query(self, rows, text="vim%s()" % AUTHENTICATION):
-        return open_workspace(rows).query(text).rows
+        return self.ask(rows, text)
 
     def failure(self, reason, user="admin", method="password"):
-        return event(2003, [user, "203.0.113.50", "", "", reason, "SFTP", method, "failure"])
+        return self.row(2003, [user, "203.0.113.50", "", "", reason, "SFTP", method, "failure"])
 
     def test_every_reason_the_server_writes(self):
         rows = self.query([self.failure(reason) for reason, _ in REASONS])
@@ -568,24 +737,28 @@ class LoginEvents(unittest.TestCase):
             self.assertEqual((row["LogonMethod"], row["LogonProtocol"]), (expected, "SFTP"))
 
     def test_logins_and_logoffs(self):
-        rows = self.query(real_rows())
+        rows = self.query(real_records() if self.END else real_rows())
         self.assertEqual([(r["EventOriginalType"], r["EventType"], r["EventResult"], r["TargetUsername"]) for r in rows], [
             ("2002", "Logon", "Success", "alice"), ("2003", "Logon", "Failure", "admin"), ("2003", "Logon", "Failure", "bob"),
             ("2004", "Logoff", "Success", "alice")])  # Not the client that left without logging in.
 
     def test_refused_connections_are_not_logins(self):
-        self.assertEqual(self.query([event(i, ["alice", "203.0.113.50", "", "", "refused", "", "denied"]) for i in range(4010, 4017)]), [])
+        self.assertEqual(self.query([self.row(i, ["alice", "203.0.113.50", "", "", "refused", "", "denied"]) for i in range(4010, 4017)]), [])
 
     def test_names_and_addresses(self):
         for user, kind in (("alice", "Simple"), ("CONTOSO\\alice", "Windows"), ("alice@example.com", "UPN"), ("", "")):
             self.assertEqual(self.query([self.failure("text", user=user)])[0]["TargetUsernameType"], kind)
         for address, expected in (("2001:db8::1% 5", "2001:db8::1"), ("2001:db8::17", "2001:db8::17"), ("203.0.113.7", "203.0.113.7"), ("", "")):
-            self.assertEqual(self.query([event(2002, ["alice", address])])[0]["SrcIpAddr"], expected)
+            self.assertEqual(self.query([self.row(2002, ["alice", address])])[0]["SrcIpAddr"], expected)
 
 
-class FileEvents(unittest.TestCase):
+class LoginRecords(LoginEvents):
+    END = SHIPPING
+
+
+class FileEvents(FromEvents):
     def one(self, event_id, path, detail="", size=""):
-        rows = open_workspace([event(event_id, ["alice", "198.51.100.23", "[000042]", path, detail, size, ""])]).query("ASim%s" % FILE_EVENT).rows
+        rows = self.ask([self.row(event_id, ["alice", "198.51.100.23", "[000042]", path, detail, size, ""])], "ASim%s" % FILE_EVENT)
         self.assertEqual(len(rows), 1)
         return rows[0]
 
@@ -603,11 +776,11 @@ class FileEvents(unittest.TestCase):
 
     def test_other_events_are_left_out(self):
         others = [0, 1000, 2001, 2002, 2003, 2004, 3001, 3011, 3024, 4006, 4010, 4015, 5002, 6001, 8001, 9001]
-        rows = [event(i, ["alice", "198.51.100.23", "", "D:\\FTP", "text"]) for i in others]
-        self.assertEqual(open_workspace(rows).query("ASim%s" % FILE_EVENT).rows, [])
+        rows = [self.row(i, ["alice", "198.51.100.23", "", "D:\\FTP", "text"]) for i in others]
+        self.assertEqual(self.ask(rows, "ASim%s" % FILE_EVENT), [])
 
     def test_transfers_count_once(self):
-        rows = open_workspace(real_rows()).query("ASim%s" % FILE_EVENT).rows
+        rows = self.ask(real_records() if self.END else real_rows(), "ASim%s" % FILE_EVENT)
         self.assertEqual([r["EventOriginalType"] for r in rows if r["EventSubType"]], ["3002", "3003", "3012", "3013", "4002", "4003"])
 
     def test_size_comes_from_the_bytes_value(self):
@@ -656,7 +829,11 @@ class FileEvents(unittest.TestCase):
             self.assertEqual((row["EventSubType"], row["EventOriginalType"], row["FilePath"]), ("", str(event_id), expected[1]))
 
 
-class HiddenValues(unittest.TestCase):
+class FileRecords(FileEvents):
+    END = SHIPPING
+
+
+class HiddenValues(FromEvents):
     """The server can write a hash, or nothing, in place of user names, addresses and paths."""
 
     def test_the_hashes_in_the_servers_documentation(self):
@@ -666,8 +843,9 @@ class HiddenValues(unittest.TestCase):
             self.assertEqual(hash_of(kind, value), "hash:" + digits)
 
     def output(self, events):
-        workspace = open_workspace([event(i, values) for i, values in events])
-        return {schema: {r["EventUid"]: r for r in workspace.query("ASim" + suffix).rows} for schema, suffix in SCHEMAS.items()}
+        workspace = self.workspace_of([self.row(i, values) for i, values in events])
+        return {schema: {r["EventUid"]: {k: v for k, v in r.items() if k != "EventOriginalUid"} for r in workspace.query("ASim" + suffix + self.END).rows}
+                for schema, suffix in SCHEMAS.items()}
 
     def expected(self, schema, row, values, seen, modes):
         """The record of an event with hidden values: "row" is the record without them, "seen" are the values that arrive."""
@@ -708,12 +886,18 @@ class HiddenValues(unittest.TestCase):
     def test_only_a_hash_is_hidden(self):
         """A client can ask for any file name, so a name that only looks like a hash is a name."""
         for path in ("hash:", "hash:report.csv", "hash:" + "0" * 31, "hash:" + "0" * 33, "hash:" + "A" * 32, "my hash:" + "0" * 32):
-            row = open_workspace([event(4003, ["alice", "198.51.100.23", "", path, "text", "", "denied"])]).query("ASim" + FILE_EVENT).rows[0]
+            (row,) = self.ask([self.row(4003, ["alice", "198.51.100.23", "", path, "text", "", "denied"])], "ASim" + FILE_EVENT)
             self.assertEqual((row["EventType"], row["TargetFileName"], row["TargetFilePathType"]), ("FileCreated", path, "FileNameOnly"))
+
+
+class HiddenValuesInRecords(HiddenValues):
+    END = SHIPPING
 
 
 class Filters(unittest.TestCase):
     """A filtering parser returns exactly the rows that its filter keeps from the unfiltered output."""
+
+    END = ""
 
     NAMES = ["alice", "ALICE", "smith&jones", "smith", "jones", "O'Brien", 'say "hi"', "<b>", "CONTOSO\\carol", "carol", "dave@example.com",
              "x", "&lt;", "amp", "Data", "Name", "nobody", "hash", hash_of("user", "alice")]
@@ -731,11 +915,14 @@ class Filters(unittest.TestCase):
                 rows.append(event(event_id, [name, "203.0.113.%d" % (5 + n), "", path] + values, START + dt.timedelta(minutes=n), quotes_escaped=n % 2 == 0))
         rows[3]["Computer"] = "ftp02"
         rows += [event(i, hide(i, values, "hash", "hash", "hash"), START + dt.timedelta(hours=1, seconds=n)) for n, (i, values) in enumerate(REAL_EVENTS)]
-        cls.workspace = open_workspace(rows)
+        records = [record_of(row) for row in rows]
+        for n, row in enumerate(records):
+            row["client_host"] = ("", "pc7", "pc7.example.net", "pc8.example.net")[n % 4]
+        cls.workspace = open_workspace(rows, records=records)
 
     def check(self, suffix, arguments, keep):
-        everything = self.workspace.query("ASim" + suffix).rows
-        found = self.workspace.query("vim%s(%s)" % (suffix, arguments)).column("EventUid")
+        everything = self.workspace.query("ASim" + suffix + self.END).rows
+        found = self.workspace.query("vim%s(%s)" % (suffix + self.END, arguments)).column("EventUid")
         self.assertEqual(found, [r["EventUid"] for r in everything if keep(r)], arguments)
         return found
 
@@ -778,7 +965,10 @@ class Filters(unittest.TestCase):
         self.check_list(FILE_EVENT, "dvchostname_has_any", ["ftp01", "ftp02", "ftp03"], lambda r, wanted: r["DvcHostname"] in wanted)
         for full in ("ftp01.example.com", "example"):  # The whole computer name counts, as in Microsoft's parsers for Windows events.
             self.assertTrue(self.check(FILE_EVENT, "dvchostname_has_any=dynamic(['%s'])" % full, lambda r: full in r["DvcFQDN"]))
-        self.assertEqual(self.check(AUTHENTICATION, "srchostname_has_any=dynamic(['pc7'])", lambda r: False), [])
+        if self.END:
+            self.check_list(AUTHENTICATION, "srchostname_has_any", ["pc7", "example.net", "pc9"], lambda r, wanted: any(has(r["SrcFQDN"] or r["SrcHostname"], w) for w in wanted))
+        else:  # A Windows event does not have the client's host name.
+            self.assertEqual(self.check(AUTHENTICATION, "srchostname_has_any=dynamic(['pc7'])", lambda r: False), [])
         self.assertEqual(self.check(FILE_EVENT, "hashes_has_any=dynamic(['d55c5a4d'])", lambda r: False), [])
 
     def test_time(self):
@@ -794,9 +984,13 @@ class Filters(unittest.TestCase):
                                    "srcipaddr_has_any_prefix=dynamic(['203.0.113.'])", lambda r: r["TargetUsername"] == "admin"))
 
     def test_matching_name_column(self):
-        rows = self.workspace.query("vim%s(username_has_any=dynamic(['admin']))" % AUTHENTICATION).rows
-        self.assertEqual({r["ASimMatchingUsername"] for r in rows}, {"TargetUsername"})
-        self.assertEqual({r["ASimMatchingUsername"] for r in self.workspace.query("vim%s()" % AUTHENTICATION).rows}, {"-"})
+        name = "vim" + AUTHENTICATION + self.END
+        self.assertEqual({r["ASimMatchingUsername"] for r in self.workspace.query(name + "(username_has_any=dynamic(['admin']))").rows}, {"TargetUsername"})
+        self.assertEqual({r["ASimMatchingUsername"] for r in self.workspace.query(name + "()").rows}, {"-"})
+
+
+class FiltersOnRecords(Filters):
+    END = SHIPPING
 
 
 if __name__ == "__main__":

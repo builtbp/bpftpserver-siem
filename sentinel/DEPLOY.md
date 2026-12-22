@@ -8,6 +8,7 @@
 - The [analytics rules](analytics-rules/README.md), switched on: ten of them, and one more if you enter your working hours
 - The [workbook](workbooks/README.md)
 - A data collection rule. It tells the Azure Monitor Agent to collect the events of BulletProof FTP Server and nothing else.
+- Only if you ask for it: a table, a second data collection rule and four more parsers, for a server that [sends its log itself](#without-an-agent-log-shipping)
 
 It does not create a workspace, and it does not change the settings of yours.
 
@@ -36,6 +37,7 @@ az deployment group create --resource-group RESOURCE-GROUP --template-file senti
 | `workingHoursStart` | `08:00` | When your working day starts, in steps of half an hour |
 | `workingHoursEnd` | `18:00` | When it ends. An end before the start is on the next day. |
 | `workingDays` | `Monday to Friday` | Or `Monday to Saturday`, `Sunday to Thursday` or `Every day` |
+| `logShipping` | `false` | With `true`, also what a server needs that [sends its log itself](#without-an-agent-log-shipping) |
 
 If a rule fails because it does not know `BPFTPEvents`, deploy again a few minutes later. That did not happen in our tests, but a workspace needs a moment to learn a new function.
 
@@ -57,6 +59,40 @@ Does another data collection rule already send the Application log of that serve
 
 Which events the server writes is a setting of the server. See [Before you start](parsers/README.md#before-you-start) for the parsers.
 
+## Without an agent: log shipping
+
+> **Not tested in Azure yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
+
+The server can send its log to Azure itself. Then it needs neither Azure Arc nor the Azure Monitor Agent. The events go into a table of their own, `BPFTPServer_CL`. The rules, the workbook and `BPFTPEvents` read that table too.
+
+Use only one of the two ways for a server. With both, every event is there twice, and the analytics rules count it twice.
+
+1. Deploy the template with `logShipping=true`. You need one more role for it, on the resource group of the workspace: **Log Analytics Contributor**, because the template makes a table. The role **Contributor** covers it too.
+2. Open **Outputs** in the finished deployment. It has the values that the server asks for:
+
+   | Output | What it is |
+   | --- | --- |
+   | `ingestionAddress` | The address that the server sends to. It belongs to the new data collection rule. |
+   | `dataCollectionRuleId` | The ID of that rule. It starts with `dcr-`. |
+   | `tenantId` | The ID of your Microsoft Entra tenant |
+   | `streamName` | The name that the rule has for these records. The server already knows it. |
+
+   With the Azure CLI:
+
+   ````
+   az deployment group show --resource-group RESOURCE-GROUP --name azuredeploy --query properties.outputs
+   ````
+
+3. Make an identity for the server. In the Azure portal, open **Microsoft Entra ID > App registrations > New registration** and enter a name. Leave the redirect URI empty. Note the **Application (client) ID**. Then open **Certificates & secrets**, choose **New client secret**, and copy its **Value**: Azure shows it only once. Note the day on which it expires too. From then on the server cannot send until you enter a new one. Is **New registration** not allowed for you? Then ask the administrator of your Microsoft Entra tenant.
+4. Allow this app to send to the rule. Open **Monitor > Data Collection Rules** and there `bpftpserver-logshipping-WORKSPACE`. Under **Access control (IAM)**, give the app the role **Monitoring Metrics Publisher**. With this role, on this rule only, it can send records to the rule. It cannot read your logs. It can take up to 30 minutes until the role works. To give it, you need the role **Role Based Access Control Administrator** or **Owner** yourself.
+5. In BulletProof FTP Server, open **Settings > Logging > Log shipping**. Enter the values from the deployment, the client ID and the client secret.
+
+[Microsoft's tutorial](https://learn.microsoft.com/azure/azure-monitor/logs/tutorial-logs-ingestion-portal) shows steps 3 and 4 with pictures.
+
+Several servers can use the same rule and the same app. With an app for each server, you can lock out one of them without the others.
+
+The table gets the events only. The server also sends other lines of its log, such as the commands of a client. The rule leaves those out, so the server can count more records than you find in the table. What is different from the events that the agent collects is in the [notes on the parsers](parsers/README.md#events-that-the-server-sent-itself).
+
 ## Deploy again
 
 You can deploy again at any time, for example to get a newer version of these files. What to know:
@@ -64,6 +100,7 @@ You can deploy again at any time, for example to get a newer version of these fi
 - It replaces the functions, the rules, the workbook and the data collection rule. If you want to change something for yourself, change a copy with another name.
 - It switches all its rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
 - Enter your working hours again. Without a time zone, the template leaves the rule about admin changes as it is.
+- Enter `logShipping=true` again if you use it. Without it, the template leaves the table, its data collection rule and its parsers as they are.
 - It restarts the schedule of all rules, also of those that did not change. An alert from the minutes around the deployment can then come twice, or not at all.
 - Do not delete a rule that you do not want. Switch it off. Microsoft Sentinel can [refuse the ID of a deleted rule](https://techcommunity.microsoft.com/discussions/microsoftsentinel/issue-while-deploying-sentienl-rules/4278369) for days or longer, and then the next deployment fails.
 
@@ -80,6 +117,6 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22, with the Azure CLI:
 - **While the server was connected.** After another deployment the server was still on the rule. When the agent's main process was ended, it started again, and no event was lost or came twice.
 - **The link.** It opens the template in the Azure portal, with a field for the workspace and one for the rules. The form was not sent: the deployments above were done with the Azure CLI.
 
-Not tested: a server that is a virtual machine in Azure.
+Not tested: a server that is a virtual machine in Azure, and log shipping.
 
 For every change, [`tests/test_sentinel_deployment.py`](../tests/test_sentinel_deployment.py) checks that the template holds exactly the functions, rules and workbook in this folder, that the rules wait for the functions, and that everything goes into the workspace you name. [`build_azuredeploy.py`](tools/build_azuredeploy.py) generates the template from those files.
