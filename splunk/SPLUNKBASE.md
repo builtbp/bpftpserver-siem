@@ -2,10 +2,6 @@
 
 What to enter when the add-on is submitted to [Splunkbase](https://splunkbase.splunk.com/), Splunk's app store. It is not submitted yet.
 
-**Still missing for the first submission**
-
-- [ ] Screenshots: up to five, 1200 x 900 pixels.
-
 ## Submit
 
 1. In `default/app.conf` set `check_for_updates = true`, so that Splunk tells customers about a new version. Then build the package: `python3 tools/package_splunk_ta.py` writes `dist/TA-bpftpserver-<version>.tgz`.
@@ -28,6 +24,7 @@ What to enter when the add-on is submitted to [Splunkbase](https://splunkbase.sp
 | Installation | "Installation" and "Configuration" of `README.txt` |
 | Troubleshooting | "Troubleshooting" of `README.txt` |
 | Categories | Security, Fraud & Compliance; IT Operations |
+| Screenshots | The four pictures in [`screenshots/`](screenshots/). They have the size Splunkbase asks for, 1200 x 900 pixels. |
 | Repository | https://github.com/builtbp/bpftpserver-siem |
 | I will support my app | Yes, support@bpftpserver.com |
 | Splunk versions | Only those that [`README.md`](README.md) names as tested |
@@ -36,7 +33,7 @@ What to enter when the add-on is submitted to [Splunkbase](https://splunkbase.sp
 
 ### Summary
 
-BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows. It writes logins, failed logins, uploads, downloads, deletes, refused connections, license problems and errors to the Windows Event Log. This add-on gives every value in those events a field name and maps the events to the Common Information Model, so you can search them in Splunk and use them in your alerts. Setup steps and searches: https://bpftpserver.com/docs/siem/splunk
+BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows. It writes logins, failed logins, uploads, downloads, deletes, refused connections, license problems and errors to the Windows Event Log. This add-on gives every value in those events a field name and maps the events to the Common Information Model, so you can search them in Splunk and use them in your alerts. A dashboard shows logins, failed logins by address, password sprays, bans, downloads, deleted files, admin changes and errors. Setup steps and searches: https://bpftpserver.com/docs/siem/splunk
 
 ## New version
 
@@ -44,4 +41,5 @@ Only the first listing waits for a review. For a new version:
 
 1. Change the version in `default/app.conf` (`[id]` and `[launcher]`), `app.manifest` and `README.txt`, and raise `build` in `app.conf`. A version number cannot be used twice.
 2. Add the changes to the release notes in `README.txt`.
-3. Build the package and upload it to the listing.
+3. If the dashboard changed, take new pictures of it, with made-up events.
+4. Build the package and upload it to the listing.

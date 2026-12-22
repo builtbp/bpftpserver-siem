@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 import elastic
 from elastic import REPO
@@ -34,21 +35,26 @@ TAGS = {"authentication": {2002, 2003}, "change": FILE_CHANGES | {8001}, "endpoi
         "data": {3012}, "access": {3012}}
 
 
+def call(path, form=None):
+    """Asks Splunk's management port: a POST with a form, or else a GET."""
+    sign_in = base64.b64encode(("admin:" + os.environ["SPLUNK_PASSWORD"]).encode()).decode()
+    request = urllib.request.Request("https://localhost:8089" + path, urllib.parse.urlencode(form).encode("ascii") if form else None,
+                                     {"Authorization": "Basic " + sign_in})
+    # Splunk made its own certificate when it was installed, on this same machine.
+    with urllib.request.urlopen(request, context=ssl._create_unverified_context(), timeout=120) as reply:
+        return json.load(reply)
+
+
 def run(text):
     """Runs one search over all time. Gives the names of its columns, and its rows as dictionaries."""
     text = re.sub(r"```.*?```", "", text, flags=re.S).strip()
     form = {"search": text if text.startswith("|") else "search " + text, "exec_mode": "oneshot", "output_mode": "json",
             "count": 0, "earliest_time": "0", "latest_time": "+90d"}  # the event of limited mode is from a clock that was set ahead
-    sign_in = base64.b64encode(("admin:" + os.environ["SPLUNK_PASSWORD"]).encode()).decode()
-    request = urllib.request.Request("https://localhost:8089/services/search/jobs", urllib.parse.urlencode(form).encode("ascii"),
-                                     {"Authorization": "Basic " + sign_in})
-    # Splunk made its own certificate when it was installed, on this same machine.
-    with urllib.request.urlopen(request, context=ssl._create_unverified_context(), timeout=120) as reply:
-        answer = json.load(reply)
+    answer = call("/services/search/jobs", form)
     problems = [m["text"] for m in answer.get("messages", []) if m["type"] != "INFO"]
     if problems:
         raise SystemExit("%s\n%s" % (text, problems))
-    return [f["name"] for f in answer["fields"]], answer["results"]
+    return [f["name"] for f in answer.get("fields", [])], answer["results"]  # no fields when there are no rows
 
 
 def table(text):
@@ -91,8 +97,11 @@ def fields(event):
     return {"bpftp_event_id": str(number), **{name: text for name, text in found.items() if text}}
 
 
-def everyday(events):
-    """The rows of the searches under "Everyday searches" in splunk/README.md. Splunk gives every value as text."""
+def wanted_rows(events):
+    """The rows of the searches under "Everyday searches" in splunk/README.md, and of those behind the dashboard.
+
+    Splunk gives every value as text.
+    """
     def rows(chosen, *names):
         return [(e.time,) + tuple(str(e.id) if n == "id" else e.values.get(n) for n in names) for e in chosen]
 
@@ -110,8 +119,36 @@ def everyday(events):
         values = sorted(set(values))
         return values[0] if len(values) == 1 else values
 
+    def newest(*ids):  # the dashboard's tables show 100 events
+        return sorted(of(*ids), key=lambda e: e.time, reverse=True)[:100]
+
+    def minute(when):
+        return when.strftime("%Y-%m-%d %H:%M")
+
     sizes = [(key[0], sum(int(e.values.get("Bytes", 0)) for e in found), str(len(found))) for key, found in by(of(3012, 3013), "User")]
-    return {
+    failed = [e for e in of(2003) if e.values["Method"] != "publickey"]
+    refused = of(*range(4001, 4007), *range(4010, 4015), 4016)
+    accounts = collections.defaultdict(set)
+    for (address, user), found in by(failed, "ClientIP", "User"):
+        for e in found:
+            accounts[elastic.period(e.time, 10), address].add(user)
+    dashboard = {
+        "tiles": [tuple(str(len(chosen)) for chosen in (of(2002), failed, of(3002), of(3012), refused))],
+        "logins": [(str(len(of(2002))), str(len(failed)))],
+        "addresses": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
+                             several(e.values["Protocol"] for e in found), minute(max(e.time for e in found)))
+                      for key, found in by(failed, "ClientIP")],
+        "spray": [(minute(start), address, str(len(users))) for (start, address), users in accounts.items() if len(users) >= 5],
+        "blocked": [(minute(e.time), "Refused" if e.id != 4015 else "Allowed" if "[+" in e.values["Detail"] else "Banned", e.values.get("Detail"))
+                    for e in newest(*range(4010, 4017))],
+        "downloads": [(user, str(round(size / 1024 ** 2, 1))) for user, size, files in sorted(sizes, key=lambda row: -row[1])[:10]],
+        "files": [(minute(e.time), "Deleted" if e.id == 3021 else "Renamed", e.values.get("User"), e.values.get("Path")) for e in newest(3021, 3022)],
+        "admin": [(minute(e.time),) + tuple(e.values.get(n) for n in "User Origin Page Setting Action OldValue NewValue".split())
+                  for e in newest(8001)],
+        "problems": [(minute(e.time), str(e.id), e.values.get("ClientIP"), e.values.get("Message") or e.values.get("Detail"))
+                     for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 9001, 9002, 9004)],
+    }
+    readme = {
         "Failed logins by address": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
                                             several(e.values["Protocol"] for e in found)) for key, found in by(of(2003), "ClientIP")],
         "Who logged in": [key + (str(len(found)), max(e.time for e in found).strftime("%m/%d/%Y %H:%M:%S.%f")[:-3])
@@ -122,6 +159,7 @@ def everyday(events):
         "Bans and refused": rows(of(*range(4010, 4017)), "id", "ClientIP", "Detail"),
         "Admin changes": rows(of(8001), "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
     }
+    return readme, dashboard
 
 
 # The comparison ----------------------------------------------------------------------------------
@@ -174,11 +212,21 @@ def check(folder):
                 [(name, str(i), str(ids[i])) for name, wanted in expected.items() for i in wanted if ids[i]])
 
     readme = (REPO / "splunk/README.md").read_text(encoding="utf-8")
-    wanted = everyday(events)
+    wanted, on_dashboard = wanted_rows(events)
     searches = re.findall(r"^``` (.*?) ```\n(.*?)(?=^```|\Z)", re.search(r"^````spl$(.*?)^````$", readme, re.M | re.S).group(1), re.M | re.S)
     assert len(searches) == len(wanted), "every search in splunk/README.md needs its expected rows here"
     for title, text in searches:
         compare("README.md, " + title.split(".")[0], table(text), next(rows for start, rows in wanted.items() if title.startswith(start)))
+
+    # The dashboard as Splunk has it.
+    view = call("/servicesNS/nobody/TA-bpftpserver/data/ui/views/bpftpserver?output_mode=json")["entry"][0]["content"]["eai:data"]
+    sources = json.loads(ET.fromstring(view).findtext("definition"))["dataSources"].values()
+    assert {source["name"] for source in sources} == set(on_dashboard), "every search of the dashboard needs its expected rows here"
+    for source in sources:
+        name, text = source["name"], source["options"]["query"]
+        if name == "logins":  # the time range decides how many columns the chart has, so only the sums are compared
+            text += ' | stats sum("Logins") sum("Failed logins")'
+        compare("dashboard, " + name, table(text), on_dashboard[name])
 
     # The Sigma queries, in file order. Those without a limit give whole events, so only their number is compared.
     wanted = elastic.expected(events)[1]
