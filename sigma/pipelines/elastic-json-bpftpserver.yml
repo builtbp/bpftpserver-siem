@@ -1,0 +1,39 @@
+# pySigma processing pipeline: BulletProof FTP Server rules -> Elastic (JSON Lines log, Filebeat).
+# elastic/json-log/pipeline.console gives the values of the log these names.
+# Use: sigma convert -t esql -p sigma/pipelines/elastic-json-bpftpserver.yml sigma/rules
+# elastic/json-log/README.md says what was tested.
+name: BulletProof FTP Server (Elastic, JSON Lines log)
+priority: 20
+transformations:
+  - id: bpftp_elastic_json_fields
+    type: field_name_mapping
+    mapping:
+      EventID: event.code
+      User: user.name
+      ClientIP: source.ip
+      SessionID: bpftpserver.session
+      Path: file.path
+      Detail: message
+      Protocol: network.protocol
+      Method: bpftpserver.auth_method
+    rule_conditions:
+      - type: logsource
+        product: bpftpserver
+  # event.code is a keyword, so compare event IDs as strings ("2003"), not numbers.
+  - id: bpftp_elastic_json_event_id_string
+    type: convert_type
+    target_type: str
+    field_name_conditions:
+      - type: include_fields
+        fields:
+          - event.code
+    rule_conditions:
+      - type: logsource
+        product: bpftpserver
+  - id: bpftp_elastic_json_dataset
+    type: add_condition
+    conditions:
+      event.dataset: bpftpserver.log
+    rule_conditions:
+      - type: logsource
+        product: bpftpserver

@@ -15,7 +15,7 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 | [`esql/detections.esql`](esql/detections.esql) | The [Sigma rules](../sigma/) as ES\|QL |
 | [`dashboard/bpftpserver.ndjson`](dashboard/bpftpserver.ndjson) | A Kibana dashboard: failed logins, password spray, downloads and deleted files |
 
-Planned: an ingest pipeline for the server's JSON Lines log, with field names from the Elastic Common Schema.
+Builds later than 2027.0.0.1 BETA can also write a JSON Lines log. To collect that log instead, with value names from the Elastic Common Schema, see [`json-log/`](json-log/).
 
 ## Set it up
 

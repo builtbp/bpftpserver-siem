@@ -1,0 +1,26 @@
+# Send BulletProof FTP Server's JSON Lines log to Elasticsearch with Filebeat.
+# The steps are in elastic/json-log/README.md in https://github.com/builtbp/bpftpserver-siem
+# The three ${...} values come from the Filebeat keystore, so this file holds no secret.
+
+filebeat.inputs:
+  - type: filestream
+    id: bpftpserver
+    paths:
+      # Change this if the server's settings or its log are in another folder.
+      - 'C:\ProgramData\BulletProof Software\BulletProof FTP Server\bpftpserver*.jsonl'
+    # The server keeps its list of admin changes in the same folder. The changes are in the log too.
+    prospector.scanner.exclude_files: ['admin-audit']
+    # Most lines are commands of the clients and answers of the server. Remove this to send them too.
+    exclude_lines: ['"action":"FTPClient_Protocol_']
+
+output.elasticsearch:
+  hosts: ["https://${ES_HOST}:9200"]
+  "api_key": "${ES_API_KEY}"
+  ssl:
+    ca_trusted_fingerprint: "${ES_CA_FINGERPRINT}"
+  index: logs-bpftpserver.log-default
+  pipeline: bpftpserver-json
+
+# Elasticsearch already has an index template for logs-*.
+setup.template.enabled: false
+setup.ilm.enabled: false
