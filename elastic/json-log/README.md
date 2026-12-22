@@ -1,0 +1,136 @@
+# JSON Lines log
+
+Send BulletProof FTP Server's JSON Lines log to Elasticsearch with Filebeat. A pipeline in Elasticsearch gives the values their names in the [Elastic Common Schema](https://www.elastic.co/docs/reference/ecs), such as `user.name`, `source.ip` and `file.path`.
+
+> **For builds later than 2027.0.0.1 BETA.** That beta does not write this log, and no later build can be downloaded yet. Until then, send the [Windows events with Winlogbeat](../).
+>
+> **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 6 below. A script writes the log in the way the server does, renames included, while Filebeat reads it. The check compares every value and every search with the log. Filebeat and Elasticsearch are 9.6.0.
+>
+> - The lines in that check are [samples](../../samples/): made up, in the form of a log that a lab build of the server wrote. That log, 3,140 lines, went through the same settings and pipeline once, on 2026-12-21, and arrived without a wrong value.
+> - Not tested: a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
+
+Use this log or the Windows events, not both: most events are in both, and a search over the two would count them twice.
+
+| File | What it is |
+| --- | --- |
+| [`pipeline.console`](pipeline.console) | The pipeline, ready to paste into Kibana |
+| [`filebeat.yml`](filebeat.yml) | Filebeat settings |
+| [`searches.esql`](searches.esql) | Searches for Kibana Discover |
+| [`detections.esql`](detections.esql) | The [Sigma rules](../../sigma/) as ES\|QL |
+
+## Set it up
+
+### 1. Turn the log on
+
+In BulletProof FTP Server open Settings, Logging, check **Write a JSON Lines log file**, and save. The file is `bpftpserver.jsonl`, in the folder of the text log.
+
+It gets the events that are checked under Settings, Logging, Events, **File Logging**. All of them are checked at first.
+
+### 2. Add the pipeline and an API key
+
+In Kibana open Dev Tools. Paste the whole of [`pipeline.console`](pipeline.console) and run it. The answer is `"acknowledged": true`.
+
+Then run this request. The key stays on the FTP server. It can add events, but not read, change or delete them.
+
+```json
+POST /_security/api_key
+{
+  "name": "filebeat-bpftpserver",
+  "role_descriptors": {
+    "filebeat_bpftpserver": {
+      "cluster": ["monitor"],
+      "indices": [
+        { "names": ["logs-bpftpserver.log-*"], "privileges": ["create_doc", "auto_configure"] }
+      ]
+    }
+  }
+}
+```
+
+The answer has an `id` and an `api_key`. Write them down as one value, `id` first, with a colon between them. Filebeat does not accept the `encoded` value.
+
+### 3. Install Filebeat on the FTP server
+
+Extract the [Filebeat ZIP for Windows](https://www.elastic.co/downloads/beats/filebeat) to `C:\Program Files\Filebeat`, and replace its `filebeat.yml` with [the one in this folder](filebeat.yml).
+
+If the server keeps its settings or its log in another folder, change the line under `paths`.
+
+### 4. Store the address and the key
+
+In PowerShell as an administrator, run these commands one by one. Each `add` command asks for one value.
+
+```powershell
+cd "C:\Program Files\Filebeat"
+.\filebeat.exe keystore create
+.\filebeat.exe keystore add ES_HOST
+.\filebeat.exe keystore add ES_API_KEY
+.\filebeat.exe keystore add ES_CA_FINGERPRINT
+```
+
+- `ES_HOST`: the name or address of the Elasticsearch server, as its certificate has it, without `https://` and the port.
+- `ES_API_KEY`: the key from step 2.
+- `ES_CA_FINGERPRINT`: the SHA-256 fingerprint of the authority that signed the Elasticsearch certificate. On the Elasticsearch server this prints it:
+
+```bash
+sudo openssl x509 -in /etc/elasticsearch/certs/http_ca.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':'
+```
+
+### 5. Start the service
+
+```powershell
+.\filebeat.exe test config
+.\filebeat.exe test output
+powershell -ExecutionPolicy Bypass -File .\install-service-filebeat.ps1
+Start-Service filebeat
+Get-Service filebeat
+```
+
+### 6. Search
+
+Make a login with a wrong password. In Kibana open Discover, and select **Query in ES|QL** if you see that button (a new Kibana starts in this mode). Run the first search in [`searches.esql`](searches.esql).
+
+If a search answers `Unknown column`, no event with that value has arrived yet. If that stays so, run this search. It shows why Elasticsearch could not store a line, for example because the pipeline from step 2 is missing:
+
+```esql
+FROM logs-bpftpserver.log-*::failures
+| KEEP @timestamp, error.message
+```
+
+## Good to know
+
+- **Commands are left out.** `filebeat.yml` does not send the commands of the clients and the answers of the server, which are most of the log. To send them too, remove its `exclude_lines` line.
+- **A line that Filebeat sends again is stored once**, for example after a power failure. The pipeline gives it the same document ID, so Elasticsearch keeps one. This works within one index of the data stream, and Elasticsearch starts a new index after 30 days or 50 GB.
+- **Keep the folder `C:\Program Files\Filebeat-Data`** if you install Filebeat again. It has Filebeat's place in the log. Without it Filebeat sends the whole log again, and the lines from an earlier index are stored twice.
+- **A line that the pipeline cannot read is kept** in `message`, with `event.kind` set to `pipeline_error`. The last search finds these lines.
+- **Limited mode.** The log has a line about it if the license ends while the server runs. A server that starts in limited mode says so only in the Windows Event Log (event 5002).
+- **Old logs.** Filebeat also sends what is in the log when it starts, and in old log files that are not compressed. Each event keeps its own time.
+
+## Value names
+
+| In the log | In Elasticsearch |
+| --- | --- |
+| `time` | `@timestamp` |
+| `action` | `event.action` |
+| `event_id` | `event.code`, as text. The numbers are those of the [Windows events](https://bpftpserver.com/docs/siem/splunk#field-reference). Nothing if the event has no number |
+| `category` | `bpftpserver.category`. `event.category` and `event.type` have the words of the schema |
+| `level` | `log.level` |
+| `result` | `bpftpserver.result`, and `event.outcome`: `success`, or `failure` for anything else |
+| `session` | `bpftpserver.session` |
+| `protocol` | `network.protocol`, in lower case |
+| `user` | `user.name` |
+| `logged_in` | `bpftpserver.logged_in` |
+| `anonymous` | `bpftpserver.anonymous`, only after a login. Before it, the log has `true` for every FTP and FTPS client |
+| `group` | `user.group.name` |
+| `client_ip` | `source.ip`, and `source.address` |
+| `client_port` | `source.port` |
+| `client_host` | `source.domain` |
+| `auth_method` | `bpftpserver.auth_method` |
+| `command` | `bpftpserver.command` |
+| `path` | `file.path`, and its parts `file.directory`, `file.name` and `file.extension` |
+| `target_path` | The new name of a renamed file, in `file.path`. `bpftpserver.path` and `bpftpserver.target_path` have the old and the new name |
+| `bytes` | `network.bytes`, and `source.bytes` for an upload or `destination.bytes` for a download |
+| `duration_ms` | `event.duration`, in nanoseconds |
+| `reason` | `event.reason` |
+| `message` | `message` |
+
+A value that the server does not know is left out. A value that a later build adds arrives as `bpftpserver.` and its name in the log.

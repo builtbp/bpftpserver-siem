@@ -32,7 +32,7 @@ EXPECTED = {
         "bpftp_session": "[000007]", "session_id": "[000007]", "bpftp_detail": DENIED, "bpftp_reason": DENIED,
         "reason": DENIED, "bpftp_protocol": "FTPS", "bpftp_auth_method": "password", "authentication_method": "password",
         "bpftp_result": "failure", "action": "failure", "severity": "medium"},
-    (2004, 0): {**ALICE, "bpftp_detail": "INFO: user disconnected gracefully.", "action": "unknown"},
+    (2004, 0): {**ALICE, "bpftp_detail": "INFO: user disconnected gracefully. (00:01:24)", "action": "unknown"},
     (3002, 0): {
         **ALICE, "bpftp_path": OUTBOUND + "invoices-2026-11.csv", "object_path": OUTBOUND + "invoices-2026-11.csv",
         "file_path": OUTBOUND + "invoices-2026-11.csv", "file_name": "invoices-2026-11.csv",
