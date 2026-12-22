@@ -10,6 +10,7 @@ import pathlib
 import socket
 import struct
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "recipe"))
 from recipe_settings import FTP_PORT  # noqa: E402
@@ -27,8 +28,26 @@ def login(password):
     return ftp
 
 
+def stop(ftp, command, data=b""):
+    """Starts a transfer and stops it with ABOR, as a person who cancels it does."""
+    ftp.voidcmd("TYPE I")
+    conn = ftp.transfercmd(command)
+    if data:
+        conn.sendall(data)
+        time.sleep(1)
+    else:
+        conn.recv(4096)
+    ftp.putcmd("ABOR")
+    ftp.putcmd("NOOP")
+    replies = []
+    while not replies or replies[-1] != "200":
+        replies.append(ftp.getmultiline()[:3])
+    conn.close()
+    return " ".join(replies[:-1])
+
+
 def cut_off(ftp, command, data=b""):
-    """Starts a transfer and resets its data connection, as a network failure would."""
+    """Starts a transfer and resets its data connection, as a network failure can."""
     ftp.voidcmd("TYPE I")
     conn = ftp.transfercmd(command)
     if data:
@@ -54,6 +73,8 @@ assert got.getvalue() == b"x" * 5000
 ftp.rename(FIRST, SECOND)
 ftp.delete(SECOND)
 ftp.storbinary("STOR audit/large.bin", io.BytesIO(bytes(64 * 1024 * 1024)))
+print("upload stopped:", stop(ftp, "STOR audit/stopped.bin", b"y" * 100000))
+print("download stopped:", stop(ftp, "RETR audit/large.bin"))
 print("upload cut off:", cut_off(ftp, "STOR audit/cut.bin", b"y" * 100000))
 print("download cut off:", cut_off(ftp, "RETR audit/large.bin"))
 ftp.quit()
