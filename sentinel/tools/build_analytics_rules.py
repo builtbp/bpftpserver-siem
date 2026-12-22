@@ -76,7 +76,7 @@ RULES = {
     },
     "7b0f5a52-3c1e-4d1b-9a53-8f2f6d3c9e10": {
         "file": "BPFTPLogOutputStopped",
-        "description": "Identifies a server that could not write one of its logs (text, JSON, Windows events or syslog), or lost lines of it. "
+        "description": "Identifies a server that could not write its text log, its JSON log or its syslog messages, or lost lines of them. "
                        "What happened in that time can be missing there.",
         "every": "5m",
         "by": ["Computer", "Output"],
