@@ -5,7 +5,7 @@ id: 0e2c6fcd-21ed-4272-8a4a-498b6262767a
 name: BulletProof FTP Server running in limited mode
 description: Identifies a server that runs in limited mode because its license expired. File transfers can stop working.
 severity: High
-status: InPreview
+status: Available
 requiredDataConnectors: []
 queryFrequency: 5m
 queryPeriod: 1d
@@ -25,6 +25,7 @@ query: |
       | where KnownTime > ago(Frequency) and KnownTime <= now();
   // One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So all results share these details.
   let Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));
+  let Total = toscalar(NewEvents | summarize Number = count());
   let First = toscalar(NewEvents | summarize Time = min(TimeGenerated));
   let Last = toscalar(NewEvents | summarize Time = max(TimeGenerated));
   NewEvents
@@ -33,7 +34,7 @@ query: |
       StartTime = min(TimeGenerated),
       EndTime = max(TimeGenerated)
       by Computer
-  | extend Details = substring(strcat_array(Messages, ' | '), 0, 400), FirstEvent = First, LastEvent = Last
+  | extend Details = substring(strcat_array(Messages, ' | '), 0, 400), AllEvents = Total, FirstEvent = First, LastEvent = Last
 entityMappings:
   - entityType: Host
     fieldMappings:
@@ -41,6 +42,7 @@ entityMappings:
         columnName: Computer
 customDetails:
   Details: Details
+  Events: AllEvents
   FirstEvent: FirstEvent
   LastEvent: LastEvent
   Servers: Computer
@@ -53,5 +55,5 @@ incidentConfiguration:
     reopenClosedIncident: false
     lookbackDuration: P1D
     matchingMethod: AnyAlert
-version: 0.1.0
+version: 0.2.0
 kind: Scheduled

@@ -1,6 +1,6 @@
 # Workbook
 
-> **Partly tested in Microsoft Sentinel, on 2026-12-21.** Every query gives the right numbers there. Nobody has looked at the workbook in the portal yet. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 and 22**, also with events that the Azure Monitor Agent collected from a real server. See [What was tested](#what-was-tested).
 
 [`BulletProofFTPServer.json`](BulletProofFTPServer.json) shows what happened on your FTP servers. Pick a time range at the top, and one server, several or all.
 
@@ -18,6 +18,8 @@ To see the events that are not logged by default, turn them on in the server und
 
 Each table shows up to 100 rows: the highest counts, or the latest events.
 
+The workbook is under **Microsoft Sentinel > Threat management > Workbooks > My workbooks**, in the Azure portal and in the Microsoft Defender portal. In the Azure portal you can also open it from the resource group of your workspace, where its type is **Azure Workbook**.
+
 ## Install
 
 The [template](../DEPLOY.md) installs the workbook, with the function and the rules. To install it by hand instead:
@@ -28,14 +30,11 @@ The [template](../DEPLOY.md) installs the workbook, with the function and the ru
 
 ## What was tested
 
-In a Microsoft Sentinel workspace, on 2026-12-21:
+In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 
 - The queries of all 12 tiles, tables and charts gave the right numbers, for all servers, for one, for two, and for a server without events. They ran on 857 events that 2027.0.0.1 BETA wrote for FTP clients, on 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and on a few made-up ones. Each result was compared with a separate count of the same events.
+- The same check gave the right numbers for the events that the Azure Monitor Agent collected from a test build on Windows Server 2022: the 898 of the test, and one that the server's setup had written.
+- The workbook was looked at in the Azure portal with the light theme, and in the Microsoft Defender portal with the dark theme. Every tile, table and chart was there. Both pickers were tried in the Azure portal.
 - The [template](../DEPLOY.md) installs the workbook.
-
-Not tested yet:
-
-- The workbook in the portal: how it looks in the light and the dark theme, and the pickers.
-- Events that the Azure Monitor Agent collected. For the test above, the events were written into `BPFTPEvents` as a table.
 
 For every change, [`tests/test_sentinel_workbook.py`](../../tests/test_sentinel_workbook.py) runs every query offline: without events, with a few, with more than a table can show, and on the [samples](../../samples/). It also checks that every part follows the time range and the server picker, that tables and charts name columns that their query returns, and that an empty part says why it is empty. The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.

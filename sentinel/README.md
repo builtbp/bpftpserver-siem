@@ -2,9 +2,9 @@
 
 Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azure Monitor Agent. One template installs the parsers, seven detection rules and a workbook.
 
-> **Tested in part, on 2026-12-21.** The template installed everything into a Microsoft Sentinel workspace. The parsers, the rules and the workbook's queries ran there, on made-up events and on 1,549 events that the server wrote for FTP, FTPS and SFTP clients.
+> **Tested with a real server, on 2026-12-22.** The Azure Monitor Agent collected 898 events from a Windows Server 2022 outside Azure. Each arrived once, with the values that the server wrote. A login, an upload, a download and a login with a wrong password were there for FTP, FTPS and SFTP, and all seven rules raised their alerts.
 >
-> - Not tested yet: events that the Azure Monitor Agent collected, and the workbook in the portal.
+> - The server was a test build, newer than 2027.0.0.1 BETA. Events of that beta were tested too, but they were put into the workspace by hand.
 > - Each page below says what was tested, and how.
 
 | Page | What you get |
@@ -19,10 +19,22 @@ Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azur
 1. In BulletProof FTP Server, open **Settings > Logging > Events > Windows Event Log**. Failed logins, refused requests and errors are on by default. Turn on logins and file activity if you want to see them too.
 2. [Deploy the template](DEPLOY.md#deploy) into your Microsoft Sentinel workspace.
 3. [Add the server](DEPLOY.md#collect-the-events-of-your-servers) to the data collection rule. A server outside Azure must be connected to Azure Arc first.
-4. Try a login with a wrong password. In the workspace, open **Logs** and look for it:
+4. Try a login with a wrong password. In the workspace, open **Logs** and look for it. An event can take a few minutes to arrive:
 
    ````kusto
    BPFTPEvents
    | where TimeGenerated > ago(1h)
    | project TimeGenerated, Computer, Activity, User, ClientIP, Detail
    ````
+
+## Azure portal or Defender portal
+
+Microsoft is moving Microsoft Sentinel from the Azure portal to the [Microsoft Defender portal](https://learn.microsoft.com/azure/sentinel/microsoft-sentinel-defender-portal). The workbook was looked at in both, and the rules, their incidents and the function `BPFTPEvents` in the Defender portal. For a new workspace the Azure portal can already say that a page has moved, with a link to the same page in the Defender portal.
+
+| To open | Azure portal | Defender portal |
+| --- | --- | --- |
+| The workbook | **Microsoft Sentinel > Threat management > Workbooks** | The same. Or **Dashboards & reports > Workbooks**, in Microsoft's newer menu |
+| The rules | **Microsoft Sentinel > Configuration > Analytics** | The same. Or **Investigation & response > Detection > Analytics** |
+| A search, such as the one above | **Logs** in the workspace | **Investigation & response > Advanced hunting** |
+
+The Defender portal can hide the incidents of these rules at first: see [Alerts in the Defender portal](analytics-rules/README.md#alerts-in-the-defender-portal).

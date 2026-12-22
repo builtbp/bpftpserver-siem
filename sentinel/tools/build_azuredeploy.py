@@ -20,7 +20,7 @@ from generated_files import finish
 SENTINEL = pathlib.Path(__file__).resolve().parents[1]
 OUTPUT = SENTINEL / "azuredeploy.json"
 PRODUCT = "BulletProof FTP Server"
-VERSION = "0.1.0.0"
+VERSION = "0.2.0.0"
 WORKSPACE_TYPE = "Microsoft.OperationalInsights/workspaces"
 WORKSPACE = "resourceId('%s', parameters('workspace'))" % WORKSPACE_TYPE
 # The events to collect: only this server's, from the Windows Application log.

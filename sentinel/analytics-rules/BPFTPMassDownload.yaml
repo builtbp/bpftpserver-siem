@@ -5,7 +5,7 @@ id: 5c10032e-bdd4-484d-b207-31d48645efbe
 name: BulletProof FTP Server mass download by one user
 description: Identifies an account that finished 100 or more downloads in a 10-minute window. This can be data theft with stolen credentials, or a scheduled bulk transfer. The server does not log finished downloads until you turn that on.
 severity: Medium
-status: InPreview
+status: Available
 requiredDataConnectors: []
 queryFrequency: 5m
 queryPeriod: 1d
@@ -72,5 +72,5 @@ incidentConfiguration:
     reopenClosedIncident: false
     lookbackDuration: PT5H
     matchingMethod: AllEntities
-version: 0.1.0
+version: 0.2.0
 kind: Scheduled

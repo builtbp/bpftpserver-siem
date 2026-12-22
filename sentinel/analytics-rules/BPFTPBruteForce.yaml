@@ -5,7 +5,7 @@ id: 1226f6bc-7957-4d92-bc35-db8645454a23
 name: BulletProof FTP Server brute force against one account
 description: Identifies 10 or more failed logins for one account from one address in a 5-minute window. Someone may be guessing the password. A scheduled job with an expired password looks the same.
 severity: High
-status: InPreview
+status: Available
 requiredDataConnectors: []
 queryFrequency: 5m
 queryPeriod: 1d
@@ -71,5 +71,5 @@ incidentConfiguration:
     reopenClosedIncident: false
     lookbackDuration: PT5H
     matchingMethod: AllEntities
-version: 0.1.0
+version: 0.2.0
 kind: Scheduled

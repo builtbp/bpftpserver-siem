@@ -1,6 +1,6 @@
 # Parsers
 
-> **Partly tested in Microsoft Sentinel, on 2026-12-21.** The functions run there and give the right values for real events. Those events were put in by hand. None has come through the Azure Monitor Agent yet. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 and 22**, also with events that the Azure Monitor Agent collected from a real server. See [What was tested](#what-was-tested).
 
 | File | What it returns |
 | --- | --- |
@@ -79,17 +79,16 @@ Event
 | summarize arg_max(TimeGenerated, EventData) by EventID
 ````
 
+The column `RenderedDescription`, the event as a sentence, can be empty after the server was updated. It comes back when the agent restarts. The values are there all the time, and nothing in this repository reads that column.
+
 ## What was tested
 
-In a Microsoft Sentinel workspace, on 2026-12-21:
+In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 
-- `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote for FTP clients, with 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and with made-up events of every kind, with and without value names. The real events are logins, failed logins, refused SSH keys, uploads, downloads, renames, deletes, refused requests, a ban, FTPS and SFTP errors, and limited mode.
+- **With the Azure Monitor Agent.** It collected 898 events that a test build newer than 2027.0.0.1 BETA wrote on Windows Server 2022, for FTP, FTPS and SFTP clients and for changes of settings. `BPFTPEvents` gave the same values as the event in the Windows log for each of them, with and without value names. `_Im_Authentication` and `_Im_FileEvent` returned their logins and files.
+- **With events that were put in by hand.** `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote for FTP clients, with 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and with made-up events of every kind, with and without value names. The real events are logins, failed logins, refused SSH keys, uploads, downloads, renames, deletes, refused requests, a ban, FTPS and SFTP errors, and limited mode.
 - The four ASIM parsers have no errors in Microsoft's [ASIM tests](https://aka.ms/ASimTestingTools) for the schema and the data.
 - Each filter parameter returns the same events as a filter on the full result.
 - `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.
-
-Not tested yet:
-
-- Events that the Azure Monitor Agent collected. For the tests above, the events were written into the functions as a table.
 
 For every change, [`tests/test_sentinel_parsers.py`](../../tests/test_sentinel_parsers.py) also runs the published queries on the [samples](../../samples/) and on made-up events. It uses [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.
