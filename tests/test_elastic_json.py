@@ -97,7 +97,7 @@ class ElasticJson(unittest.TestCase):
         for event_id, kind in KINDS.items():
             for category in kind.get("category", []):
                 self.assertLessEqual(set(kind["type"]), ECS_TYPES[category], event_id)
-            self.assertTrue(kind.get("category") or kind["type"] == ["error"], event_id)
+            self.assertTrue(kind.get("category") or kind["type"] in (["error"], ["info"]), event_id)
 
     def test_the_readme_says_what_becomes_of_every_name(self):
         self.assertEqual(re.findall(r"^\| `(\w+)` \|", README, re.M), list(make_samples.JSON_LINE))
@@ -112,7 +112,7 @@ class ElasticJson(unittest.TestCase):
 
     def test_the_log_and_the_windows_events_have_the_same_values(self):
         for xml, log in ("basic-events", "basic-lines"), ("detection-traffic", "detection-traffic"):
-            wanted = [item for item in windows_values(xml) if item[0] not in (1000, 5002, 8001)]  # the log has these in other words
+            wanted = [item for item in windows_values(xml) if item[0] not in (1000, 5002, 8001, 8002, 8003, 8004)]  # the log has these in other words
             found = []
             for _, line in sample(log):
                 if line["event_id"] in (0, 5001, 8001):

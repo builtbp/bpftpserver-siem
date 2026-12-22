@@ -24,7 +24,9 @@ import xml.etree.ElementTree as ET
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
-Event = collections.namedtuple("Event", "record time id named values")
+Event = collections.namedtuple("Event", "record time id named values computer", defaults=[None])
+LATER = {8001: "User Machine Origin Program Page Setting Action OldValue NewValue".split(),
+         **dict.fromkeys((8002, 8003, 8004), "Detail Output State Written Waiting Dropped Lost DurationSeconds Reason Version".split())}
 
 
 def call(method, path, body=None, key=None):
@@ -90,10 +92,8 @@ def write_script(file, lines):
 # What Windows has ------------------------------------------------------------------------------
 
 def contract(folder):
-    """Value names per Event ID: the ones the installer registered, and those of 8001."""
-    names = {e["id"]: e["names"] for e in json.loads((folder / "registered.json").read_text(encoding="utf-8-sig"))}
-    names.setdefault(8001, "User Machine Origin Program Page Setting Action OldValue NewValue".split())
-    return names
+    """Value names per Event ID: the ones the installer registered, and those that came later."""
+    return {**LATER, **{e["id"]: e["names"] for e in json.loads((folder / "registered.json").read_text(encoding="utf-8-sig"))}}
 
 
 def windows_events(folder, names):
@@ -105,7 +105,8 @@ def windows_events(folder, names):
         when = datetime.datetime.fromisoformat(stamp.rstrip("Z")).replace(tzinfo=datetime.timezone.utc)
         values = {name: item.text for name, item in zip(names[number], data) if item.text}
         assert all(item.get("Name") in (None, name) for name, item in zip(names[number], data)), "Event ID %d" % number
-        events.append(Event(system.find(NS + "EventRecordID").text, when, number, data[0].get("Name") is not None, values))
+        events.append(Event(system.find(NS + "EventRecordID").text, when, number, data[0].get("Name") is not None, values,
+                            system.find(NS + "Computer").text))
     return events
 
 
@@ -141,6 +142,9 @@ def expected(events):
     deletes, downloads = groups(by_id[3021], 10, 50, "User"), groups(by_id[3012], 10, 100, "User")
     banned = [row for row in rows([4015], "Detail") if "[+" not in row[1]]
     limited, secure = rows([5002], "Message"), rows([6001, 6002], "id", "ClientIP", "Detail")
+    heartbeats = collections.defaultdict(list)
+    for e in by_id[8004]:
+        heartbeats[e.computer].append(e.time)
     searches = {
         "Event IDs": [(len(e), str(i)) for i, e in by_id.items() if e],
         "Address added": banned,
@@ -152,6 +156,8 @@ def expected(events):
         "FTPS or SFTP": secure,
         "Running in limited": limited,
         "Admin changes": rows([8001], "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
+        "A log output stopped": rows([8002, 8003], "id", "Output", "Lost", "Detail"),
+        "Servers without": [(max(times), computer) for computer, times in heartbeats.items()],
     }
     # The Sigma queries, in file order. Those without a limit return whole documents, so only their number is compared.
     detections = [len(banned), brute, spray, len(limited), len(by_id[8002]), deletes, downloads, len(secure)]
@@ -178,6 +184,11 @@ def compare(report, folder, searches, detections, times):
     for part in parts:
         title = part.splitlines()[0].lstrip("/ ")
         wanted = next(rows for start, rows in searches.items() if title.startswith(start))
+        if "NOW()" in part:  # as if it was run a little before the 15 minutes are over, and then after
+            first = min(when for when, _ in wanted)
+            early, part = [part.replace("NOW()", '"%s"::datetime' % (first + datetime.timedelta(minutes=m)).isoformat().replace("+00:00", "Z"))
+                           for m in (14, 60 * 24)]
+            report(title + ", before that", not search(early, times))
         got = search(part, times)
         report(title, bool(wanted) and sorted(got, key=str) == sorted(wanted, key=str), "%d rows" % len(got))
         if sorted(got, key=str) != sorted(wanted, key=str):
@@ -216,9 +227,9 @@ def check(folder):
     names = contract(folder)
     events = windows_events(folder, names)
     config = (REPO / "elastic/winlogbeat/winlogbeat.yml").read_text(encoding="utf-8")
-    listed = {int(i): json.loads(n) for i, n in re.findall(r'"(\d+)": (\[[^\]]*\])', config)}
-    activity = json.loads(re.search(r"var activity = (\[.*?\]);", config).group(1))
-    listed.update(dict.fromkeys(json.loads(re.search(r"(\[[\d,\s]+\])\.forEach", config).group(1)), activity))
+    lists = {name: json.loads(text) for name, text in re.findall(r"var (\w+) = (\[.*?\]);", config)}
+    listed = {int(i): lists.get(n) or json.loads(n) for i, n in re.findall(r'"(\d+)": (\[[^\]]*\]|\w+)', config)}
+    listed.update(dict.fromkeys(json.loads(re.search(r"(\[[\d,\s]+\])\.forEach", config).group(1)), lists["activity"]))
     wrong = sorted(i for i, n in names.items() if listed.get(i) != n)
     report("the names in winlogbeat.yml are the ones Windows has", not wrong, "%d Event IDs%s" % (len(names), ", wrong: %s" % wrong if wrong else ""))
 

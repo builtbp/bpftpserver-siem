@@ -1,5 +1,5 @@
 # Events that this build's trial cannot cause: a ban needs a paid license, FTPS and SFTP are off, and
-# admin changes came later. The test writes them to the Windows log itself, in the server's format,
+# admin changes and the state of the logs came later. The test writes them to the Windows log itself, in the server's format,
 # with made-up values. The allowed address [+...] and the refused SSH keys must not raise an alert.
 $ErrorActionPreference = 'Stop'
 $log = [Diagnostics.EventLog]::new('Application', '.', 'BulletProof FTP Server')
@@ -17,3 +17,6 @@ if ($env:RECIPE_PROTOCOLS -notmatch 'SFTP') {
     }
 }
 Write-One 8001 9 Information 'EXAMPLE\administrator', 'EXAMPLE-PC', 'local console', 'console', 'Connections', 'FtpServer/Port', 'changed', '"21"', '"2121"'
+Write-One 8002 8 Warning 'Syslog stopped working at 2026-12-22 09:02:11 (connection refused). 12 records are waiting.', 'syslog', 'failed', '8230', '12', '0', '0', '64', 'connection refused', ''
+Write-One 8003 8 Information 'Syslog works again. It had stopped at 2026-12-22 09:02:11 for 1 minute (connection refused). No record was lost.', 'syslog', 'working', '8245', '0', '0', '0', '71', 'connection refused', ''
+Write-One 8004 8 Information 'Heartbeat: Windows Event Log is working. Since the server started: 1234 written, 0 waiting, 0 lost. Version 2027.0.0.1.', 'eventlog', 'working', '1234', '0', '0', '', '', '', '2027.0.0.1'
