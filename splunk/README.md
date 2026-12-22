@@ -14,6 +14,8 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 | [`TA-bpftpserver/`](TA-bpftpserver/) | Add-on: fields, event types, tags and the [dashboard](#dashboard) | Search heads |
 | [`searches/detections.spl`](searches/detections.spl) | The [Sigma rules](../sigma/) as Splunk searches | Saved searches or alerts |
 
+Builds later than 2027.0.0.1 BETA can also write a JSON Lines log. To collect that log instead, with the same field names and some more, see [`json-log/`](json-log/).
+
 ## Set it up
 
 [The Splunk page](https://bpftpserver.com/docs/siem/splunk) on our site has every step.

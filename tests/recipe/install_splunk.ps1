@@ -1,6 +1,7 @@
 # Steps 2 to 4 of splunk/README.md: Splunk Enterprise with its trial license, a Universal Forwarder and the add-on.
-# Both programs are on this one machine, so the forwarder gets its own management port.
-param([string]$Version = '10.9.0.3', [string]$Build = 'ea9017c935fa', [string]$Root = 'C:\recipe\splunk')
+# Both programs are on this one machine, so the forwarder gets its own management port. The steps of
+# splunk/json-log/README.md are the same with another inputs.conf (-Inputs).
+param([string]$Inputs = 'splunk\forwarder\inputs.conf', [string]$Version = '10.9.0.3', [string]$Build = 'ea9017c935fa', [string]$Root = 'C:\recipe\splunk')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This is for a throwaway GitHub Actions machine only.' }
@@ -35,7 +36,7 @@ Install-Msi universalforwarder splunkforwarder 'GENRANDOMPASSWORD=1', 'LAUNCHSPL
 $forwarder = 'C:\Program Files\SplunkUniversalForwarder\etc'
 $app = "$forwarder\apps\bpftpserver_inputs\local"
 New-Item -ItemType Directory -Force $app | Out-Null
-Copy-Item "$repo\splunk\forwarder\inputs.conf" $app
+Copy-Item "$repo\$Inputs" $app
 $output = [regex]::Match((Get-Content "$repo\splunk\README.md" -Raw), '(?ms)^```ini\r?\n(\[tcpout\].*?)^```').Groups[1].Value
 if ($output -notmatch 'SPLUNK-HOST') { throw 'no outputs.conf in splunk/README.md' }
 Set-Content "$app\outputs.conf" $output.Replace('SPLUNK-HOST', 'localhost')
