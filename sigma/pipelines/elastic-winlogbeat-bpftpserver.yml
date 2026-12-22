@@ -2,8 +2,10 @@
 # Elastic Agent Windows integration). Classic event sources have unnamed insertion
 # strings, which Winlogbeat names winlog.event_data.param1, param2 and so on.
 # Use: sigma convert -t esql -p sigma/pipelines/elastic-winlogbeat-bpftpserver.yml sigma/rules
-# NOT YET LAB-TESTED. When the server's named Event Log fields ship, the fields
-# become winlog.event_data.User, .ClientIP and so on; this file will change then.
+# PARTLY LAB-TESTED with Winlogbeat and Elasticsearch 9.6.0: elastic/README.md says
+# which of the queries it makes returned rows. In that run the Windows event named
+# its values (User, ClientIP and so on), but Winlogbeat still delivered them as
+# param1, param2 and so on, so this mapping uses the positions.
 name: BulletProof FTP Server (Elastic, Winlogbeat)
 priority: 20
 transformations:

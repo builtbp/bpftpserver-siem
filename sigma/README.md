@@ -1,6 +1,6 @@
 # Sigma rules
 
-> **Not yet lab-tested.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/). They have not yet run in a live SIEM.
+> **Partly lab-tested.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/). They have also run, converted, against events from a live server (lab builds, not the signed installer). On Splunk Enterprise 10.6.2.5 every rule except limited mode (5002) returned the expected rows on 2026-12-19. On Elasticsearch 9.6.0 brute force and password spray returned rows on 2026-12-16; the other queries ran, but the test traffic did not trigger them. Limited mode has not been triggered on either.
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
 
