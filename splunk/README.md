@@ -14,6 +14,8 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 | [`TA-bpftpserver/`](TA-bpftpserver/) | Add-on: fields, event types, tags and the [dashboard](#dashboard) | Search heads |
 | [`searches/detections.spl`](searches/detections.spl) | The [Sigma rules](../sigma/) as Splunk searches | Saved searches or alerts |
 
+Builds later than 2027.0.0.1 BETA can also write a JSON Lines log and send syslog. To collect one of those instead, with the same field names and some more, see [`json-log/`](json-log/) and [`syslog/`](syslog/). Syslog needs nothing installed on the FTP server.
+
 ## Set it up
 
 [The Splunk page](https://bpftpserver.com/docs/siem/splunk) on our site has every step.
@@ -53,7 +55,7 @@ The server writes the values of each event in a fixed order, and the add-on name
 | --- | --- | --- |
 | `bpftp_event_id` | All | Event ID |
 | `bpftp_user`, `user` | Activity, access-control and error events | Account name, or the name the client sent before it logged in |
-| `bpftp_client_ip`, `src` | Same | Client address. Empty for a ban (4015) and most SFTP errors (6002): there it is only in `bpftp_detail`. |
+| `bpftp_client_ip`, `src` | Same | Client address. Empty for a ban (4015) and some SFTP errors (6002): there it is only in `bpftp_detail`. |
 | `bpftp_session`, `session_id` | Same | Connection, such as `[000006]`. The same in every event of one connection. |
 | `bpftp_path`, `object_path` | Same | File or folder. For a rename (3022), `old -> new`, also in `bpftp_path_from` and `bpftp_path_to`. |
 | `bpftp_detail` | Same, and the state of a log (8002, 8003, 8004) | The server's log line for the event. It never holds a password. |

@@ -3,7 +3,7 @@
 > **Tested with events from a live server.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/).
 >
 > - **Elasticsearch 9.6.0 and Splunk Enterprise 10.9.0.3:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) and [`splunk/README.md`](../splunk/README.md) say which events the tests write themselves.
-> - **JSON Lines log:** its queries run in Elasticsearch, against a [made-up log](../elastic/json-log/).
+> - **JSON Lines log:** its queries run in Elasticsearch and in Splunk, against a [made-up log](../samples/).
 > - **Microsoft Sentinel:** the analytics rules made from these files raised their alerts there, from the events of a test build that the Azure Monitor Agent collected on 2026-12-22. The rule for a log output that stopped did so from made-up events. [What was tested](../sentinel/analytics-rules/README.md#what-was-tested) says how.
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.

@@ -5,7 +5,7 @@
     "id": {
       "group": null,
       "name": "TA-bpftpserver",
-      "version": "0.4.0"
+      "version": "0.5.0"
     },
     "author": [
       {
@@ -15,7 +15,7 @@
       }
     ],
     "releaseDate": null,
-    "description": "Field extractions, event types, a dashboard and CIM tags for BulletProof FTP Server Windows Event Log events.",
+    "description": "Field extractions, event types, a dashboard and CIM tags for the Windows events, the JSON Lines log and the syslog messages of BulletProof FTP Server.",
     "classification": {
       "intendedAudience": "IT Professionals",
       "categories": [
@@ -52,6 +52,7 @@
     "_distributed"
   ],
   "targetWorkloads": [
-    "_search_heads"
+    "_search_heads",
+    "_indexers"
   ]
 }

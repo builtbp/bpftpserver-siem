@@ -32,6 +32,11 @@ def command(text, folder=None):
     return re.sub(r"(keystore add (\w+))$", lambda found: "%s --stdin < '%s/%s'" % (found.group(1), folder, found.group(2)), block, flags=re.M)
 
 
+def utc(when):
+    """The time of a message in the form that the JSON Lines log has."""
+    return datetime.datetime.fromisoformat(when).astimezone(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def as_line(element, message, when):
     """The line of the JSON Lines log with these values. The numbers in "data" have the type that the samples of that log show."""
     samples = [json.loads(text)["data"] for text in elastic_json.lines_of(REPO / "samples/json-log", "basic-lines.jsonl")]
@@ -51,9 +56,8 @@ def document(text, kinds):
     if not found:
         return {"event.kind": "pipeline_error", "message": text}
     priority, when, host, app, process, action, element, message = found.groups()
-    priority, when = int(priority), datetime.datetime.fromisoformat(when).astimezone(datetime.timezone.utc)
-    when = when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    return {**elastic_json.document(json.dumps(as_line(element, message, when)), kinds), "host.name": host, "log.syslog.hostname": host,
+    priority = int(priority)
+    return {**elastic_json.document(json.dumps(as_line(element, message, utc(when))), kinds), "host.name": host, "log.syslog.hostname": host,
             "log.syslog.priority": priority, "log.syslog.facility.code": priority // 8, "log.syslog.facility.name": "local0",
             "log.syslog.severity.code": priority % 8, "log.syslog.severity.name": SEVERITY[priority % 8], "log.syslog.version": "1",
             "log.syslog.appname": app, "log.syslog.procid": process, "log.syslog.msgid": action}
