@@ -64,6 +64,7 @@ In a Microsoft Sentinel workspace, on 2026-12-21, with the Azure CLI:
 
 - **First deployment.** The workspace had no function `BPFTPEvents` and had never seen the rules. This worked three times out of three, in less than a minute each time.
 - **Second deployment.** It replaced everything without a conflict. Afterwards the functions, the rules, the workbook and the data collection rule in the workspace were the same as the files here.
+- **Rules switched off.** With `enableRules=false`, all seven rules were there and switched off. The next deployment without it switched them on again.
 - **The workspace.** Its retention, daily cap and tags did not change.
 
 Not tested yet: the link that opens the template in the portal, and a server that was added to the data collection rule.

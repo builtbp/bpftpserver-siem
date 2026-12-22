@@ -30,7 +30,7 @@ The [template](../DEPLOY.md) installs the workbook, with the function and the ru
 
 In a Microsoft Sentinel workspace, on 2026-12-21:
 
-- The queries of all 12 tiles, tables and charts gave the right numbers, for all servers, for one, for two, and for a server without events. They ran on 857 events that 2027.0.0.1 BETA wrote and on a few made-up ones. Each result was compared with a separate count of the same events.
+- The queries of all 12 tiles, tables and charts gave the right numbers, for all servers, for one, for two, and for a server without events. They ran on 857 events that 2027.0.0.1 BETA wrote for FTP clients, on 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and on a few made-up ones. Each result was compared with a separate count of the same events.
 - The [template](../DEPLOY.md) installs the workbook.
 
 Not tested yet:

@@ -83,7 +83,7 @@ Event
 
 In a Microsoft Sentinel workspace, on 2026-12-21:
 
-- `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote (FTP logins, failed logins, uploads, downloads, deletes and refused requests), and with made-up events of every kind, with and without value names.
+- `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote for FTP clients, with 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and with made-up events of every kind, with and without value names. The real events are logins, failed logins, refused SSH keys, uploads, downloads, renames, deletes, refused requests, a ban, FTPS and SFTP errors, and limited mode.
 - The four ASIM parsers have no errors in Microsoft's [ASIM tests](https://aka.ms/ASimTestingTools) for the schema and the data.
 - Each filter parameter returns the same events as a filter on the full result.
 - `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.
@@ -91,6 +91,5 @@ In a Microsoft Sentinel workspace, on 2026-12-21:
 Not tested yet:
 
 - Events that the Azure Monitor Agent collected. For the tests above, the events were written into the functions as a table.
-- Real events of FTPS and SFTP clients. The free trial of 2027.0.0.1 BETA has both turned off.
 
 For every change, [`tests/test_sentinel_parsers.py`](../../tests/test_sentinel_parsers.py) also runs the published queries on the [samples](../../samples/) and on made-up events. It uses [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.

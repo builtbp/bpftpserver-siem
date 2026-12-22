@@ -2,7 +2,7 @@
 
 Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azure Monitor Agent. One template installs the parsers, seven detection rules and a workbook.
 
-> **Tested in part, on 2026-12-21.** The template installed everything into a Microsoft Sentinel workspace. The parsers, the rules and the workbook's queries ran there, on made-up events and on 857 events that 2027.0.0.1 BETA wrote.
+> **Tested in part, on 2026-12-21.** The template installed everything into a Microsoft Sentinel workspace. The parsers, the rules and the workbook's queries ran there, on made-up events and on 1,549 events that the server wrote for FTP, FTPS and SFTP clients.
 >
 > - Not tested yet: events that the Azure Monitor Agent collected, and the workbook in the portal.
 > - Each page below says what was tested, and how.
