@@ -87,6 +87,8 @@ sudo systemctl start SplunkForwarder
 systemctl status SplunkForwarder --no-pager
 ```
 
+Other users of the collector cannot read the messages, and nor can the user `splunkfwd`. The service can: the first command gives it the right to read every file (`AmbientCapabilities=CAP_DAC_READ_SEARCH`). A forwarder that you start without that service does not have this right.
+
 ### 6. Turn syslog on
 
 In BulletProof FTP Server open Settings, Logging, Settings. Fill in the group **Syslog**, and save.
