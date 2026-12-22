@@ -8,21 +8,21 @@ The form is that of real events of 2027.0.0.1 BETA: the same layout, number of v
 
 | File | Contents |
 | --- | --- |
-| [`eventlog/basic-events.xml`](eventlog/basic-events.xml) | 25 events, one or more of each common kind: connect, login, folder change, upload, download, aborted download, rename, new folder, delete, denied delete, failed logins, ban, allowed address, refused connection, FTPS and SFTP errors, admin changes, license messages |
+| [`eventlog/basic-events.xml`](eventlog/basic-events.xml) | 31 events, one or more of each common kind: connect, login, folder change, upload, download, aborted download, rename, new folder, delete, denied delete, failed logins, ban, allowed address, refused connection, FTPS and SFTP errors, admin changes, license and certificate messages, the state of the server's logs |
 | [`eventlog/basic-events-without-names.xml`](eventlog/basic-events-without-names.xml) | The same events as an earlier build writes them, without names, and one event 0 |
 | [`eventlog/detection-traffic.xml`](eventlog/detection-traffic.xml) | 217 events: a brute force, a password spray, a mass download, a mass delete, and normal failed logins and refused SSH keys that should not alert |
 
-One event per line, in the XML that a Splunk forwarder sends with `renderXml = true`. The admin changes (8001) follow the server's event contract; no build you can download writes them yet.
+One event per line, in the XML that a Splunk forwarder sends with `renderXml = true`. The admin changes (8001) and the state of the logs (8002 to 8004) follow the server's event contract; no build you can download writes them yet.
 
 ## JSON Lines log
 
-The form is that of a log that a lab build of the server wrote. No build you can download writes this log yet.
+The form is that of a log that a lab build of the server wrote, and the values in `data` follow the server's contract. No build you can download writes this log yet.
 
 | File | Contents |
 | --- | --- |
-| [`json-log/basic-lines.jsonl`](json-log/basic-lines.jsonl) | 42 lines: the basic events above, and lines without an Event ID, such as the commands of a client |
+| [`json-log/basic-lines.jsonl`](json-log/basic-lines.jsonl) | 48 lines: the basic events above, and lines without an Event ID, such as the commands of a client |
 | [`json-log/detection-traffic.jsonl`](json-log/detection-traffic.jsonl) | The 217 events of the detection traffic above |
-| [`json-log/odd-lines.jsonl`](json-log/odd-lines.jsonl) | 17 lines that are hard to read: long names, line breaks and control characters in a name, sizes over 4 GB, an address that is not an IP address, cut-off lines |
+| [`json-log/odd-lines.jsonl`](json-log/odd-lines.jsonl) | 22 lines that are hard to read: long names, line breaks and control characters in a name, sizes over 4 GB, an address that is not an IP address, values that a rule of the server hides, cut-off lines |
 
 ## Make them again
 

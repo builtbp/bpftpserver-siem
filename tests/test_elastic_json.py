@@ -93,11 +93,11 @@ class ElasticJson(unittest.TestCase):
     def test_every_event_id_has_a_category_and_type_of_the_schema(self):
         winlogbeat = (ROOT / "elastic" / "winlogbeat" / "winlogbeat.yml").read_text(encoding="utf-8")
         ids = set(re.findall(r"\b\d{4}\b", winlogbeat.split("var names")[1].split(".forEach")[0]))
-        self.assertEqual(set(KINDS), ids - {"1000", "6010", "6011"})  # in this log these have no Event ID
+        self.assertEqual(set(KINDS), ids - {"1000"})  # that one is only in the Windows log
         for event_id, kind in KINDS.items():
             for category in kind.get("category", []):
                 self.assertLessEqual(set(kind["type"]), ECS_TYPES[category], event_id)
-            self.assertTrue(kind.get("category") or kind["type"] == ["error"], event_id)
+            self.assertTrue(kind.get("category") or kind["type"] in (["error"], ["info"]), event_id)
 
     def test_the_readme_says_what_becomes_of_every_name(self):
         self.assertEqual(re.findall(r"^\| `(\w+)` \|", README, re.M), list(make_samples.JSON_LINE))
@@ -111,11 +111,12 @@ class ElasticJson(unittest.TestCase):
                     self.assertEqual([type(line[n]) for n in names], [type(make_samples.JSON_LINE[n]) for n in names], text[:200])
 
     def test_the_log_and_the_windows_events_have_the_same_values(self):
+        others = (0, 1000, 5002, 6010, 6011, 8001, 8002, 8003, 8004)  # the next test has the 8000s, and the rest have other words
         for xml, log in ("basic-events", "basic-lines"), ("detection-traffic", "detection-traffic"):
-            wanted = [item for item in windows_values(xml) if item[0] not in (1000, 5002, 8001)]  # the log has these in other words
+            wanted = [item for item in windows_values(xml) if item[0] not in others]
             found = []
             for _, line in sample(log):
-                if line["event_id"] in (0, 5001, 8001):
+                if line["event_id"] in others:
                     continue
                 path = " -> ".join(filter(None, (line["path"], line["target_path"])))
                 size = "" if line["bytes"] == -1 else str(line["bytes"])
@@ -125,6 +126,22 @@ class ElasticJson(unittest.TestCase):
                     ending = [line["reason"], line["protocol"], line["auth_method"], line["result"]]
                 found.append((line["event_id"], [line["user"], line["client_ip"], line["session"], path] + ending))
             self.assertEqual(found, wanted)
+
+    def test_admin_changes_and_the_state_of_the_logs_have_the_values_of_the_windows_events(self):
+        lines = [line for _, line in sample("basic-lines") if line["event_id"] // 1000 == 8]
+        events = [item for item in windows_values("basic-events") if item[0] // 1000 == 8]
+        self.assertEqual([line["event_id"] for line in lines], [8001] * 4 + [8002, 8003, 8004])
+        self.assertEqual([number for number, _ in events], [8001] * 4 + [8002, 8003, 8004])
+        for line, (number, values) in zip(lines, events):
+            data = {name: str(value) for name, value in line["data"].items()}
+            if number == 8001:
+                caller = ' (api_user="%s" api_from="%s")' % (data["api_user"], data["api_from"]) if "api_user" in data else ""
+                setting = "/".join(filter(None, (data.get("account"), data["setting"])))
+                self.assertEqual([data["admin_user"], data["machine"], data["origin"], data["program"] + caller, data["page"], setting,
+                                  data["change"], data["old_value"], data["new_value"]], values)
+            elif number < 8004:  # each output has its own heartbeat
+                self.assertEqual([line["message"].split(": ", 1)[1]] + [data[name] for name in (
+                    "output", "state", "written", "waiting", "dropped", "lost", "duration_seconds")] + [line["reason"], ""], values)
 
     def test_the_document_of_an_upload(self):
         """elastic_json.document() says what the check in Elasticsearch must find. Here is one in full."""

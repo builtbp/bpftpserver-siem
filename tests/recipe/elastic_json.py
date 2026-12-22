@@ -28,7 +28,7 @@ FIELDS = {
     "user": ["user.name", "related.user"], "group": ["user.group.name"], "client_ip": ["source.address"],
     "client_port": ["source.port"], "client_host": ["source.domain"], "bytes": ["network.bytes"],
 }
-OTHERS = ("time", "event_id", "protocol", "path", "target_path", "duration_ms")  # document() works these out
+OTHERS = ("time", "event_id", "protocol", "path", "target_path", "duration_ms", "data")  # document() works these out
 LISTS = ("related.user", "related.ip")
 # Filebeat and the pipeline add these. They are not values of the log. The data stream adds nothing to a
 # document: data_stream.type, dataset and namespace are only in its mapping.
@@ -76,14 +76,17 @@ def document(text, kinds):
     except (ValueError, TypeError, KeyError):
         return {"event.kind": "pipeline_error", "message": text}
     found = {"@timestamp": when, "event.kind": "event", "event.module": "bpftpserver", "event.dataset": "bpftpserver.log"}
-    left_out = {"client_port": line["client_port"] == 0, "anonymous": not line["logged_in"]}
+    data = line["data"]
+    for name in [name for name in data if name.endswith("_hash")]:
+        hidden = name[:-5]
+        (line if hidden in line else data)[hidden] = "hash:" + data.pop(name)
+    line["user"] = data.get("admin_user", line["user"])
+    found.update({"bpftpserver.data." + name: value for name, value in data.items()})
     for name, value in line.items():
-        if known(value) and not left_out.get(name):
+        if known(value) and (name, value) != ("client_port", 0):
             for field in FIELDS.get(name, ["bpftpserver." + name] if name not in OTHERS else []):
                 found[field] = [value] if field in LISTS else value
     code = line["event_id"]
-    if code == 5001 and "running in limited mode" in line["message"].lower():
-        code = 5002
     kind = kinds.get(str(code), {})
     if code:
         found["event.code"] = str(code)
@@ -126,12 +129,13 @@ def moment(text):
     return datetime.datetime.fromisoformat(text.rstrip("Z")).replace(tzinfo=datetime.timezone.utc)
 
 
-def as_event(found):
+def as_event(found, computer):
     """A document in the form that elastic.py gives a Windows event, so both use the same expected rows."""
-    names = {"User": "user.name", "ClientIP": "source.ip", "Method": "bpftpserver.auth_method", "Bytes": "network.bytes",
-             "Detail": "message", "Message": "message"}
+    names = {"User": "user.name", "ClientIP": "source.address", "Method": "bpftpserver.auth_method", "Bytes": "network.bytes",
+             "Detail": "message", "Message": "message", "Output": "bpftpserver.data.output", "Lost": "bpftpserver.data.lost",
+             "Page": "bpftpserver.data.page", "Setting": "bpftpserver.data.setting", "Action": "bpftpserver.data.change"}
     return elastic.Event(None, moment(found["@timestamp"]), int(found.get("event.code", 0)), True,
-                         {name: found[field] for name, field in names.items() if field in found})
+                         {name: found[field] for name, field in names.items() if field in found}, computer)
 
 
 # What Elasticsearch has --------------------------------------------------------------------------
@@ -182,11 +186,13 @@ def check(folder, times_sent):
     for text in list((right - left).elements())[:3]:
         print("      there and not expected: %s" % text)
 
-    events = [as_event(item) for item in wanted if item["event.kind"] == "event"]
+    computer = found[0]["host"]["name"]
+    events = [as_event(item, computer) for item in wanted if item["event.kind"] == "event"]
     searches, detections = elastic.expected(events)
     actions = collections.Counter((item.get("event.code"), item.get("event.action")) for item in wanted)
     searches["Event IDs"] = [(count,) + key for key, count in actions.items()]
-    searches["Admin changes"] = [(e.time, e.values["Message"]) for e in events if e.id == 8001]
+    searches["Admin changes"] = [(e.time,) + tuple(e.values[name] for name in ("User", "Page", "Setting", "Action", "Message"))
+                                 for e in events if e.id == 8001]
     searches["Lines that the pipeline"] = [(moment(source["@timestamp"]), source["error"]["message"], source["message"])
                                            for source in found if source["event"]["kind"] == "pipeline_error"]
     print("      the log has %d Event IDs and %d actions" % (len({code for code, _ in actions} - {None}), len({a for _, a in actions} - {None})))

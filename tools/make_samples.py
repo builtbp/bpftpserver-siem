@@ -11,6 +11,8 @@ and a Splunk forwarder (renderXml = true) render them, one event per line. The v
     User, ClientIP, SessionID, Path (empty), Detail (the reason), Protocol, Method, Result
   Admin change (8001, in builds later than that beta):
     User, Machine, Origin, Program, Page, Setting, Action, OldValue, NewValue
+  Log outputs (8002, 8003, 8004, in builds later than that beta):
+    Detail, Output, State, Written, Waiting, Dropped, Lost, DurationSeconds, Reason, Version
   Messages (0, 1000, 5002, 6010, 6011):
     Message
 
@@ -18,7 +20,7 @@ An event that an earlier build wrote has the same values in the same order, but 
 
 Builds later than that beta can write a JSON Lines log too. It has the same events with more
 values (JSON_LINE below), and lines that Windows does not get, such as the clients' commands.
-The form of its lines follows a log that a lab build wrote.
+The form of its lines follows a log that a lab build wrote and, for "data", the server's contract.
 
 Usage:
   python3 tools/make_samples.py            # rewrite the files in samples/eventlog and samples/json-log
@@ -43,11 +45,14 @@ START = dt.datetime(2026, 11, 29, 14, 0, 0, tzinfo=dt.timezone.utc)
 ACTIVITY = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"]
 LOGIN_FAILED = ["User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result"]
 ADMIN_CHANGE = ["User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"]
+LOG_OUTPUT = ["Detail", "Output", "State", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Reason", "Version"]
 MESSAGE = ["Message"]
-NAMES = {0: MESSAGE, 1000: MESSAGE, 5002: MESSAGE, 6010: MESSAGE, 6011: MESSAGE, 2003: LOGIN_FAILED, 8001: ADMIN_CHANGE}
+NAMES = {0: MESSAGE, 1000: MESSAGE, 5002: MESSAGE, 6010: MESSAGE, 6011: MESSAGE, 2003: LOGIN_FAILED, 8001: ADMIN_CHANGE,
+         8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT}
 
 # Event ID -> level (2 error, 3 warning, 4 information), category, version. The rest follow from the ID.
-KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (3, 3, 0), 8001: (4, 9, 0)}
+KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (3, 3, 0), 6010: (3, 6, 0), 6011: (4, 6, 1),
+        8001: (4, 9, 0), 8002: (3, 8, 0), 8003: (4, 8, 0), 8004: (4, 8, 0)}
 KIND_BY_THOUSAND = {2: (4, 2, 0), 3: (4, 3, 0), 4: (3, 4, 0), 5: (2, 5, 0), 6: (2, 6, 0)}
 
 
@@ -128,6 +133,16 @@ def basic_rows():
         (8001, ["EXAMPLE\\administrator", "FTP01", "remote desktop from ADMIN-PC 198.51.100.7", "console", "User accounts", "alice/Pass", "changed", "(hidden)", "(hidden)"]),
         (8001, ["EXAMPLE\\administrator", "FTP01", "local console", "console", "Groups", "R&D/HomeDir", "added", "(none)", '"C:\\ftp\\r&d"']),
         (5002, ["BulletProof FTP Server is running in limited mode because the license subscription has expired. Logins are refused."]),
+        (6010, ["FTPS certificate renewal failed. The server will try again within a day. The name ftp.example.com was not found."]),
+        (6011, ["FTPS certificate reloaded. Connected sessions were kept."]),
+        (8001, ["EXAMPLE\\svc-ftp", "FTP01", "local console", 'admin API (api_user="webadmin" api_from="198.51.100.8")', "User accounts",
+                "bob/Enabled", "changed", '"1"', '"0"']),
+        (8002, ["Syslog stopped working at 2026-11-29 09:02:11 (connection refused). 12 records are waiting.",
+                "syslog", "failed", "8230", "12", "0", "0", "64", "connection refused", ""]),
+        (8003, ["Syslog works again. It had stopped at 2026-11-29 09:02:11 for 1 minute (connection refused). No record was lost.",
+                "syslog", "working", "8245", "0", "0", "0", "71", "connection refused", ""]),
+        (8004, ["Heartbeat: Windows Event Log is working. Since the server started: 1234 written, 0 waiting, 0 lost. Version 2027.0.0.1.",
+                "eventlog", "working", "1234", "0", "0", "", "", "", "2027.0.0.1"]),
     ]
 
 
@@ -171,17 +186,18 @@ def attack_set():
 
 # The JSON Lines log ------------------------------------------------------------------------------
 
-# Every line has all of these, in this order. These values say "none" or "not known".
+# Every line has all of these, in this order. These values say "none" or "not known". "data" has more values of some events.
 JSON_LINE = {
     "time": "", "action": "", "event_id": 0, "category": "", "level": "info", "result": "", "session": "", "protocol": "",
     "user": "", "logged_in": False, "anonymous": False, "group": "", "client_ip": "", "client_port": 0, "client_host": "",
-    "auth_method": "", "command": "", "path": "", "target_path": "", "bytes": -1, "duration_ms": -1, "reason": "", "message": "",
+    "auth_method": "", "command": "", "path": "", "target_path": "", "bytes": -1, "duration_ms": -1, "reason": "", "message": "", "data": {},
 }
 ACTION = {
     2001: "FTPClient_IPConnected", 2002: "FTPClient_LoggedIn", 2003: "FTPClient_LoginFailed", 2004: "FTPClient_Disconnected",
     3001: "UL_Start", 3002: "UL_Done", 3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow",
     3022: "RenameDst_Allow", 3023: "MKDIR_Allow", 3024: "CHDIR_Allow", 4003: "Delete_Deny", 4011: "FTPClient_BannedIP",
     4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error",
+    8002: "LOG_OUTPUT_FAILED", 8003: "LOG_OUTPUT_RECOVERED", 8004: "LOG_HEARTBEAT",
 }
 CATEGORY = {2: "session", 3: "file", 4: "access", 6: "secure"}
 LEVEL = {2: "error", 3: "warning", 4: "info"}
@@ -202,13 +218,18 @@ def json_event(when, event_id, values):
     """One of the events above, as this log has it."""
     if event_id == 1000:
         return json_line(when, action="INFO_LICENSE", category="license", message="LICENSE-INFO: " + values[0])
-    if event_id == 5002:  # the same action and Event ID as any other license error
-        return json_line(when, action="ERROR_LICENSE", event_id=5001, category="license", level="error", result="failure",
+    if event_id == 5002:
+        return json_line(when, action="LICENSE_LIMITED", event_id=5002, category="license", level="error", result="failure",
                          message="LICENSE-ERROR: License subscription expired. Running in limited mode. Logins are refused.")
+    if event_id == 6010:
+        return json_line(when, action="CERT_RENEWAL_FAILED", event_id=6010, category="secure", level="warning", result="failure",
+                         message="FTPS-INFO: WARNING: " + values[0])
+    if event_id == 6011:
+        return json_line(when, action="CERT_RELOADED", event_id=6011, category="secure", result="success", message="FTPS-INFO: " + values[0])
     if event_id == 8001:
-        quoted = ['"%s"' % value.replace("\\", "\\\\") for value in values[:6]] + values[6:]
-        text = "ADMIN-AUDIT user=%s machine=%s from=%s program=%s page=%s setting=%s action=%s old=%s new=%s" % tuple(quoted)
-        return json_line(when, action="ADMIN_AUDIT", event_id=8001, category="audit", result="success", message=text)
+        return admin_line(when, values)
+    if event_id // 1000 == 8:
+        return output_line(when, event_id, values)
     value = dict(zip(NAMES.get(event_id, ACTIVITY), values))
     user, session = value["User"], value["SessionID"]
     logged_in = bool(user) and event_id != 2003
@@ -220,7 +241,6 @@ def json_event(when, event_id, values):
         "action": ACTION[event_id], "event_id": event_id, "category": CATEGORY[event_id // 1000],
         "level": LEVEL[(KIND.get(event_id) or KIND_BY_THOUSAND[event_id // 1000])[0]], "result": value["Result"],
         "session": session, "protocol": protocol, "user": user, "logged_in": logged_in,
-        "anonymous": bool(session) and protocol != "SFTP" and not logged_in,  # so before every login over FTP
         "group": GROUP.get(user, "") if logged_in else "", "client_ip": value["ClientIP"],
         "client_port": 50000 + int(session[1:-1]) if session and protocol != "SFTP" else 0,
         "path": path, "target_path": target, "message": value["Detail"],
@@ -232,11 +252,47 @@ def json_event(when, event_id, values):
     return json_line(when, **line)
 
 
+def admin_line(when, values):
+    names = ["admin_user", "machine", "origin", "program", "page", "setting", "change", "old_value", "new_value"]
+    data = dict(zip(names, values))
+    caller = re.fullmatch(r'(admin API) \((api_user="(.*)" api_from="(.*)")\)', data["program"])
+    if caller:  # the Windows event has the two in one value
+        data["program"] = caller.group(1)
+    quoted = ['"%s"' % data[name].replace("\\", "\\\\") for name in names[:6]] + [data[name] for name in names[6:]]
+    text = "ADMIN-AUDIT user=%s machine=%s from=%s program=%s page=%s setting=%s action=%s old=%s new=%s" % tuple(quoted)
+    if caller:
+        text += " " + caller.group(2)
+        data.update(api_user=caller.group(3), api_from=caller.group(4))
+    if data["page"] in ("User accounts", "Groups"):
+        data["account"], _, data["setting"] = data["setting"].rpartition("/")
+    order = names[:4] + ["api_user", "api_from", "page", "account"] + names[5:]
+    return json_line(when, action="ADMIN_AUDIT", event_id=8001, category="audit", result="success", message=text,
+                     data={name: data[name] for name in order if data.get(name)})
+
+
+def output_line(when, event_id, values):
+    value = dict(zip(LOG_OUTPUT, values))
+    if event_id == 8004:  # each output gets its own heartbeat
+        value.update(Detail=value["Detail"].replace("Windows Event Log", "JSON log").replace("1234", "8301"), Output="json", Written="8301")
+    data = {"output": value["Output"], "state": value["State"]}
+    for name in "Written", "Waiting", "Dropped", "Lost":
+        if value[name]:
+            data[name.lower()] = int(value[name])
+    if value["DurationSeconds"]:
+        data["duration_seconds"] = int(value["DurationSeconds"])
+    if value["Version"]:
+        data["version"] = value["Version"]
+    failed = event_id == 8002
+    return json_line(when, action=ACTION[event_id], event_id=event_id, category="internal", level="warning" if failed else "info",
+                     result={8002: "failure", 8003: "success"}.get(event_id, ""), reason=value["Reason"],
+                     message=("ERROR: " if failed else "INFO: ") + value["Detail"], data=data)
+
+
 def basic_lines():
     """The basic events, and lines without an Event ID that a server writes before some of them."""
-    client = {"category": "session", "session": "[000006]", "protocol": "FTP", "anonymous": True, "client_ip": "198.51.100.23", "client_port": 50006}
+    client = {"category": "session", "session": "[000006]", "protocol": "FTP", "client_ip": "198.51.100.23", "client_port": 50006}
     tls = {**client, "protocol": "FTPS"}
-    alice = {**tls, "user": "alice", "logged_in": True, "anonymous": False, "group": "Sales"}
+    alice = {**tls, "user": "alice", "logged_in": True, "group": "Sales"}
     file = {**alice, "category": "file", "result": "success"}
     old, upload_name, folder = "C:\\ftp\\alice\\inbound\\orders & prices.xml", "invoices-2026-11.csv", "C:\\ftp\\alice\\outbound\\"
 
@@ -276,6 +332,7 @@ def odd_lines():
     sent = {"action": "DL_Done", "event_id": 3012, "category": "file", "result": "success", "session": "[000400]", "protocol": "FTP",
             "user": "svc-export", "logged_in": True, "client_ip": "2001:db8::60", "bytes": 1, "duration_ms": 1}
     note = " ... [904 more characters not logged]"
+    hidden = {"user_hash": "da881843ac447a1d1f61efda2637f345", "client_ip_hash": "e92fa3675eab251ea92c1b32ccf7d4fe"}
     values = [
         {**sent, "path": "C:\\ftp\\archive\\disk.vhdx", "bytes": 5 * 1024 ** 3, "duration_ms": 5400000},
         {**sent, "action": "UL_Done", "event_id": 3002, "path": "C:\\ftp\\empty.", "bytes": 0, "duration_ms": 0},
@@ -290,7 +347,20 @@ def odd_lines():
         {**login, "user": "u" * 4096 + note},
         {**login, "user": "zone", "client_ip": "fe80::1%12"},
         {**login, "user": "no address", "client_ip": "unknown"},
-        {"action": "A_Later_Action", "event_id": 4999, "category": "access", "a_later_value": "kept"},
+        {**sent, "user": "guest", "anonymous": True, "path": "/pub/welcome.txt"},
+        # The Enterprise edition can hide who it was. "data" then has a hash, or nothing.
+        {**login, "client_ip": "", "reason": "was DENIED: unknown account or wrong password.",
+         "message": "FTPClient_LoginFailed: was DENIED: unknown account or wrong password.", "data": hidden},
+        {**sent, "action": "RenameDst_Allow", "event_id": 3022, "user": "", "client_ip": "", "bytes": -1, "duration_ms": -1,
+         "message": "RenameDst_Allow: details left out by the privacy setting",
+         "data": {**hidden, "path_hash": "e9bac1510ed9e17fcc39a076fb817acd", "target_path_hash": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"}},
+        {**sent, "user": "", "client_ip": "", "message": "DL_Done: details left out by the privacy setting"},
+        {"action": "ADMIN_AUDIT", "event_id": 8001, "category": "audit", "result": "success",
+         "message": "ADMIN_AUDIT: details left out by the privacy setting",
+         "data": {"admin_user_hash": "00112233445566778899aabbccddeeff", "machine": "FTP01", "origin": "local console", "program": "admin API",
+                  "api_user_hash": "da881843ac447a1d1f61efda2637f345", "api_from_hash": "e92fa3675eab251ea92c1b32ccf7d4fe",
+                  "page": "User accounts", "account_hash": "ffeeddccbbaa99887766554433221100", "setting": "HomeDir", "change": "changed"}},
+        {"action": "A_Later_Action", "event_id": 4999, "category": "access", "data": {"a_later_name": 5}, "a_later_value": "kept"},
     ]
     lines = [json_line(START + dt.timedelta(hours=3, seconds=i), **line) for i, line in enumerate(values)]
     return lines + [lines[0][:200], "not JSON", "2026", "{}"]
