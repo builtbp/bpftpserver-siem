@@ -1,0 +1,314 @@
+"""Check the Microsoft Sentinel analytics rules against the Sigma rules, and run them offline on a schedule.
+
+The runs are simulated: each one sees the events that a scheduled rule in Microsoft Sentinel would
+see at that time. sentinel/analytics-rules/README.md lists what only a live workspace can prove.
+
+Needs PyYAML. Run: python3 -m unittest discover -s tests
+"""
+
+import datetime as dt
+import pathlib
+import random
+import re
+import sys
+import unittest
+
+import yaml
+
+import test_detections
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
+
+import build_analytics_rules  # noqa: E402
+from kql_lite import INGESTED, Table  # noqa: E402
+from offline_workspace import EVENT_COLUMNS, START, event, open_workspace, sample_events  # noqa: E402
+
+MINUTE = dt.timedelta(minutes=1)
+RULES = {path.stem: yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "sentinel" / "analytics-rules").glob("*.yaml"))}
+BRUTE_FORCE, SPRAY = RULES["BPFTPBruteForce"], RULES["BPFTPPasswordSpray"]
+
+
+def sigma_rules():
+    """{ID: (rule, event IDs)} for the Sigma rules that detect something by themselves."""
+    found = {}
+    for path in (ROOT / "sigma" / "rules").glob("*.yml"):
+        rules = list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
+        ids = {r.get("name"): r["detection"]["selection"]["EventID"] for r in rules if "detection" in r}
+        used = [name for r in rules if "correlation" in r for name in r["correlation"]["rules"]]
+        for r in rules:
+            if "correlation" in r:
+                found[r["id"]] = (r, [ids[name] for name in r["correlation"]["rules"]])
+            elif r.get("name") not in used:
+                selected = r["detection"]["selection"]["EventID"]
+                found[r["id"]] = (r, selected if isinstance(selected, list) else [selected])
+    return found
+
+
+def span(text):
+    return test_detections.parse_span(text)
+
+
+def run(rule, rows, first=START, late=5 * MINUTE):
+    """[(time of the run, result), ...] for each run of the rule, until some runs after the last event arrived.
+
+    Microsoft Sentinel runs a query about five minutes after the time it is scheduled for. The query then sees the
+    events of the look-back that have arrived by then ("late"), and now() is the scheduled time.
+    """
+    workspace, found, now = open_workspace([]), [], first
+    last = max(max(r[INGESTED], r["TimeGenerated"]) for r in rows) + 3 * span(rule["queryFrequency"])
+    while now <= last:
+        visible = [r for r in rows if now - span(rule["queryPeriod"]) <= r["TimeGenerated"] <= now and r[INGESTED] <= now + late]
+        if visible:
+            workspace.now = now
+            workspace.globals["Event"] = Table(EVENT_COLUMNS, visible)
+            found += [(now, result) for result in workspace.query(rule["query"]).rows]
+        now += span(rule["queryFrequency"])
+    return found
+
+
+def failed_login(when, delay=MINUTE, user="admin", address="203.0.113.50", server="ftp01.example.com"):
+    row = event(2003, [user, address, "", "", "User:[%s] was DENIED: unknown account or wrong password." % user, "FTP", "password", "failure"],
+                when, when + delay)
+    return {**row, "Computer": server}
+
+
+class RuleFiles(unittest.TestCase):
+    def test_generated_rules_are_current(self):
+        for path, text in build_analytics_rules.outputs().items():
+            self.assertEqual(path.read_text(encoding="utf-8"), text, "run python sentinel/tools/build_analytics_rules.py")
+
+    def test_one_rule_for_each_sigma_detection(self):
+        self.assertEqual(sorted(r["id"] for r in RULES.values()), sorted(sigma_rules()))
+
+    def test_logic_comes_from_sigma(self):
+        for name, rule in RULES.items():
+            sigma, event_ids = sigma_rules()[rule["id"]]
+            query = rule["query"]
+            with self.subTest(name):
+                self.assertEqual(rule["severity"].lower(), sigma["level"])
+                self.assertEqual(["attack." + re.sub(r"\B([A-Z])", r"-\1", t).lower() for t in rule["tactics"]]
+                                 + ["attack." + t.lower() for t in rule["relevantTechniques"]], sigma.get("tags", []))
+                selected = re.search(r"EventID (?:==|in) \(?([\d, ]+)", query).group(1)
+                self.assertEqual([int(i) for i in selected.split(",")], event_ids)
+                correlation = sigma.get("correlation")
+                self.assertEqual("Threshold" in query, bool(correlation))
+                if correlation:
+                    self.assertIn("let Window = %s;" % correlation["timespan"], query)
+                    self.assertIn("let Threshold = %d;" % correlation["condition"]["gte"], query)
+                    self.assertIn("    by WindowStart, %s\n" % ", ".join(correlation["group-by"]), query)
+                    counted = correlation["condition"].get("field")
+                    self.assertIn(" = count_distinct(%s),\n" % counted if counted else " = count(),\n    SeenBefore", query)
+                    self.assertTrue(rule["description"].count(str(correlation["condition"]["gte"])) == 1)
+
+    def test_microsofts_format(self):
+        """https://learn.microsoft.com/azure/sentinel/isv/sentinel-analytic-rules-creation"""
+        for name, rule in RULES.items():
+            with self.subTest(name):
+                self.assertEqual([k for k in rule if k != "alertDetailsOverride"], [
+                    "id", "name", "description", "severity", "status", "requiredDataConnectors", "queryFrequency", "queryPeriod", "triggerOperator",
+                    "triggerThreshold", "tactics", "relevantTechniques", "query", "entityMappings", "customDetails", "eventGroupingSettings",
+                    "incidentConfiguration", "version", "kind"])
+                self.assertRegex(rule["id"], r"\A[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+                self.assertLessEqual(len(rule["name"]), 100)
+                self.assertFalse(rule["name"].endswith("."))
+                self.assertTrue(rule["description"].startswith("Identifies ") and rule["description"].isascii())
+                self.assertLessEqual(len(rule["description"]), 255)
+                self.assertLessEqual(rule["description"].count(". ") + 1, 5)
+                self.assertTrue(5 * MINUTE <= span(rule["queryFrequency"]) <= span(rule["queryPeriod"]) < span("2d"))
+                self.assertEqual((rule["triggerOperator"], rule["triggerThreshold"], rule["kind"]), ("gt", 0, "Scheduled"))
+                self.assertTrue(0 < len(rule["query"]) <= 10000)
+                self.assertNotRegex(rule["query"], r"search \*|union \*|\S.*//(?! )")
+                self.assertTrue(1 <= len(rule["entityMappings"]) <= 10)
+                self.assertLessEqual(len(rule["customDetails"]), 20)
+                self.assertLessEqual(max(map(len, rule["customDetails"])), 20)
+                self.assertRegex(rule["version"], r"\A\d+\.\d+\.\d+\Z")
+
+    def test_the_query_knows_the_schedule(self):
+        for name, rule in RULES.items():
+            self.assertIn("let Frequency = %s;\nlet LookBack = %s;\n" % (rule["queryFrequency"], rule["queryPeriod"]), rule["query"], name)
+
+    def test_the_alert_uses_columns_that_the_query_returns(self):
+        for name, rule in RULES.items():
+            workspace = open_workspace([], now=START)
+            columns = workspace.query(rule["query"]).columns
+            title = rule.get("alertDetailsOverride", {}).get("alertDisplayNameFormat", "")
+            wanted = [m["columnName"] for e in rule["entityMappings"] for m in e["fieldMappings"]]
+            wanted += list(rule["customDetails"].values()) + re.findall(r"\{\{(\w+)\}\}", title)
+            self.assertLessEqual(set(wanted), set(columns), name)
+            self.assertTrue({"StartTime", "EndTime"} <= set(columns), name)
+
+    def test_entities(self):
+        account, ip, host = ("Account", "FullName", "User"), ("IP", "Address", "ClientIP"), ("Host", "FullName", "Computer")
+        expected = {"BPFTPBruteForce": [account, ip], "BPFTPPasswordSpray": [ip], "BPFTPMassDownload": [account, ip], "BPFTPMassDelete": [account, ip],
+                    "BPFTPAddressBanned": [ip, host], "BPFTPSecureProtocolError": [ip, host], "BPFTPLimitedMode": [host]}
+        for name, rule in RULES.items():
+            mapped = [(e["entityType"], m["identifier"], m["columnName"]) for e in rule["entityMappings"] for m in e["fieldMappings"]]
+            self.assertEqual(mapped, expected[name], name)
+
+    def test_alerts_and_incidents(self):
+        for name, rule in RULES.items():
+            counts = "Threshold" in rule["query"]
+            self.assertEqual(rule["eventGroupingSettings"], {"aggregationKind": "AlertPerResult" if counts else "SingleAlert"}, name)
+            self.assertEqual(rule["incidentConfiguration"], {"createIncident": True, "groupingConfiguration": {
+                "enabled": True, "reopenClosedIncident": False, "lookbackDuration": "PT5H" if counts else "P1D",
+                "matchingMethod": "AllEntities" if counts else "AnyAlert"}}, name)
+
+    def test_the_readme_lists_every_rule(self):
+        text = (ROOT / "sentinel" / "analytics-rules" / "README.md").read_text(encoding="utf-8")
+        rows = {name: columns.split(" | ") for name, columns in re.findall(r"(?m)^\| \[`(\w+)\.yaml`\]\(\1\.yaml\) \| (.*) \|$", text)}
+        self.assertEqual(sorted(rows), sorted(RULES))
+        for name, (alerts_on, severity, every) in rows.items():
+            query, minutes = RULES[name]["query"], span(RULES[name]["queryFrequency"]) // MINUTE
+            limits = [n for n in re.findall(r"let (?:Threshold|Window) = (\d+)", query)][::-1]
+            self.assertEqual(re.findall(r"\d+", alerts_on), limits, name)
+            self.assertEqual((severity, every), (RULES[name]["severity"], "1 hour" if minutes == 60 else "%d minutes" % minutes), name)
+
+    def test_a_client_cannot_write_the_title_of_an_alert(self):
+        """Anyone can send any user name with a failed login."""
+        for rule in (BRUTE_FORCE, SPRAY):
+            self.assertEqual(re.findall(r"\{\{(\w+)\}\}", rule["alertDetailsOverride"]["alertDisplayNameFormat"]), ["ClientIP"])
+
+
+class Detections(unittest.TestCase):
+    """The rules find the same as the Sigma rules on the sample events."""
+
+    def test_counting_rules(self):
+        base, correlations = test_detections.load_rules()
+        logs = [(test_detections.event_time(e), test_detections.fields(test_detections.load_extracts(), e))
+                for e in test_detections.events("detection-traffic.xml")]
+        rows = sample_events("detection-traffic.xml")[0]
+        first = min(r["TimeGenerated"] for r in rows).replace(minute=0, second=0)
+        self.assertEqual(len(correlations), 4)
+        for sigma in correlations:
+            rule = next(r for r in RULES.values() if r["id"] == sigma["id"])
+            alerts = run(rule, rows, first)
+            keys = [tuple(alert[k] for k in sigma["correlation"]["group-by"]) for _, alert in alerts]
+            self.assertEqual(set(keys), test_detections.fired(sigma, base, logs), sigma["title"])
+            self.assertEqual(len(keys), 1, "%s: one burst, one alert" % sigma["title"])
+
+    def test_single_event_rules(self):
+        rows = sample_events("basic-events.xml")[0]
+        for name, activities in (("BPFTPAddressBanned", 1), ("BPFTPLimitedMode", 1), ("BPFTPSecureProtocolError", 2)):
+            alerts = run(RULES[name], rows)
+            self.assertEqual([a["Events"] for _, a in alerts], [1] * activities, name)
+
+    def test_what_an_alert_shows(self):
+        rows = [failed_login(START + n * dt.timedelta(seconds=10), server="ftp0%d.example.com" % (n % 2)) for n in range(12)]
+        (_, alert), = run(BRUTE_FORCE, rows)
+        self.assertEqual((alert["User"], alert["ClientIP"], alert["FailedLogins"], alert["Protocols"], sorted(alert["Servers"])),
+                         ("admin", "203.0.113.50", 12, ["FTP"], ["ftp00.example.com", "ftp01.example.com"]))
+        self.assertEqual((alert["StartTime"], alert["EndTime"]), (START, START + dt.timedelta(seconds=110)))
+
+    def test_logins_without_a_name_are_not_an_account(self):
+        rows = [failed_login(START, user="") for _ in range(20)]
+        self.assertEqual(run(BRUTE_FORCE, rows), [])
+        rows += [failed_login(START, user="user%d" % n) for n in range(4)]
+        self.assertEqual(run(SPRAY, rows), [])
+
+
+class Timing(unittest.TestCase):
+    """A burst gives one alert, whenever its events arrive. The rules run every five minutes."""
+
+    def burst(self, count, start=0.0, delay=1.0):
+        """This many failed logins from "start" minutes after START, five seconds apart, arriving after "delay" minutes."""
+        return [failed_login(START + start * MINUTE + n * dt.timedelta(seconds=5), delay * MINUTE) for n in range(count)]
+
+    def runs(self, rows):
+        """The minutes after START of the runs that gave an alert. Running late or on time must not matter."""
+        on_time, late = ([(now - START) / MINUTE for now, _ in run(BRUTE_FORCE, rows, late=late)] for late in (0 * MINUTE, 5 * MINUTE))
+        self.assertEqual(on_time, late)
+        return on_time
+
+    def test_a_burst_alerts_once(self):
+        self.assertEqual(self.runs(self.burst(12, start=1)), [5])
+
+    def test_one_less_than_the_threshold_is_quiet(self):
+        self.assertEqual(self.runs(self.burst(9)), [])
+        self.assertEqual(self.runs(self.burst(10)), [5])
+
+    def test_a_burst_across_two_runs_alerts_once(self):
+        # All within one window, but the run at 5 minutes sees only six of the twelve events.
+        rows = self.burst(6, start=1) + self.burst(6, start=2, delay=6)
+        self.assertEqual(self.runs(rows), [10])
+
+    def test_a_burst_that_arrives_late_alerts_once(self):
+        for delay in (4, 17, 60, 6 * 60, 23 * 60):
+            self.assertEqual(len(self.runs(self.burst(12, delay=delay))), 1, delay)
+
+    def test_more_events_after_the_alert_do_not_repeat_it(self):
+        rows = self.burst(12) + self.burst(12, start=2, delay=9) + self.burst(20, start=3, delay=70)
+        self.assertEqual(self.runs(rows), [5])
+
+    def test_a_long_attack_gives_one_alert_per_window(self):
+        attack = self.burst(12 * 25)  # 25 minutes, so five windows.
+        self.assertEqual(self.runs(attack), [5, 10, 15, 20, 25])
+        self.assertEqual(len({alert["WindowStart"] for _, alert in run(BRUTE_FORCE, attack)}), 5)
+
+    def test_events_that_arrive_exactly_at_a_run(self):
+        rows = [{**row, INGESTED: START + 5 * MINUTE} for row in self.burst(12)]
+        self.assertEqual(self.runs(rows), [5])
+
+    def test_a_server_clock_that_is_ahead(self):
+        for ahead in (1, 3, 4.9, 12):
+            self.assertEqual(len(self.runs(self.burst(12, start=ahead, delay=-ahead + 0.2))), 1, ahead)
+
+    def test_runs_at_other_times_than_the_windows(self):
+        """A rule starts to run when somebody creates it, so its runs rarely start with a window."""
+        bursts = {"quick": self.burst(12, start=1), "in two parts": self.burst(6, start=1) + self.burst(6, start=2, delay=6),
+                  "late": self.burst(12, delay=60), "more events": self.burst(12) + self.burst(12, start=2, delay=9),
+                  # The first part of the window has left the look-back when the second part arrives.
+                  "a day apart": self.burst(12) + self.burst(12, start=3, delay=24 * 60 - 2.9)}
+        for name, rows in bursts.items():
+            for minutes in (0.3, 2, 4.9):
+                self.assertEqual(len(run(BRUTE_FORCE, rows, first=START + minutes * MINUTE)), 1, (name, minutes))
+
+    def test_limits_that_the_readme_describes(self):
+        # Split by the end of a window: 9 and 9 stay quiet, 10 and 10 give two alerts.
+        self.assertEqual(self.runs(self.burst(9, start=4.2) + self.burst(9, start=5)), [])
+        self.assertEqual(len(self.runs(self.burst(10, start=4) + self.burst(10, start=5))), 2)
+        # Events that arrive more than a day late are not counted.
+        self.assertEqual(self.runs(self.burst(12, delay=24 * 60 + 5)), [])
+
+    def test_random_traffic(self):
+        """Each window alerts in the first run that knows enough events, and in no other."""
+        pick = random.Random(2003)
+        for rule, users, threshold, window in ((BRUTE_FORCE, 2, 10, 5 * MINUTE), (SPRAY, 7, 5, 10 * MINUTE)):
+            alerts_seen = 0
+            for _ in range(8):
+                rows, windows = [], {}
+                for _ in range(pick.randrange(60, 160)):
+                    user, address = "user%d" % pick.randrange(users), "203.0.113.%d" % pick.randrange(2)
+                    row = failed_login(START + pick.uniform(0, 20) * MINUTE, pick.choice((0.1, 1, 4, 11, 40)) * pick.random() * MINUTE, user, address)
+                    start = START + (row["TimeGenerated"] - START) // window * window
+                    windows.setdefault((start, address) + ((user,) if rule is BRUTE_FORCE else ()), []).append((row[INGESTED], user))
+                    rows.append(row)
+                expected, first = set(), START + pick.uniform(0, 5) * MINUTE
+                for key, events in windows.items():
+                    for now in (first + 5 * n * MINUTE for n in range(25)):
+                        known = [user for arrived, user in events if arrived <= now]
+                        if len(known if rule is BRUTE_FORCE else set(known)) >= threshold:
+                            expected.add((now,) + key)
+                            break
+                alerts = [(now, a["WindowStart"], a["ClientIP"]) + ((a["User"],) if rule is BRUTE_FORCE else ()) for now, a in run(rule, rows, first)]
+                self.assertEqual(sorted(alerts), sorted(expected))
+                alerts_seen += len(alerts)
+            self.assertGreater(alerts_seen, 20)
+
+    def test_single_events_count_in_one_run(self):
+        rule = RULES["BPFTPSecureProtocolError"]
+        pick = random.Random(6001)
+        rows = [event(pick.choice((6001, 6002)), ["", "198.51.100.90", "", "", "error %d" % n, "", "failure"],
+                      START + pick.uniform(0, 600) * MINUTE, START + pick.uniform(600, 1200) * MINUTE) for n in range(150)]
+        for late in (0 * MINUTE, 5 * MINUTE):
+            self.assertEqual(sum(alert["Events"] for _, alert in run(rule, rows, late=late)), 150)
+
+    def test_a_single_event_at_an_awkward_time(self):
+        """It arrives exactly at a run, or the clock of its server is ahead."""
+        for generated, arrived in ((1, 5), (5, 5), (1, 0.5), (4, 0.5), (12, 0.5)):
+            row = event(4015, ["", "", "", "", "BAN-IP: [-203.0.113.50] was added to the ban-ip-list."], START + generated * MINUTE, START + arrived * MINUTE)
+            self.assertEqual([alert["Events"] for _, alert in run(RULES["BPFTPAddressBanned"], [row])], [1], (generated, arrived))
+
+
+if __name__ == "__main__":
+    unittest.main()

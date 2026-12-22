@@ -59,7 +59,7 @@ UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds", "ms": "milli
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
 COMPARISONS = ("==", "!=", "<", ">", "<=", ">=", "=~", "!~")
 TEXT_OPERATORS = ("has", "contains", "startswith", "endswith")
-AGGREGATES = ("count", "countif", "dcount", "dcountif", "sum", "sumif", "min", "max", "make_set", "take_any")
+AGGREGATES = ("count", "countif", "count_distinct", "count_distinctif", "sum", "sumif", "min", "max", "make_set", "take_any")
 
 
 def unescape(body):
@@ -446,6 +446,7 @@ SCALARS = {
     "isnotempty": lambda v: v is not None and v != "",
     "isnull": lambda v: v is None,
     "long": whole_number,
+    "max_of": lambda *a: max((v for v in a if v is not None), default=None),
     "not": lambda v: None if v is None else not v,
     "replace_strings": replace_strings,
     "split": lambda text, delimiter: text.split(delimiter),
@@ -689,7 +690,7 @@ class Workspace:
         if name == "count":
             return len(rows)
         values = [v for v in (self.run(args[0], env, r) for r in rows) if v is not None]
-        if name == "dcount":
+        if name == "count_distinct":
             return len(set(values))
         if name == "sum":
             return sum(values)

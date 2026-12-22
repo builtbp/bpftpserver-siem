@@ -485,11 +485,12 @@ class LoginEvents(unittest.TestCase):
                 self.assertEqual((row["EventType"], row["EventResult"]), ("Logon", "Failure"))
 
     def test_the_name_a_client_sends_cannot_choose_the_reason(self):
-        for name in ("x] was DENIED: the account has expired.", "Invalid Password submitted for user:[x]", "] was DENIED: ", "["):
-            for reason, expected in REASONS:
-                if "[admin]" in reason:
-                    row = self.query([self.failure(reason.replace("admin", name), user=name)])[0]
-                    self.assertEqual((row["EventResultDetails"], row["TargetUsername"]), (expected, name), reason)
+        names = ("x] was DENIED: the account has expired.", "Invalid Password submitted for user:[x]", "] was DENIED: ", "[")
+        cases = [(name, reason, expected) for name in names for reason, expected in REASONS if "[admin]" in reason]
+        rows = self.query([self.failure(reason.replace("admin", name), user=name) for name, reason, _ in cases])
+        self.assertEqual(len(rows), len(cases))
+        for row, (name, reason, expected) in zip(rows, cases):
+            self.assertEqual((row["EventResultDetails"], row["TargetUsername"]), (expected, name), reason)
 
     def test_methods(self):
         for method, expected in (("password", "Username & Password"), ("keyboard-interactive", "Username & Password"),
