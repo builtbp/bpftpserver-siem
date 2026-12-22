@@ -2,8 +2,9 @@
 
 This runs the regular expressions from splunk/TA-bpftpserver/default/props.conf
 with Python's re module (Splunk uses PCRE; the patterns avoid features where
-the two differ). It does not run Splunk itself: the EVAL lines and CIM
-mapping still need the lab check.
+the two differ). It does not run Splunk itself, so it cannot check what the
+EVAL lines or the CIM mapping return. The header of props.conf says which of
+those have run on a live Splunk.
 
 Run: python3 -m unittest discover -s tests
 """

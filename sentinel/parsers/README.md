@@ -1,6 +1,6 @@
 # Parsers
 
-> **Not yet run in Microsoft Sentinel.** These are drafts, checked offline only. [What is checked](#what-is-checked) says what that covers, and [Check in a live workspace](#check-in-a-live-workspace) says what is left.
+> **Partly tested in Microsoft Sentinel, on 2026-12-21.** The functions run there and give the right values for real events. Those events were put in by hand. None has come through the Azure Monitor Agent yet. See [What was tested](#what-was-tested).
 
 | File | What it returns |
 | --- | --- |
@@ -14,7 +14,7 @@ The `vim` parsers take filter parameters and the `ASim` parsers do not. ASIM nee
 
 ## Before you start
 
-1. The events must arrive in the `Event` table. Install the Azure Monitor Agent on the FTP server and create a data collection rule with a **Windows Event Logs** data source. Choose **Custom** and enter:
+1. The events must arrive in the `Event` table. Install the Azure Monitor Agent on the FTP server; a server outside Azure must be connected to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview) first. Then create a data collection rule with a **Windows Event Logs** data source. Choose **Custom** and enter:
 
    ````
    Application!*[System[Provider[@Name='BulletProof FTP Server']]]
@@ -24,7 +24,7 @@ The `vim` parsers take filter parameters and the `ASim` parsers do not. ASIM nee
 
 ## Install BPFTPEvents
 
-In the workspace, open **Logs**, paste the contents of [`BPFTPEvents.kql`](BPFTPEvents.kql) and choose **Save > Save as function**. The name is `BPFTPEvents` and it has no parameters. Then try it:
+In the workspace, open **Logs**, paste the contents of [`BPFTPEvents.kql`](BPFTPEvents.kql) and choose **Save > Save as function**. The name is `BPFTPEvents` and it has no parameters. Then try it. If the name is not known yet, wait a minute:
 
 ````kusto
 BPFTPEvents
@@ -36,7 +36,7 @@ BPFTPEvents
 ## Install the ASIM parsers
 
 1. Save the `ParserQuery` of each of the four files as a function. The function name is `ParserName`, and the parameters are the ones under `ParserParams`, in the same order.
-2. If your workspace does not have Microsoft's custom unifying parsers yet, [deploy the empty ones](https://aka.ms/ASimDeployEmptyCustomUnifyingParsers).
+2. Microsoft's custom unifying parsers are the place for parsers of your own. If your workspace has none yet, [deploy the empty ones](https://aka.ms/ASimDeployEmptyCustomUnifyingParsers). Do not deploy them again later: that replaces the ones you have with empty ones.
 3. Add one line to the `union` in each of these functions, with a comma before it:
 
    | Function | Line to add |
@@ -46,62 +46,49 @@ BPFTPEvents
    | `Im_FileEventCustom` | `vimFileEventBuiltBPBulletProofFTPServer(starttime=starttime, endtime=endtime, eventtype_in=eventtype_in, srcipaddr_has_any_prefix=srcipaddr_has_any_prefix, actorusername_has_any=actorusername_has_any, targetfilepath_has_any=targetfilepath_has_any, srcfilepath_has_any=srcfilepath_has_any, hashes_has_any=hashes_has_any, dvchostname_has_any=dvchostname_has_any, disabled=false, pack=pack)` |
    | `ASim_FileEventCustom` | `ASimFileEventBuiltBPBulletProofFTPServer(disabled=false, pack=pack)` |
 
+4. Try them:
+
+   ````kusto
+   _Im_Authentication(starttime=ago(1d), eventresult='Failure') | where EventVendor == 'BuiltBP'
+   ````
+
+   ````kusto
+   _Im_FileEvent(starttime=ago(1d), eventtype_in=dynamic(['FileCreated'])) | where EventVendor == 'BuiltBP'
+   ````
+
+   Microsoft's functions can add warnings about parsers of other products that your workspace does not have. They do not change the answer.
+
 The `Notes` in each `vim` file say how events map to ASIM, and which events are left out.
 
-## What is checked
+## Check the events of your own server
 
-[`tests/test_sentinel_parsers.py`](../../tests/test_sentinel_parsers.py) runs the published queries on the [samples](../../samples/) and on hand-written events. It covers every form a `<Data>` element can arrive in, every reason the server writes for a failed login, every filter parameter, and the field names, types and values that ASIM asks for. The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests. It is not a Kusto engine.
+Turn on every event, then log in, fail a login, and upload, download, rename and delete a file. This shows the newest event of each kind, with its values in their columns:
 
-The queries were also checked with Microsoft's KQL language service (`@kusto/language-service-next` 12.4.1), which reports unknown names, wrong types and syntax errors. It found none.
+````kusto
+BPFTPEvents
+| summarize Events = count(), arg_max(TimeGenerated, *) by EventID, Activity
+````
 
-## Check in a live workspace
+If a value is missing, compare it with the text that arrived, and [tell us](https://github.com/builtbp/bpftpserver-siem/issues). Replace real names and addresses first:
 
-These points cannot be proved offline. Turn on every event in the server first, then log in, fail a login, and upload, download, rename and delete a file over FTP and SFTP.
+````kusto
+Event
+| where EventLog == 'Application' and Source == 'BulletProof FTP Server'
+| summarize arg_max(TimeGenerated, EventData) by EventID
+````
 
-1. **Events arrive in the form we expect.** Look at one event of each kind:
+## What was tested
 
-   ````kusto
-   Event
-   | where EventLog == 'Application' and Source == 'BulletProof FTP Server'
-   | summarize arg_max(TimeGenerated, EventData) by EventID
-   ````
+In a Microsoft Sentinel workspace, on 2026-12-21:
 
-2. **Every value lands in its column.** Compare this with the event on the server. No event should be called "Event" and a number, and `Detail` should not be empty except for event 8001:
+- `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote (FTP logins, failed logins, uploads, downloads, deletes and refused requests), and with made-up events of every kind, with and without value names.
+- The four ASIM parsers have no errors in Microsoft's [ASIM tests](https://aka.ms/ASimTestingTools) for the schema and the data.
+- Each filter parameter returns the same events as a filter on the full result.
+- `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.
 
-   ````kusto
-   BPFTPEvents
-   | summarize Events = count(), arg_max(TimeGenerated, *) by EventID, Activity
-   ````
+Not tested yet:
 
-3. **The parsers meet the ASIM schema.** [Deploy Microsoft's ASIM tester](https://aka.ms/ASimTestingTools), then run both tests on all four parsers. A `vim` parser needs `()` after its name. Expect no errors:
+- Events that the Azure Monitor Agent collected. For the tests above, the events were written into the functions as a table.
+- Real events of FTPS and SFTP clients. The free trial of 2027.0.0.1 BETA has both turned off.
 
-   ````kusto
-   ASimAuthenticationBuiltBPBulletProofFTPServer | getschema | invoke ASimSchemaTester('Authentication')
-   ````
-
-   ````kusto
-   ASimAuthenticationBuiltBPBulletProofFTPServer | limit 1000 | invoke ASimDataTester('Authentication')
-   ````
-
-   For the two file parsers, use `'FileEvent'`.
-
-4. **ASIM finds the parsers.** Each of these should return rows:
-
-   ````kusto
-   _Im_Authentication(starttime=ago(1d), endtime=now(), eventresult='Failure') | where EventVendor == 'BuiltBP'
-   ````
-
-   ````kusto
-   _Im_FileEvent(starttime=ago(1d), endtime=now(), eventtype_in=dynamic(['FileCreated'])) | where EventVendor == 'BuiltBP'
-   ````
-
-5. **How late events arrive.** The analytics rules allow for a delay, so check the real one:
-
-   ````kusto
-   BPFTPEvents
-   | where TimeGenerated > ago(7d)
-   | extend DelaySeconds = (IngestionTime - TimeGenerated) / 1s
-   | summarize percentiles(DelaySeconds, 50, 95, 99), max(DelaySeconds) by Computer
-   ````
-
-Microsoft keeps the list of vendor and product names that ASIM parsers may use. "BuiltBP" and "BulletProof FTP Server" are not on it yet, so ask for them before offering these parsers to Microsoft's repository.
+For every change, [`tests/test_sentinel_parsers.py`](../../tests/test_sentinel_parsers.py) also runs the published queries on the [samples](../../samples/) and on made-up events. It uses [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.

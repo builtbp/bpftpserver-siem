@@ -1,0 +1,120 @@
+name: Elastic recipe
+
+# Follows elastic/README.md from start to finish on a new Windows machine: installs the BulletProof
+# FTP Server build that customers can download, makes real traffic, collects the events with
+# Winlogbeat, and compares every search with the Windows log. All of it, the server and
+# Elasticsearch included, is on one throwaway machine.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "elastic/**"
+      - "sigma/**"
+      - "tests/recipe/**"
+      - ".github/workflows/elastic-recipe.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elastic-recipe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recipe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      # The trial of this beta has FTPS and SFTP turned off. Use "FTP FTPS SFTP" with a build that has them on.
+      RECIPE_PROTOCOLS: FTP
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+
+      - name: Install the BulletProof FTP Server build customers can download
+        run: tests/recipe/install_server.ps1
+
+      # A copy in another folder writes its values without names, as an earlier build would.
+      - name: Events without names, before Winlogbeat is installed
+        timeout-minutes: 5
+        env:
+          BPFTP_SKIP_ELEVATION: "1"
+        run: |
+          Copy-Item $env:SERVER_DIR C:\recipe\copy -Recurse
+          tests/recipe/start_server.ps1 -Dir C:\recipe\copy
+          python tests/recipe/traffic.py protocols
+          if ($LASTEXITCODE) { exit 1 }
+          Stop-Process -Name bpftpserver -Force
+
+      - name: Start Elasticsearch
+        timeout-minutes: 12
+        run: tests/recipe/install_elastic.ps1
+      - name: README steps 2 to 4, the API keys, Winlogbeat and its keystore
+        timeout-minutes: 5
+        run: tests/recipe/install_winlogbeat.ps1
+      - name: README step 5, commands to run
+        run: python tests/recipe/elastic.py commands C:\recipe\step5.ps1
+      - name: README step 5, set up the index and start the service
+        timeout-minutes: 5
+        shell: powershell
+        working-directory: C:\Program Files\Winlogbeat
+        run: |
+          powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item -Recurse C:\recipe\keystore
+
+      - name: The installed server, a little of everything, then traffic above the limits
+        timeout-minutes: 12
+        run: |
+          tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR
+          python tests/recipe/traffic.py protocols
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/recipe/traffic.py limits
+          if ($LASTEXITCODE) { exit 1 }
+          Stop-Process -Name bpftpserver -Force
+      - name: Events this build cannot cause
+        run: tests/recipe/write_events.ps1
+      # This sets the clock far ahead, and Winlogbeat skips events older than three days. So wait first
+      # until Winlogbeat has sent everything.
+      - name: Limited mode, after the end of the trial
+        timeout-minutes: 8
+        run: |
+          tests/recipe/list_events.ps1
+          python tests/recipe/elastic.py wait C:\recipe
+          if ($LASTEXITCODE) { exit 1 }
+          tests/recipe/end_trial.ps1 -Dir $env:SERVER_DIR
+
+      - name: Events in the Windows log
+        run: tests/recipe/list_events.ps1
+      - name: Compare Elasticsearch with the Windows log
+        timeout-minutes: 6
+        run: python tests/recipe/elastic.py check C:\recipe
+
+      # One event per line, as XML. All made up: a throwaway machine, loopback addresses and test accounts.
+      - name: Keep the server's events
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: events
+          path: C:\recipe\events.xml
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1
+      - name: Keep the picture of the screen
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: screen
+          path: C:\recipe\screen.png
+          if-no-files-found: ignore
