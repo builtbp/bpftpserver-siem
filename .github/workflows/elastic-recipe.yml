@@ -215,5 +215,5 @@ jobs:
       - name: What went wrong
         if: failure()
         run: |
-          sudo journalctl -u filebeat --no-pager | tail -n 40 | cut -c 1-400
-          docker logs elasticsearch 2>&1 | tail -n 40 | cut -c 1-400
+          systemctl status filebeat --no-pager || true
+          sudo sh -c 'tail -n 40 /var/log/filebeat/*' | cut -c 1-400

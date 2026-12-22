@@ -11,12 +11,24 @@ import re
 import socket
 import ssl
 import sys
+import time
+
+
+def connect(host, port, attempts=12):
+    """The server tries again every 5 seconds while the collector does not answer. This does so for a minute."""
+    try:
+        return socket.create_connection((host, port), timeout=30)
+    except OSError:
+        if attempts == 1:
+            raise
+        time.sleep(5)
+        return connect(host, port, attempts - 1)
 
 
 def send(host, port, fingerprint, messages):
     context = ssl.create_default_context()
     context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # the fingerprint says more than a name
-    with socket.create_connection((host, int(port)), timeout=30) as plain, context.wrap_socket(plain) as connection:
+    with connect(host, int(port)) as plain, context.wrap_socket(plain) as connection:
         found = hashlib.sha256(connection.getpeercert(binary_form=True)).hexdigest()
         if found != re.sub("[^0-9a-f]", "", fingerprint.lower()):
             raise SystemExit("the collector has another certificate: " + found)
