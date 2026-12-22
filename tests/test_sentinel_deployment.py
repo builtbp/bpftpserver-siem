@@ -60,8 +60,9 @@ def evaluate(template, given):
         "replace": lambda text, old, new: text.replace(old, new),
         "resourceId": resource_id,
         "take": lambda text, length: text[:length],
+        "trim": str.strip,
         "uniqueString": lambda *parts: hashlib.sha256("-".join(parts).encode()).hexdigest()[:13],  # Azure's has 13 characters too.
-        "variables": lambda name: template["variables"][name],
+        "variables": lambda name: value(template["variables"][name]),
     }
 
     def value(item):
@@ -200,9 +201,10 @@ class Template(unittest.TestCase):
 
     def test_without_a_time_zone_the_rule_about_working_hours_is_left_alone(self):
         """It must not be in the deployment at all. Installed switched off, it would switch off the rule of a customer who has one."""
-        rules = [r["name"] for r in deployed(workspace="example-workspace") if r["type"] == RULE]
-        self.assertEqual({r["name"] for r in self.rules} - set(rules), {build_azuredeploy.HOURS_RULE})
-        self.assertEqual(len(rules), 10)
+        for given in ({}, {"workingTimeZone": "  "}, {"workingTimeZone": "''"}):
+            rules = [r["name"] for r in deployed(workspace="example-workspace", **given) if r["type"] == RULE]
+            self.assertEqual({r["name"] for r in self.rules} - set(rules), {build_azuredeploy.HOURS_RULE}, given)
+            self.assertEqual(len(rules), 10)
 
     def test_working_hours(self):
         def first_lines(**given):
@@ -212,7 +214,9 @@ class Template(unittest.TestCase):
             return [line for line in query[:-len(TEMPLATE["variables"]["restOfTheHoursQuery"])].splitlines() if not line.startswith("//")]
         self.assertEqual(first_lines(workingTimeZone="America/New_York", workingHoursStart="22:00", workingHoursEnd="06:30", workingDays="Sunday to Thursday"), [
             "let TimeZone = 'America/New_York';", "let Start = time(22:00);", "let End = time(06:30);", "let Days = dynamic([0, 1, 2, 3, 4]);"])
-        self.assertEqual(first_lines(workingTimeZone="'Europe/Berlin'")[0], "let TimeZone = 'Europe/Berlin';")  # Somebody copies the quotes too.
+        for typed in ("'Europe/Berlin'", " Europe/Berlin ", "Europe\\Berlin", "Europe/Berlin\\"):  # Somebody copies the quotes too.
+            line = first_lines(workingTimeZone=typed)[0]
+            self.assertEqual(line, "let TimeZone = 'Europe/Berlin%s';" % ("/" if typed.endswith("\\") else ""), typed)
         names = "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split()
         for days in TEMPLATE["parameters"]["workingDays"]["allowedValues"]:
             first, _, last = ("Sunday to Saturday" if days == "Every day" else days).partition(" to ")
