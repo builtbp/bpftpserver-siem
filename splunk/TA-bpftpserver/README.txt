@@ -1,10 +1,11 @@
 BulletProof FTP Server Add-on
-Version 0.2.0
+Version 0.3.0
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
 uploaded, downloaded or deleted, why a login failed, and what an administrator
-changed. It also maps the events to the Splunk Common Information Model (CIM).
+changed. It has a dashboard, and it maps the events to the Splunk Common
+Information Model (CIM).
 
 BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows:
 https://bpftpserver.com/
@@ -39,8 +40,8 @@ Installation
        whitelist1 = $XmlRegex="<Provider Name=[\x27\x22]BulletProof FTP Server[\x27\x22]"
        index = bpftpserver
 
-  4. Install this add-on on your search heads: Apps, Manage Apps, Install app
-     from file. Indexers and forwarders do not need it.
+  4. Install this add-on on your search heads: Apps, Manage, Install App From
+     File. Indexers and forwarders do not need it.
 
 The same steps with more detail: https://bpftpserver.com/docs/siem/splunk
 
@@ -56,6 +57,15 @@ this event type:
 
 
 How to use it
+
+The dashboard shows logins, failed logins by address, password sprays, bans,
+downloads by account, deleted and renamed files, admin changes and errors. Open
+Search & Reporting, Dashboards, change the filter "This app's" to "All", and
+select "BulletProof FTP Server". Its address is /app/search/bpftpserver.
+
+To change the dashboard, make a copy (Actions, Clone dashboard) and change that.
+A changed original stays as it is when you install a newer version of the
+add-on.
 
 This search lists the Event IDs that have arrived:
 
@@ -100,6 +110,9 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.3.0
+  - A dashboard.
 
 0.2.0
   - Admin changes (event 8001) have their own fields: account, machine, origin,

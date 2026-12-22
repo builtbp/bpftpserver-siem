@@ -2,7 +2,7 @@
 
 Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarder. The add-on gives every value a field name.
 
-> **Tested from start to finish.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 4 below, makes FTP traffic, and runs every search on this page and in [`searches/detections.spl`](searches/detections.spl). It compares each value and each search result with the Windows log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
+> **Tested from start to finish.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 4 below, makes FTP traffic, and runs every search on this page, in the dashboard and in [`searches/detections.spl`](searches/detections.spl). It compares each value and each search result with the Windows log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5.
 > - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002) and an admin change (8001). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
@@ -11,7 +11,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 | Path | What it is | Where it goes |
 | --- | --- | --- |
 | [`forwarder/inputs.conf`](forwarder/inputs.conf) | Collects only this server's events, as XML | Universal Forwarder on the FTP server |
-| [`TA-bpftpserver/`](TA-bpftpserver/) | Add-on: fields, event types and tags | Search heads |
+| [`TA-bpftpserver/`](TA-bpftpserver/) | Add-on: fields, event types, tags and the [dashboard](#dashboard) | Search heads |
 | [`searches/detections.spl`](searches/detections.spl) | The [Sigma rules](../sigma/) as Splunk searches | Saved searches or alerts |
 
 ## Set it up
@@ -30,8 +30,20 @@ defaultGroup = splunk
 server = SPLUNK-HOST:9997
 ```
 
-4. On your search heads install the add-on: **Apps > Manage Apps > Install app from file**. `python3 tools/package_splunk_ta.py` builds the package `dist/TA-bpftpserver-<version>.tgz`. You can also copy the folder `TA-bpftpserver` to `etc/apps/`. It is not on [Splunkbase](SPLUNKBASE.md) yet.
+4. On your search heads install the add-on: **Apps > Manage > Install App From File**. `python3 tools/package_splunk_ta.py` builds the package `dist/TA-bpftpserver-<version>.tgz`. You can also copy the folder `TA-bpftpserver` to `etc/apps/`. It is not on [Splunkbase](SPLUNKBASE.md) yet.
 5. Search `index=bpftpserver eventtype=bpftp_events | stats count by bpftp_event_id`. It lists the Event IDs that have arrived.
+
+## Dashboard
+
+The add-on has a dashboard. In **Search & Reporting > Dashboards** change the filter **This app's** to **All**, and select **BulletProof FTP Server**. Or open `/app/search/bpftpserver` on your Splunk Web address.
+
+![The dashboard in Splunk's light theme: the numbers of logins, failed logins, uploads, downloads and refused connections, a chart of logins and failed logins per half hour, and tables with failed logins by address, a password spray and the bans](screenshots/dashboard-light.png)
+
+![The lower half in the dark theme: a chart of megabytes downloaded by account, and tables with deleted and renamed files, admin changes, and license problems and errors](screenshots/dashboard-dark-2.png)
+
+- The pictures show made-up events in Splunk Enterprise 10.6.2.5. [`screenshots/`](screenshots/) has both halves in both themes.
+- **Failed logins** leaves out refused SSH keys: many SFTP clients offer several keys before the right one.
+- To change the dashboard, for example to the dark theme, open it, select **Actions > Clone dashboard** and change the copy. A changed original stays as it is when you install a newer version of the add-on.
 
 ## Fields
 
