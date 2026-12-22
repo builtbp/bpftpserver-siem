@@ -17,20 +17,7 @@ $sig = Get-AuthenticodeSignature $setup
 "Signature: $($sig.Status), signed by $($sig.SignerCertificate.GetNameInfo('SimpleName', $false))"
 if ($sig.Status -ne 'Valid') { throw 'the installer is not validly signed' }
 
-# GitHub's image lets ordinary users change some system folders, and Setup refuses to install below
-# such a folder. Take those rights away again, as on a normal Windows.
-$admins = 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-0', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
-$change = [Security.AccessControl.FileSystemRights]'Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
-foreach ($folder in 'C:', ${env:ProgramFiles(x86)}) {
-    $acl = [IO.DirectoryInfo]::new($folder).GetAccessControl('Access')
-    $loose = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) |
-               Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $admins -and ($_.FileSystemRights -band $change) })
-    foreach ($rule in $loose) {
-        [void]$acl.RemoveAccessRuleSpecific($rule)
-        "Folder rights: $folder no longer gives $($rule.IdentityReference.Translate([Security.Principal.NTAccount]).Value) '$($rule.FileSystemRights)'"
-    }
-    if ($loose) { [IO.DirectoryInfo]::new($folder).SetAccessControl($acl) } else { "Folder rights: $folder is fine" }
-}
+& "$PSScriptRootdmin_only.ps1" -Folder "$env:SystemDrive\", ${env:ProgramFiles(x86)}
 
 # This copy never asks the live site for updates.
 Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n127.0.0.1 bpftpserver.com www.bpftpserver.com beta.bpftpserver.com"
