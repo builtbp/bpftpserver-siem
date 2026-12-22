@@ -24,6 +24,10 @@ import elastic
 from elastic import REPO
 
 EVENTS = "index=bpftpserver eventtype=bpftp_events "
+COLUMNS = ("_time _raw host bpftp_* action user src session_id object_path file_path file_name bytes reason "
+           "authentication_method")
+# bpftp_p1 to bpftp_p10 are the values before the add-on names them, and bpftp_computer is for "dest".
+NOT_COMPARED = re.compile(r"_|host$|bpftp_(p\d+|computer)$")
 MESSAGES = (0, 1000, 5002, 6010, 6011)
 CHANGES = {"added": "created", "changed": "modified", "removed": "deleted"}
 ACTIONS = {2002: "success", 2003: "failure", 3002: "created", 3003: "failure", 3012: "success", 3013: "failure",
@@ -170,92 +174,93 @@ def wanted_rows(events):
 
 # The comparison ----------------------------------------------------------------------------------
 
-def arrived(wanted):
+def arrived(wanted, events=EVENTS):
     """Waits until a search can read this many events, or for 4 minutes. Gives the number of them.
 
     count(_raw) reads every event. A plain count can have the newest events half a minute before a search can read them.
     """
     end = time.monotonic() + 240
     while True:
-        count = int(table(EVENTS + "| stats count(_raw)")[0][0])
+        count = int(table(events + "| stats count(_raw)")[0][0])
         if count >= wanted or time.monotonic() > end:
             return count
         time.sleep(5)
 
 
-def check(folder):
-    folder, failed = pathlib.Path(folder), []
+class Report(elastic.Report):
+    """Also compares the rows of a search, and the fields of the events."""
 
-    def report(name, good, detail=""):
-        print("%s  %s%s" % ("PASS" if good else "FAIL", name, "" if not detail else ": " + detail))
-        if not good:
-            failed.append(name)
-
-    def compare(name, got, wanted):
+    def rows(self, name, got, wanted):
         got, wanted = sorted(got, key=str), sorted(wanted, key=str)
-        report(name, bool(wanted) and got == wanted, "%d rows" % len(got))
+        self(name, bool(wanted) and got == wanted, "%d rows" % len(got))
         if got != wanted:
             print("      expected %s\n      got      %s" % ([r for r in wanted if r not in got][:4], [r for r in got if r not in wanted][:4]))
 
+    def values(self, found, wanted):
+        """Compares the time and the fields of each event: a row of Splunk, and (time, fields)."""
+        shown = {key: {name: text for name, text in row.items() if not NOT_COMPARED.match(name)} for key, row in found.items()}
+        differ = [(fields, shown[key]) for key, (_, fields) in wanted.items() if key in shown and shown[key] != fields]
+        for want, got in differ[:3]:
+            print("      Event ID %s: %s" % (want.get("bpftp_event_id"), {n: (want.get(n), got.get(n)) for n in {**want, **got} if want.get(n) != got.get(n)}))
+        self("every field has its value", not differ, "%d events differ" % len(differ) if differ else "")
+        late = [(found[key]["_time"], when) for key, (when, _) in wanted.items() if key in found and moment(found[key]["_time"]) != when]
+        self("every event has its time", not late, "%s instead of %s" % late[0] if late else "")
+
+    def searches(self, events):
+        """Runs every search of the README, the dashboard and the detections."""
+        ids = collections.Counter(e.id for e in events)
+        for column, expected in ("eventtype", EVENT_TYPES), ("tag", TAGS):
+            got = table(EVENTS + "| stats count by %s bpftp_event_id | table %s bpftp_event_id count" % (column, column))
+            self.rows(column + "s", [row for row in got if row[0] in expected],
+                      [(name, str(i), str(ids[i])) for name, wanted in expected.items() for i in wanted if ids[i]])
+
+        readme = (REPO / "splunk/README.md").read_text(encoding="utf-8")
+        wanted, on_dashboard = wanted_rows(events)
+        searches = re.findall(r"^``` (.*?) ```\n(.*?)(?=^```|\Z)", re.search(r"^````spl$(.*?)^````$", readme, re.M | re.S).group(1), re.M | re.S)
+        assert len(searches) == len(wanted), "every search in splunk/README.md needs its expected rows here"
+        for title, text in searches:
+            if "now()" in text:  # as if it was run a little before the 15 minutes are over, and then after
+                last = max(e.time for e in events if e.id == 8004).timestamp()
+                early, text = [text.replace("now()", "%f" % (last + 60 * minutes)) for minutes in (14, 16)]
+                self("README.md, %s, before that" % title.split(".")[0], not table(early))
+            self.rows("README.md, " + title.split(".")[0], table(text), next(rows for start, rows in wanted.items() if title.startswith(start)))
+
+        # The dashboard as Splunk has it.
+        view = call("/servicesNS/nobody/TA-bpftpserver/data/ui/views/bpftpserver?output_mode=json")["entry"][0]["content"]["eai:data"]
+        sources = json.loads(ET.fromstring(view).findtext("definition"))["dataSources"].values()
+        assert {source["name"] for source in sources} == set(on_dashboard), "every search of the dashboard needs its expected rows here"
+        for source in sources:
+            name, text = source["name"], source["options"]["query"]
+            if name == "logins":  # the time range decides how many columns the chart has, so only the sums are compared
+                text += ' | stats sum("Logins") sum("Failed logins")'
+            self.rows("dashboard, " + name, table(text), on_dashboard[name])
+
+        # The Sigma queries, in file order. Those without a limit give whole events, so only their number is compared.
+        wanted = elastic.expected(events)[1]
+        queries = re.findall(r"^eventtype=.*?(?=^eventtype=|^```|\Z)", (REPO / "splunk/searches/detections.spl").read_text(encoding="utf-8"), re.M | re.S)
+        assert len(queries) == len(wanted), "every query in detections.spl needs its expected rows here"
+        for query, rows in zip(queries, wanted):
+            name = "detections.spl, Event ID " + re.search(r"bpftp_event_id(?:=| IN )(\S+(?: \d+\))?)", query).group(1)
+            if isinstance(rows, int):
+                got = len(run(query)[1])
+                self(name, got == rows > 0, "%d events" % got)
+            else:  # (count, time, values) as (time, values, count); "stats by" leaves out events without the value
+                self.rows(name, table(query), [row[1:] + (str(row[0]),) for row in rows if None not in row])
+
+
+def check(folder):
+    report, folder = Report(), pathlib.Path(folder)
     events = elastic.windows_events(folder, elastic.contract(folder))
     arrived(len(events))
-    names = {"action", "user", "src", "session_id", "object_path", "file_path", "file_name", "bytes", "reason", "authentication_method"}
-    rows = run(EVENTS + "| table _time _raw bpftp_* " + " ".join(sorted(names)))[1]
+    rows = run(EVENTS + "| table " + COLUMNS)[1]
     found = {re.search(r"<EventRecordID>(\d+)<", row["_raw"]).group(1): row for row in rows}
     report("every event arrived once", len(rows) == len(found) and set(found) == {e.record for e in events},
            "%d in Windows, %d in Splunk" % (len(events), len(rows)))
     for e in [e for e in events if e.record not in found][:5]:
         print("      not in Splunk: Event ID %d of %s" % (e.id, e.time))
-    # bpftp_p1 to bpftp_p10 are the values before the add-on names them, and bpftp_computer is for "dest".
-    shown = {record: {n: text for n, text in row.items() if n in names or re.match(r"bpftp_(?!p\d+$|computer$)", n)} for record, row in found.items()}
-    differ = [e for e in events if e.record in shown and shown[e.record] != fields(e)]
-    for e in differ[:3]:
-        wanted, got = fields(e), shown[e.record]
-        print("      Event ID %d: %s" % (e.id, {n: (wanted.get(n), got.get(n)) for n in {**wanted, **got} if wanted.get(n) != got.get(n)}))
-    report("every field has its value", not differ, "%d events differ" % len(differ) if differ else "")
-    late = [e for e in events if e.record in found and moment(found[e.record]["_time"]) != e.time]
-    report("every event has its time", not late, "%s instead of %s" % (found[late[0].record]["_time"], late[0].time) if late else "")
-
-    for column, expected in ("eventtype", EVENT_TYPES), ("tag", TAGS):
-        got = table(EVENTS + "| stats count by %s bpftp_event_id | table %s bpftp_event_id count" % (column, column))
-        ids = collections.Counter(e.id for e in events)
-        compare(column + "s", [row for row in got if row[0] in expected],
-                [(name, str(i), str(ids[i])) for name, wanted in expected.items() for i in wanted if ids[i]])
-
-    readme = (REPO / "splunk/README.md").read_text(encoding="utf-8")
-    wanted, on_dashboard = wanted_rows(events)
-    searches = re.findall(r"^``` (.*?) ```\n(.*?)(?=^```|\Z)", re.search(r"^````spl$(.*?)^````$", readme, re.M | re.S).group(1), re.M | re.S)
-    assert len(searches) == len(wanted), "every search in splunk/README.md needs its expected rows here"
-    for title, text in searches:
-        if "now()" in text:  # as if it was run a little before the 15 minutes are over, and then after
-            last = max(e.time for e in events if e.id == 8004).timestamp()
-            early, text = [text.replace("now()", "%f" % (last + 60 * minutes)) for minutes in (14, 16)]
-            report("README.md, %s, before that" % title.split(".")[0], not table(early))
-        compare("README.md, " + title.split(".")[0], table(text), next(rows for start, rows in wanted.items() if title.startswith(start)))
-
-    # The dashboard as Splunk has it.
-    view = call("/servicesNS/nobody/TA-bpftpserver/data/ui/views/bpftpserver?output_mode=json")["entry"][0]["content"]["eai:data"]
-    sources = json.loads(ET.fromstring(view).findtext("definition"))["dataSources"].values()
-    assert {source["name"] for source in sources} == set(on_dashboard), "every search of the dashboard needs its expected rows here"
-    for source in sources:
-        name, text = source["name"], source["options"]["query"]
-        if name == "logins":  # the time range decides how many columns the chart has, so only the sums are compared
-            text += ' | stats sum("Logins") sum("Failed logins")'
-        compare("dashboard, " + name, table(text), on_dashboard[name])
-
-    # The Sigma queries, in file order. Those without a limit give whole events, so only their number is compared.
-    wanted = elastic.expected(events)[1]
-    queries = re.findall(r"^eventtype=.*?(?=^eventtype=|^```|\Z)", (REPO / "splunk/searches/detections.spl").read_text(encoding="utf-8"), re.M | re.S)
-    assert len(queries) == len(wanted), "every query in detections.spl needs its expected rows here"
-    for query, rows in zip(queries, wanted):
-        name = "detections.spl, Event ID " + re.search(r"bpftp_event_id(?:=| IN )(\S+(?: \d+\))?)", query).group(1)
-        if isinstance(rows, int):
-            got = len(run(query)[1])
-            report(name, got == rows > 0, "%d events" % got)
-        else:  # (count, time, values) as (time, values, count); "stats by" leaves out events without the value
-            compare(name, table(query), [row[1:] + (str(row[0]),) for row in rows if None not in row])
-    print("%d checks failed" % len(failed) if failed else "Every check passed")
-    return 1 if failed else 0
+    report.values(found, {e.record: (e.time, fields(e)) for e in events})
+    report.searches(events)
+    return report.end()
 
 
 if __name__ == "__main__":

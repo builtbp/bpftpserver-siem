@@ -1,15 +1,18 @@
 name: Splunk recipe
 
-# Follows splunk/README.md from start to finish on a new Windows machine. It installs the BulletProof FTP
-# Server build that customers can download, makes real traffic, collects the events with a Universal
-# Forwarder, and compares every field and every search with the Windows log. All of it, Splunk Enterprise
-# with its trial license included, is on one throwaway machine.
+# splunk: follows splunk/README.md from start to finish on a new Windows machine. It installs the
+# BulletProof FTP Server build that customers can download, makes real traffic, collects the events with
+# a Universal Forwarder, and compares every field and every search with the Windows log.
+# json-log: follows splunk/json-log/README.md. No build that customers can download writes the JSON log
+# yet, so a script writes the samples to it as the server does.
+# All of a job, Splunk Enterprise with its trial license included, is on one throwaway machine.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - "splunk/**"
       - "sigma/**"
+      - "samples/json-log/**"
       - "tools/package_splunk_ta.py"
       - "tests/recipe/**"
       - ".github/workflows/splunk-recipe.yml"
@@ -20,6 +23,9 @@ permissions:
 concurrency:
   group: splunk-recipe-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8 # a check that fails can print a name that the console of Windows does not know
 
 jobs:
   splunk:
@@ -98,3 +104,36 @@ jobs:
           name: splunk-screen
           path: C:\recipe\screen.png
           if-no-files-found: ignore
+
+  json-log:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      # Where the server keeps its log, as in splunk/json-log/inputs.conf.
+      LOG_FOLDER: C:\ProgramData\BulletProof Software\BulletProof FTP Server
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: A log before the forwarder is installed, and the server's list of admin changes
+        run: |
+          tests/recipe/write_json_log.ps1 -Lines samples/json-log/basic-lines.jsonl -Folder $env:LOG_FOLDER -Part 20
+          Set-Content "$env:LOG_FOLDER\bpftpserver-admin-audit.jsonl" '{"time":"2026-11-29T14:00:00.000Z","action":"must stay here"}'
+      - name: README steps 2 to 4, Splunk Enterprise, the add-on and the Universal Forwarder
+        timeout-minutes: 25
+        run: tests/recipe/install_splunk.ps1 -Inputs splunk\json-log\inputs.conf
+      - name: The rest of the log, while the forwarder reads it
+        run: |
+          foreach ($name in 'detection-traffic', 'odd-lines') {
+            tests/recipe/write_json_log.ps1 -Lines samples/json-log/$name.jsonl -Folder $env:LOG_FOLDER -Part 50
+          }
+      - name: Compare Splunk with the log
+        timeout-minutes: 8
+        run: python tests/recipe/splunk_json.py check samples/json-log
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1

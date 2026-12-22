@@ -5,6 +5,7 @@ other. A field that is missing is NULL (None here), with Splunk's rules for it: 
 with NULL is NULL, and if() and case() treat a NULL condition as false.
 """
 
+import json
 import re
 
 TOKEN = re.compile(r'\s*(?:(?P<text>"(?:[^"\\]|\\.)*")|(?P<number>\d+)|(?P<word>[A-Za-z_]\w*)|(?P<sign>==|!=|[(),.]))')
@@ -83,6 +84,17 @@ class Parser:
         return (value + "()", *arguments)
 
 
+def json_extract(text, path):
+    """The value at a path such as data.user_hash. NULL when it is not there, or when the text is not JSON."""
+    try:
+        value = json.loads(text)
+        for name in path.split("."):
+            value = value[name]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return value
+
+
 def evaluate(tree, fields):
     kind, *operands = tree
     if kind == "value":
@@ -129,6 +141,10 @@ def evaluate(tree, fields):
         return values[0].split(values[1])
     if kind == "mvindex()":
         return values[0][values[1]] if values[1] < len(values[0]) else None
+    if kind == "nullif()":
+        return None if values[0] == values[1] else values[0]
+    if kind == "json_extract()":
+        return json_extract(*values)
     if kind == "tonumber()":
         return int(values[0]) if re.fullmatch(r"-?\d+", values[0]) else None
     raise ValueError("unknown function: " + kind)

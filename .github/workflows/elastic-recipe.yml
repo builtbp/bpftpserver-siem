@@ -25,6 +25,9 @@ concurrency:
   group: elastic-recipe-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  PYTHONIOENCODING: utf-8 # a check that fails can print a name that the console of Windows does not know
+
 jobs:
   recipe:
     runs-on: windows-2022
