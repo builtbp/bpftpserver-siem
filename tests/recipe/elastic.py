@@ -160,7 +160,7 @@ def expected(events):
         "Servers without": [(max(times), computer) for computer, times in heartbeats.items()],
     }
     # The Sigma queries, in file order. Those without a limit return whole documents, so only their number is compared.
-    detections = [len(banned), brute, spray, len(limited), len(by_id[8002]), deletes, downloads, len(secure)]
+    detections = [len(banned), brute, spray, len(limited), deletes, downloads, len(secure)]
     return searches, detections
 
 

@@ -5,7 +5,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 > **Tested from start to finish.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 4 below, makes FTP traffic, and runs every search on this page, in the dashboard and in [`searches/detections.spl`](searches/detections.spl). It compares each value and each search result with the Windows log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5.
-> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002) and an admin change (8001). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
+> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8004). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - Not tested: Splunk Cloud Platform, and the Common Information Model fields and tags against a data model.
 
 | Path | What it is | Where it goes |
@@ -56,7 +56,7 @@ The server writes the values of each event in a fixed order, and the add-on name
 | `bpftp_client_ip`, `src` | Same | Client address. Empty for a ban (4015) and most SFTP errors (6002): there it is only in `bpftp_detail`. |
 | `bpftp_session`, `session_id` | Same | Connection, such as `[000006]`. The same in every event of one connection. |
 | `bpftp_path`, `object_path` | Same | File or folder. For a rename (3022), `old -> new`, also in `bpftp_path_from` and `bpftp_path_to`. |
-| `bpftp_detail` | Same | The server's log line for the event. It never holds a password. |
+| `bpftp_detail` | Same, and the state of a log (8002, 8003, 8004) | The server's log line for the event. It never holds a password. |
 | `bpftp_result` | Same | `success`, `denied`, `failure` or `aborted`. None for a notice. |
 | `bpftp_bytes`, `bytes` | Finished and aborted transfers (3002, 3003, 3012, 3013) | Size in bytes |
 | `file_path`, `file_name` | Uploads, deletes, renames and new folders (3002, 3021, 3022, 3023) | Full path and last part. For a rename, the new name. |
@@ -69,6 +69,10 @@ The server writes the values of each event in a fixed order, and the add-on name
 | `bpftp_page`, `bpftp_setting` | Admin change (8001) | Settings page, and the setting as `section/key`. For an account, `account/key`. |
 | `bpftp_change_action` | Admin change (8001) | `added`, `changed` or `removed` |
 | `bpftp_old_value`, `bpftp_new_value` | Admin change (8001) | The value before and after. A secret is `(hidden)`. |
+| `bpftp_output`, `bpftp_state` | State of a log (8002, 8003, 8004) | `text`, `json`, `eventlog` or `syslog`, and `working` or `failed` |
+| `bpftp_written`, `bpftp_waiting`, `bpftp_dropped` | Same | Lines written, waiting and lost since the server started |
+| `bpftp_lost`, `bpftp_duration_seconds`, `bpftp_reason` | A log stopped or works again (8002, 8003) | Lines lost this time, for how long, and why |
+| `bpftp_version` | Heartbeat (8004) | The server's version |
 | `action` | All | Changes: `created`, `modified` or `deleted`. Others: `success`, `failure` or `blocked`, and `unknown` for an event without a result. |
 
 Event types and data models: `bpftp_authentication` (Authentication: 2002, 2003), `bpftp_file_change` (Change and Endpoint Filesystem: 3002, 3021, 3022, 3023), `bpftp_admin_change` (Change: 8001), `bpftp_file_read` (Data Access: 3012) and `bpftp_access_denied` (4001 to 4016, no data model).
@@ -108,6 +112,16 @@ index=bpftpserver eventtype=bpftp_access_denied bpftp_event_id>=4010
 ``` Admin changes: who changed what ```
 index=bpftpserver eventtype=bpftp_admin_change
 | table _time, bpftp_admin_user, bpftp_origin, bpftp_setting, bpftp_change_action, bpftp_old_value, bpftp_new_value
+
+``` One of the server's logs stopped or lost lines (8002), or works again (8003) ```
+index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (8002, 8003)
+| table _time, dest, bpftp_event_id, bpftp_output, bpftp_lost, bpftp_detail
+
+``` Servers without a heartbeat for 15 minutes. There is one every 5 minutes. Search a day or more ```
+index=bpftpserver eventtype=bpftp_events bpftp_event_id=8004
+| stats latest(_time) as last_heartbeat by dest
+| where last_heartbeat < now() - 900
+| convert ctime(last_heartbeat)
 ````
 
 Connection numbers start again when the server restarts, so search for one within a short time range.

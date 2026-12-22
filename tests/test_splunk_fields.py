@@ -78,14 +78,23 @@ EXPECTED = {
         **ADMIN, "bpftp_origin": "local console", "bpftp_page": "Groups", "bpftp_setting": "R&D/HomeDir",
         "bpftp_change_action": "added", "bpftp_old_value": "(none)", "bpftp_new_value": '"C:\\ftp\\r&d"',
         "action": "created", "object": "R&D", "object_attrs": 'HomeDir="C:\\ftp\\r&d"', "object_category": "group"},
+    (8002, 0): {
+        "bpftp_detail": "Syslog stopped working at 2026-11-29 09:02:11 (connection refused). 12 records are waiting.",
+        "bpftp_output": "syslog", "bpftp_state": "failed", "bpftp_written": 8230, "bpftp_waiting": 12, "bpftp_dropped": 0,
+        "bpftp_lost": 0, "bpftp_duration_seconds": 64, "bpftp_reason": "connection refused", "action": "unknown", "severity": "high"},
+    (8004, 0): {
+        "bpftp_detail": "Heartbeat: Windows Event Log is working. Since the server started: 1234 written, 0 waiting, 0 lost. "
+                        "Version 2027.0.0.1.",
+        "bpftp_output": "eventlog", "bpftp_state": "working", "bpftp_written": 1234, "bpftp_waiting": 0, "bpftp_dropped": 0,
+        "bpftp_version": "2027.0.0.1", "action": "unknown", "severity": "informational"},
 }
 
 
 def add_on_fields(event, others=()):
-    """Every field of an event but the bpftp_p1 to bpftp_p9 helpers. "others" are fields it has from elsewhere."""
+    """Every field of an event but the bpftp_p1 to bpftp_p10 helpers. "others" are fields it has from elsewhere."""
     found = {**dict(others), **fields(EXTRACTS, event)}
     result = {**found, **{name: spl_eval.evaluate(tree, found) for name, tree in EVALS.items()}}
-    return {k: v for k, v in result.items() if v is not None and not re.fullmatch(r"bpftp_p\d", k)}
+    return {k: v for k, v in result.items() if v is not None and not re.fullmatch(r"bpftp_p\d+", k)}
 
 
 class SplunkFields(unittest.TestCase):

@@ -74,10 +74,11 @@ def fields(event):
     v, number = event.values, event.id
     if number in MESSAGES:
         found = {"bpftp_message": v.get("Message"), "action": "unknown"}
-    elif number == 8001:
-        names = {"User": "admin_user", "Action": "change_action", "OldValue": "old_value", "NewValue": "new_value"}
+    elif 8001 <= number <= 8004:
+        names = {"User": "admin_user", "Action": "change_action", "OldValue": "old_value", "NewValue": "new_value",
+                 "DurationSeconds": "duration_seconds"}
         found = {"bpftp_" + names.get(name, name.lower()): text for name, text in v.items()}
-        found.update(user=v["User"], action=CHANGES[v["Action"]])
+        found.update(user=v.get("User"), action=CHANGES.get(v.get("Action"), "unknown"))
     else:
         old, new = v["Path"].split(" -> ") if number == 3022 else (None, v.get("Path"))
         found = {
@@ -103,7 +104,7 @@ def wanted_rows(events):
     Splunk gives every value as text.
     """
     def rows(chosen, *names):
-        return [(e.time,) + tuple(str(e.id) if n == "id" else e.values.get(n) for n in names) for e in chosen]
+        return [(e.time,) + tuple({"id": str(e.id), "computer": e.computer}.get(n, e.values.get(n)) for n in names) for e in chosen]
 
     def of(*ids):
         return [e for e in events if e.id in ids]
@@ -124,6 +125,9 @@ def wanted_rows(events):
 
     def minute(when):
         return when.strftime("%Y-%m-%d %H:%M")
+
+    def ctime(when):  # as "convert ctime()" writes it
+        return when.strftime("%m/%d/%Y %H:%M:%S.%f")[:-3]
 
     sizes = [(key[0], sum(int(e.values.get("Bytes", 0)) for e in found), str(len(found))) for key, found in by(of(3012, 3013), "User")]
     failed = [e for e in of(2003) if e.values.get("Method") != "publickey"]
@@ -146,18 +150,20 @@ def wanted_rows(events):
         "admin": [(minute(e.time),) + tuple(e.values.get(n) for n in "User Origin Page Setting Action OldValue NewValue".split())
                   for e in newest(8001)],
         "problems": [(minute(e.time), str(e.id), e.values.get("ClientIP"), e.values.get("Message") or e.values.get("Detail"))
-                     for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 9001, 9002, 9004)],
+                     for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 9001, 9002, 9004)],
     }
     readme = {
         "Failed logins by address": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
                                             several(e.values["Protocol"] for e in found)) for key, found in by(of(2003), "ClientIP")],
-        "Who logged in": [key + (str(len(found)), max(e.time for e in found).strftime("%m/%d/%Y %H:%M:%S.%f")[:-3])
+        "Who logged in": [key + (str(len(found)), ctime(max(e.time for e in found)))
                           for key, found in by(of(2002), "User", "ClientIP")],
         "Bytes downloaded by user": [(user, str(size), files, str(round(size / 1024 ** 2, 1))) for user, size, files in sizes],
         "Everything one connection": rows([e for e in events if e.values.get("SessionID") == "[000006]"], "id", "User", "Path", "Detail"),
         "Deletes and renames": rows(of(3021, 3022), "User", "ClientIP", "id", "Path"),
         "Bans and refused": rows(of(*range(4010, 4017)), "id", "ClientIP", "Detail"),
         "Admin changes": rows(of(8001), "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
+        "One of the server's logs": rows(of(8002, 8003), "computer", "id", "Output", "Lost", "Detail"),
+        "Servers without": [(name, ctime(max(e.time for e in of(8004) if e.computer == name))) for name in {e.computer for e in of(8004)}],
     }
     return readme, dashboard
 
@@ -195,8 +201,8 @@ def check(folder):
     found = {re.search(r"<EventRecordID>(\d+)<", row["_raw"]).group(1): row for row in rows}
     report("every event arrived once", len(rows) == len(found) and set(found) == {e.record for e in events},
            "%d in Windows, %d in Splunk" % (len(events), len(rows)))
-    # bpftp_p1 to bpftp_p9 are the values before the add-on names them, and bpftp_computer is for "dest".
-    shown = {record: {n: text for n, text in row.items() if n in names or re.match(r"bpftp_(?!p\d$|computer$)", n)} for record, row in found.items()}
+    # bpftp_p1 to bpftp_p10 are the values before the add-on names them, and bpftp_computer is for "dest".
+    shown = {record: {n: text for n, text in row.items() if n in names or re.match(r"bpftp_(?!p\d+$|computer$)", n)} for record, row in found.items()}
     differ = [e for e in events if e.record in shown and shown[e.record] != fields(e)]
     for e in differ[:3]:
         wanted, got = fields(e), shown[e.record]
@@ -216,6 +222,10 @@ def check(folder):
     searches = re.findall(r"^``` (.*?) ```\n(.*?)(?=^```|\Z)", re.search(r"^````spl$(.*?)^````$", readme, re.M | re.S).group(1), re.M | re.S)
     assert len(searches) == len(wanted), "every search in splunk/README.md needs its expected rows here"
     for title, text in searches:
+        if "now()" in text:  # as if it was run a little before the 15 minutes are over, and then after
+            last = max(e.time for e in events if e.id == 8004).timestamp()
+            early, text = [text.replace("now()", "%f" % (last + 60 * minutes)) for minutes in (14, 16)]
+            report("README.md, %s, before that" % title.split(".")[0], not table(early))
         compare("README.md, " + title.split(".")[0], table(text), next(rows for start, rows in wanted.items() if title.startswith(start)))
 
     # The dashboard as Splunk has it.

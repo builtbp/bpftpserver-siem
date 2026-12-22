@@ -55,10 +55,10 @@ class SplunkExtractions(unittest.TestCase):
                 f = fields(self.pats, ev)
                 self.assertIn("bpftp_event_id", f, ev[:120])
                 self.assertEqual(f.get("bpftp_computer"), "ftp01.example.com")
-                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9}.get(f["bpftp_event_id"], 7)
+                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9, "8002": 10, "8003": 10, "8004": 10}.get(f["bpftp_event_id"], 7)
                 self.assertEqual(ev.count("<Data"), expected, ev[:120])
                 # Every value is captured, empty ones as "", and nothing after the last one.
-                captured = [i for i in range(1, 10) if "bpftp_p%d" % i in f]
+                captured = [i for i in range(1, 12) if "bpftp_p%d" % i in f]
                 self.assertEqual(captured, list(range(1, expected + 1)), f["bpftp_event_id"])
 
     def test_events_with_and_without_names_give_the_same_values(self):
@@ -69,7 +69,7 @@ class SplunkExtractions(unittest.TestCase):
         return fields(self.pats, next(e for e in events("basic-events.xml") if ">%s</EventID>" % event_id in e))
 
     def values(self, f):
-        return [f[k] for k in sorted(f) if re.fullmatch(r"bpftp_p\d", k)]
+        return [f["bpftp_p%d" % i] for i in range(1, 12) if "bpftp_p%d" % i in f]
 
     def test_login_failed_positions(self):
         self.assertEqual(self.values(self.one(2003)), [
@@ -84,6 +84,9 @@ class SplunkExtractions(unittest.TestCase):
     def test_admin_change_positions(self):
         self.assertEqual(self.values(self.one(8001)), [
             r"EXAMPLE\administrator", "FTP01", "local console", "console", "Connections", "FtpServer/Port", "changed", '"21"', '"2121"'])
+
+    def test_log_output_positions(self):
+        self.assertEqual(self.values(self.one(8004))[1:], ["eventlog", "working", "1234", "0", "0", "", "", "", "2027.0.0.1"])
 
     def test_message_has_one_value(self):
         self.assertEqual(self.values(self.one(5002)), [
@@ -156,7 +159,8 @@ class SplunkConfFiles(unittest.TestCase):
         base = re.search(r"^\[bpftp_events\]\n(?:#.*\n)*search = (.+)$", conf, re.M).group(1)
         self.assertIn("bpftp_event_id=*", base)
         # An event from another provider that mentions the name gets no event ID.
-        other = events("basic-events.xml")[-1].replace("<Provider Name='BulletProof FTP Server'", "<Provider Name='Some Other App'")
+        limited = next(e for e in events("basic-events.xml") if ">5002</EventID>" in e)
+        other = limited.replace("<Provider Name='BulletProof FTP Server'", "<Provider Name='Some Other App'")
         self.assertIn("BulletProof FTP Server", other)
         self.assertNotIn("bpftp_event_id", fields(load_extracts(), other))
 

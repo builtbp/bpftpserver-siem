@@ -318,7 +318,7 @@
       "type": "ds.search",
       "name": "problems",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id IN (5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 9001, 9002, 9004) | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval Text=coalesce(bpftp_message, bpftp_detail) | rename bpftp_event_id as \"Event ID\" bpftp_client_ip as Address | table Time \"Event ID\" Address Text"
+        "query": "eventtype=bpftp_events bpftp_event_id IN (5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 9001, 9002, 9004) | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval Text=coalesce(bpftp_message, bpftp_detail) | rename bpftp_event_id as \"Event ID\" bpftp_client_ip as Address | table Time \"Event ID\" Address Text"
       }
     }
   },
