@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
 import build_asim_parsers  # noqa: E402
 from kql_lite import KqlError, Table, Workspace, has, has_any_ipv4_prefix  # noqa: E402
 from offline_workspace import (  # noqa: E402
-    ACTIVITY, ADMIN_CHANGE, LOGIN_FAILED, MESSAGE_IDS, PARSERS, START, event, load_parser, open_workspace, sample_events)
+    MESSAGE_IDS, PARSERS, START, event, load_parser, names_for, open_workspace, sample_events)
 
 AUTHENTICATION = "AuthenticationBuiltBPBulletProofFTPServer"
 FILE_EVENT = "FileEventBuiltBPBulletProofFTPServer"
@@ -64,6 +64,7 @@ REAL_EVENTS = [
     (3012, ["alice", "198.51.100.23", "[000042]", "\\\\nas\\share\\orders.xml", "INFO: download finished of '\\\\nas\\share\\orders.xml'. Stats:" + STATS, "5000000000", "success"]),
     (3013, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\big.iso", "INFO: download aborted of 'D:\\FTP\\alice\\big.iso'. Stats:" + STATS, "0", "aborted"]),
     (3021, ["smith&jones", "198.51.100.25", "[000045]", "D:\\FTP\\R&D\\old.tmp", "INFO: request ALLOWED to delete the file 'D:\\FTP\\R&D\\old.tmp'.", "", "success"]),
+    (3021, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\Reports 2026\\", "INFO: request ALLOWED to delete the file 'D:\\FTP\\alice\\Reports 2026\\'.", "", "success"]),
     (3022, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\a.txt -> D:\\FTP\\alice\\b.txt", "INFO: request ALLOWED to rename file from 'D:\\FTP\\alice\\a.txt' to 'D:\\FTP\\alice\\b.txt'.", "", "success"]),
     (3023, ["CONTOSO\\carol", "198.51.100.26", "[000046]", "D:\\FTP\\new", "INFO: request ALLOWED to create folder 'D:\\FTP\\new'.", "", "success"]),
     (3024, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice", "INFO: request ALLOWED to change into 'D:\\FTP\\alice'.", "", "success"]),
@@ -79,7 +80,23 @@ REAL_EVENTS = [
     (5002, ["The license has expired. The server is running in limited mode."]),
     (6001, ["", "198.51.100.90", "[000048]", "", "TLS handshake failed: no shared cipher", "", "failure"]),
     (8001, ["CONTOSO\\admin", "FTP01", "remote desktop from PC7 192.0.2.15", "console", "Security", "Security/MaxAttempts", "changed", '"5"', '"10"']),
+    (8002, ["Syslog stopped working at 2026-11-29 14:02:39 (Connection refused). 12 records are waiting.",
+            "syslog", "failed", "910", "12", "0", "0", "60", "Connection refused", ""]),
+    (8002, ["JSON log stopped working at 2026-11-29 14:02:39 (There is not enough space on the disk). 3 records are lost so far.",
+            "json", "failed", "1842", "0", "3", "3", "41", "There is not enough space on the disk", ""]),
+    (8003, ["JSON log works again. It had stopped at 2026-11-29 14:02:39 for 4 minutes (There is not enough space on the disk). 7 records were lost.",
+            "json", "working", "1850", "0", "7", "7", "240", "There is not enough space on the disk", ""]),
+    (8002, ["Syslog: 12 records were lost when the server stopped (Connection refused).",
+            "syslog", "failed", "910", "0", "12", "12", "", "Connection refused", ""]),
+    (8004, ["Heartbeat: Windows Event Log is working. Since the server started: 482 written, 0 waiting, 0 lost. Version 2027.0.0.1.",
+            "eventlog", "working", "482", "0", "0", "", "", "", "2027.0.0.1"]),
 ]
+
+# The columns of BPFTPEvents that hold a value of an event. Without a value, a number is null and a text is empty.
+NUMBERS = ("Bytes", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds")
+VALUES = ("User", "ClientIP", "SessionID", "FilePath", "Detail", "Result", "Protocol", "Method",
+          "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue",
+          "Output", "State", "Reason", "Version", *NUMBERS)
 
 
 def real_rows(**form):
@@ -90,11 +107,8 @@ def named_columns(event_id, values):
     """What BPFTPEvents must return for these values, from the event contract."""
     if event_id in MESSAGE_IDS:
         return {"Detail": values[0]}
-    names = {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE}.get(event_id, ACTIVITY)
-    row = {("FilePath" if n == "Path" else n): v for n, v in zip(names, values)}
-    if "Bytes" in row:
-        row["Bytes"] = int(row["Bytes"]) if row["Bytes"] else None
-    return row
+    row = {("FilePath" if n == "Path" else n): v for n, v in zip(names_for(event_id), values)}
+    return {n: (int(v) if v else None) if n in NUMBERS else v for n, v in row.items()}
 
 
 class Interpreter(unittest.TestCase):
@@ -140,11 +154,10 @@ class EventsFunction(unittest.TestCase):
 
     def assert_row(self, row, event_id, values):
         expected = named_columns(event_id, values)
-        for column in ("User", "ClientIP", "SessionID", "FilePath", "Detail", "Bytes", "Result", "Protocol", "Method",
-                       "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"):
+        for column in VALUES:
             if column == "ClientIP" and event_id in (4011, 4015):
                 continue  # Can come from the text: see test_address_from_the_text_of_a_ban.
-            self.assertEqual(row[column], expected.get(column, None if column == "Bytes" else ""), (event_id, column))
+            self.assertEqual(row[column], expected.get(column, None if column in NUMBERS else ""), (event_id, column))
 
     def test_samples_read_the_same_as_with_an_xml_parser(self):
         for name in ("basic-events.xml", "detection-traffic.xml"):
@@ -165,19 +178,18 @@ class EventsFunction(unittest.TestCase):
         for name, form in FORMS.items():
             with self.subTest(name):
                 cases = []
-                for event_id, size in ((3024, 7), (2003, 8), (8001, 9), (1000, 1)):
+                for event_id in (3024, 2003, 8001, 8002, 1000):
+                    names = names_for(event_id)
                     for shift in range(len(HARD_VALUES)):
-                        values = [HARD_VALUES[(shift + i) % len(HARD_VALUES)] for i in range(size)]
-                        if event_id == 3024:
-                            values[5] = ""  # Bytes is a number.
-                        cases.append((event_id, values))
+                        values = [HARD_VALUES[(shift + i) % len(HARD_VALUES)] for i in range(len(names))]
+                        cases.append((event_id, ["" if n in NUMBERS else v for n, v in zip(names, values)]))
                 rows = open_workspace([event(i, v, **form) for i, v in cases]).query("BPFTPEvents").rows
                 for row, (event_id, values) in zip(rows, cases):
                     self.assert_row(row, event_id, values)
 
     def test_values_can_be_missing_at_the_end(self):
         for event_id, values in ((3012, ["alice", "198.51.100.23", "7", "/a", "text"]), (2003, ["bob", "203.0.113.7", "7", "", "why", "FTP", "password"]),
-                                 (3012, []), (8001, ["CONTOSO\\admin", "FTP01"])):
+                                 (3012, []), (8001, ["CONTOSO\\admin", "FTP01"]), (8002, ["Text log stopped working.", "text", "failed", "7"])):
             self.assert_row(open_workspace([event(event_id, values)]).query("BPFTPEvents").rows[0], event_id, values)
         # A value cut off in the middle, without its closing tag.
         row = event(3012, [], data="<EventData><Data Name=\"User\">alice</Data><Data Name=\"ClientIP\">198.51.1")
@@ -193,7 +205,8 @@ class EventsFunction(unittest.TestCase):
 
     def test_every_event_has_a_name(self):
         ids = [0, 1000, *range(2001, 2005), *range(3001, 3004), *range(3011, 3014), *range(3021, 3025), *range(4001, 4007),
-               *range(4010, 4017), 5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8001, *range(9001, 9005)]
+               *range(4010, 4017), 5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003,
+               *range(8001, 8005), *range(9001, 9005)]
         names = open_workspace([event(i, ["x", "y"]) for i in ids]).query("BPFTPEvents").column("Activity")
         self.assertFalse([n for n in names if not n or n.startswith("Event ")])
 
@@ -580,6 +593,18 @@ class FileEvents(unittest.TestCase):
             row = self.one(4003, path)
             self.assertEqual((row["EventType"], row["EventSubType"], row["EventOriginalType"]), expected + ("4003",), path)
 
+    def test_a_removed_folder(self):
+        """The server writes it as a deleted file, with a backslash at the end of the path."""
+        for event_id, path, expected in (
+                (3021, "D:\\FTP\\alice\\Reports 2026\\", ("FolderDeleted", "D:\\FTP\\alice\\Reports 2026", "Windows Local", "Reports 2026")),
+                (3021, "\\\\nas\\share\\new\\", ("FolderDeleted", "\\\\nas\\share\\new", "Windows Share", "new")),
+                (4003, "D:\\FTP\\new\\", ("FolderDeleted", "D:\\FTP\\new", "Windows Local", "new")),
+                (3021, "D:\\FTP\\old.tmp", ("FileDeleted", "D:\\FTP\\old.tmp", "Windows Local", "old.tmp")),
+                (3021, "\\", ("FileDeleted", "\\", "Windows Local", ""))):
+            row = self.one(event_id, path)
+            self.assertEqual((row["EventType"], row["TargetFilePath"], row["TargetFilePathType"], row["TargetFileName"]), expected, path)
+            self.assertEqual((row["EventSubType"], row["EventOriginalType"], row["FilePath"]), ("", str(event_id), expected[1]))
+
 
 class Filters(unittest.TestCase):
     """A filtering parser returns exactly the rows that its filter keeps from the unfiltered output."""
@@ -632,7 +657,7 @@ class Filters(unittest.TestCase):
 
     def test_types_and_results(self):
         self.check_list(AUTHENTICATION, "eventtype_in", ["Logon", "logoff", "Elevate"], lambda r, wanted: r["EventType"].lower() in [w.lower() for w in wanted])
-        self.check_list(FILE_EVENT, "eventtype_in", ["FileCreated", "filedeleted", "FileRenamed", "FileModified"],
+        self.check_list(FILE_EVENT, "eventtype_in", ["FileCreated", "filedeleted", "FolderDeleted", "FileRenamed", "FileModified"],
                         lambda r, wanted: r["EventType"].lower() in [w.lower() for w in wanted])
         self.check_list(AUTHENTICATION, "eventresultdetails_in", ["Incorrect key", "account expired", "Other"],
                         lambda r, wanted: r["EventResultDetails"].lower() in [w.lower() for w in wanted])
