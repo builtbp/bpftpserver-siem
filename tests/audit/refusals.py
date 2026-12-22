@@ -33,10 +33,11 @@ def login(user, source="127.0.0.1"):
 
 
 def refused(what, action, *args):
-    """Runs the action, which has to fail, and prints the server's answer."""
+    """Runs the action, which the server has to refuse, and prints its answer. Closing the connection is an answer too. Every
+    other error is one of the test: no server there, an address that this computer does not have, a timeout."""
     try:
         action(*args)
-    except (ftplib.Error, EOFError, OSError) as reply:
+    except (ftplib.Error, EOFError, ConnectionResetError, ConnectionAbortedError) as reply:
         print("%-46s %s" % (what, str(reply)[:3] if isinstance(reply, ftplib.Error) else "connection closed"))
     else:
         sys.exit("the server allowed this: " + what)

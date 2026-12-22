@@ -47,7 +47,7 @@ def stop(ftp, command, data=b""):
 
 
 def cut_off(ftp, command, data=b""):
-    """Starts a transfer and resets its data connection, as a network failure can."""
+    """Starts a transfer and resets its data connection, as a network failure can. The server has to answer with an error."""
     ftp.voidcmd("TYPE I")
     conn = ftp.transfercmd(command)
     if data:
@@ -58,9 +58,9 @@ def cut_off(ftp, command, data=b""):
     conn.close()
     try:
         ftp.voidresp()
-    except ftplib.all_errors as reply:
+    except ftplib.Error as reply:
         return str(reply)[:3]
-    return "completed"
+    sys.exit("the server answered that this transfer was complete: " + command)
 
 
 password = os.environ["RECIPE_PASSWORD"]
