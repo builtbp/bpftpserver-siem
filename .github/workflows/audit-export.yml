@@ -1,0 +1,78 @@
+name: Audit export
+
+# Follows the audit logging page of the documentation on a new Windows machine: installs the BulletProof
+# FTP Server build that customers can download, turns on the events that the page names, makes real FTP
+# traffic and has some of it refused, runs the two scripts of audit/, and compares their output with the
+# Windows log.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "audit/**"
+      - "tests/audit/**"
+      - "tests/recipe/install_server.ps1"
+      - "tests/recipe/start_server.ps1"
+      - "tests/recipe/recipe_settings.py"
+      - ".github/workflows/audit-export.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-export-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  export:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      # The trial of this beta has FTPS and SFTP turned off.
+      RECIPE_PROTOCOLS: FTP
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+
+      - name: Install the BulletProof FTP Server build customers can download
+        run: tests/recipe/install_server.ps1
+
+      # The recipe's settings have every row of the page except "Creating a new Folder/Directory".
+      - name: Turn on the events of the page, then real traffic
+        timeout-minutes: 8
+        run: |
+          tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR
+          Stop-Process -Name bpftpserver -Force
+          Start-Sleep 2
+          python tests/audit/set_setting.py C:\recipe\server\settings\bpftpserver.ini LogEventLog MakeDir=1
+          if ($LASTEXITCODE) { exit 1 }
+          tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR
+          python tests/audit/traffic.py
+          if ($LASTEXITCODE) { exit 1 }
+          Stop-Process -Name bpftpserver -Force
+
+      - name: Refused file actions, logins and connections
+        timeout-minutes: 8
+        run: tests/audit/refusals.ps1 -Dir $env:SERVER_DIR
+
+      - name: Count and export, Windows PowerShell 5.1
+        timeout-minutes: 3
+        shell: powershell
+        run: tests/audit/check.ps1
+      - name: Count and export, PowerShell 7
+        timeout-minutes: 3
+        run: tests/audit/check.ps1
+
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1

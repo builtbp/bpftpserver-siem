@@ -9,6 +9,7 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 > - **Elastic:** the [recipe](elastic/) is tested from start to finish with the server build you can download, for every change (the **Elastic recipe** check). The one for the [JSON Lines log](elastic/json-log/) is tested with a made-up log.
 > - **Splunk:** the [recipe](splunk/) is tested from start to finish with the server build you can download, for every change (the **Splunk recipe** check).
 > - **Microsoft Sentinel:** the install template, the parsers, the rules and the workbook's queries were tested in Microsoft Sentinel. No event has come through the Azure Monitor Agent yet. See [`sentinel/`](sentinel/).
+> - **Audit commands:** tested with the server build you can download, for every change (the **Audit export** check).
 > - **Sigma rules, samples and the add-on package:** checked for every change (the **Validate** check).
 
 ## What's here
@@ -19,6 +20,7 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 | [`sentinel/`](sentinel/) | Microsoft Sentinel parsers, also for ASIM, analytics rules and a workbook, and a [template](sentinel/DEPLOY.md) that installs them |
 | [`elastic/`](elastic/) | Winlogbeat settings, searches and detections in ES\|QL, a Kibana dashboard. [For the JSON Lines log](elastic/json-log/): Filebeat settings, an ingest pipeline, searches and detections |
 | [`sigma/`](sigma/) | Vendor-neutral [Sigma](https://sigmahq.io/) detection rules (brute force, password spray, mass download, mass delete, bans, license, TLS/SSH errors) and the pipelines that map them to Splunk and Elastic |
+| [`audit/`](audit/) | Commands that count the events and export them for an auditor |
 | [`samples/`](samples/) | Synthetic events and log lines, for testing parsers and rules |
 | [`tests/`](tests/), [`tools/`](tools/) | Tests, among them the [Elastic and Splunk recipes](tests/recipe/) on new Windows machines, and the scripts that generate samples and queries |
 
