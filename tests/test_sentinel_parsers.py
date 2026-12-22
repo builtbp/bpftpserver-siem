@@ -146,6 +146,8 @@ class Interpreter(unittest.TestCase):
         rows = [{"A": 3, "B": "x"}, {"A": 1, "B": "y"}, {"A": 2, "B": "y"}]
         found = Workspace({"T": Table(["A", "B"], rows)}).query("T | order by A asc | extend P = prev(A), Q = prev(B), D = A - prev(A)").rows
         self.assertEqual([(r["A"], r["P"], r["Q"], r["D"]) for r in found], [(1, None, "", None), (2, 1, "y", 1), (3, 2, "y", 1)])
+        found = Workspace({"T": Table(["A", "B"], rows)}).query("T | order by A asc | extend D = A - prev(A) | extend L = min_of(A, prev(D)), M = max_of(D, prev(D))").rows
+        self.assertEqual([(r["A"], r["D"], r["L"], r["M"]) for r in found], [(1, None, 1, None), (2, 1, 2, 1), (3, 1, 1, 1)])
 
     def test_percentiles(self):
         for values, expected in (([5], 5), ([1, 9], 1), ([9, 1, 2], 2), ([1, 2, 3, 9], 2), ([None, 4], 4), ([None], None)):

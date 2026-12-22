@@ -455,6 +455,7 @@ SCALARS = {
     "isnull": lambda v: v is None,
     "long": whole_number,
     "max_of": lambda *a: max((v for v in a if v is not None), default=None),
+    "min_of": lambda *a: min((v for v in a if v is not None), default=None),
     "not": lambda v: None if v is None else not v,
     "replace_strings": replace_strings,
     "split": lambda text, delimiter: text.split(delimiter),
@@ -560,7 +561,7 @@ class Workspace:
             return row[INGESTED]
         if name == "prev":
             if not env or PREVIOUS not in env[0]:
-                raise KqlError("prev() is supported in the extend that follows order by, and nowhere else")
+                raise KqlError("prev() is supported in an extend that follows order by, and nowhere else")
             before, column = env[0][PREVIOUS], args[0][1][1]
             return before[column] if before else "" if isinstance(row[column], str) else None
         if name in ("long", "int", "timespan") and args == [(None, ("name", "null"))]:
@@ -638,7 +639,7 @@ class Workspace:
         for r, before in zip(table.rows, [None] + table.rows):
             scope = [{PREVIOUS: before}] + env if table.ordered else env
             rows.append({**r, **{name: self.run(node, scope, r) for name, node in items}})
-        return Table(columns, rows)
+        return Table(columns, rows, ordered=table.ordered)
 
     def do_project(self, table, env, items):
         self.need(table, [node[1] for _, node in items if node[0] == "name"])

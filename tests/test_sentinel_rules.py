@@ -59,13 +59,14 @@ def run(rule, rows, first=START, late=5 * MINUTE, more=None):
     Microsoft Sentinel runs a query about five minutes after the time it is scheduled for. The query then sees the
     events of the look-back that have arrived by then ("late"), and now() is the scheduled time.
     """
-    workspace, found, now = open_workspace([]), [], first
+    workspace, found, now = open_workspace(rows), [], first
+    events = workspace.query("BPFTPEvents")  # Each run would read the same values, so they are read once.
     last = max(max(r[INGESTED], r["TimeGenerated"]) for r in rows) + (more or 3 * span(rule["queryFrequency"]))
     while now <= last:
-        visible = [r for r in rows if now - span(rule["queryPeriod"]) <= r["TimeGenerated"] <= now and r[INGESTED] <= now + late]
+        visible = [r for r in events.rows if now - span(rule["queryPeriod"]) <= r["TimeGenerated"] <= now and r["IngestionTime"] <= now + late]
         if visible:
             workspace.now = now
-            workspace.globals["Event"] = Table(EVENT_COLUMNS, visible)
+            workspace.globals["BPFTPEvents"] = Table(events.columns, visible)
             found += [(now, result) for result in workspace.query(rule["query"]).rows]
         now += span(rule["queryFrequency"])
     return found
@@ -426,6 +427,7 @@ class Heartbeats(unittest.TestCase):
     def test_each_silence_alerts(self):
         """The usual interval counts, not the average one: the night between the two did not make the second limit longer."""
         self.assertEqual(self.runs(self.beats(0, 60) + self.beats(660, 700)), [("ftp01", 95), ("ftp01", 735)])
+        self.assertEqual(self.runs(self.beats(0, 60) + self.beats(660, 660)), [("ftp01", 95), ("ftp01", 695)])
 
     def test_each_server_alerts(self):
         rows = self.beats(0, 60) + self.beats(0, 300, server="ftp02.example.com") + self.beats(2, 32, server="ftp03.example.com")
@@ -434,6 +436,18 @@ class Heartbeats(unittest.TestCase):
     def test_a_longer_interval_means_a_longer_limit(self):
         for every, last, alert in ((10, 100, 135), (11, 99, 135), (20, 100, 165), (60, 600, 785)):
             self.assertEqual(self.runs(self.beats(0, last, every)), [("ftp01", alert)], every)
+
+    def test_a_new_interval(self):
+        """Somebody changes it on a running server. To a longer one: two alerts, until two gaps show it. To a shorter one: the old limit for a while."""
+        self.assertEqual(self.runs(self.beats(0, 600) + self.beats(660, 1200, 60)), [("ftp01", 635), ("ftp01", 695), ("ftp01", 1385)])
+        self.assertEqual(self.runs(self.beats(0, 600) + self.beats(620, 1200, 20)), [("ftp01", 1265)])
+        for last, alert in ((630, 815), (660, 695), (900, 935)):
+            self.assertEqual(self.runs(self.beats(0, 600, 60) + self.beats(605, last)), [("ftp01", alert)], last)
+
+    def test_a_restart_does_not_shorten_the_limit(self):
+        """The server sends a heartbeat when it starts. Three restarts in a row do not make the interval of an hour a short one."""
+        rows = self.beats(0, 600, 60) + [row for start in (610, 613, 617) for row in self.beats(start, start)] + self.beats(677, 1277, 60)
+        self.assertEqual(self.runs(rows), [("ftp01", 1460)])
 
     def test_the_longest_interval(self):
         """The rule looks back one day, too short for 6 hours or more. No alert is better than one after each heartbeat."""
