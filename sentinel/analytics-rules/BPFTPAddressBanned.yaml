@@ -21,7 +21,7 @@ query: |
   let Frequency = 5m;
   let LookBack = 1d;
   BPFTPEvents
-  | where TimeGenerated >= ago(LookBack) and EventID == 4015
+  | where TimeGenerated >= ago(LookBack) and EventID == 4015 and Detail !contains '[+'
   // An event belongs to one run only: the first run that can see it.
   | extend KnownTime = max_of(IngestionTime, TimeGenerated)
   | where KnownTime > ago(Frequency) and KnownTime <= now()

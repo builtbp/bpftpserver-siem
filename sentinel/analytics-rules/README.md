@@ -60,8 +60,9 @@ In a Microsoft Sentinel workspace, on 2026-12-21:
 
 - **On Sentinel's schedule.** The rules ran for two hours while made-up events came in, from 5 seconds to 25 minutes late. Each of the 31 bursts and events that should raise an alert raised exactly one, also a burst that arrived in two parts. Three bursts that were one short of the threshold raised none.
 - **What an alert shows.** The address, the account and the server arrived as entities, also for `DOMAIN\name` accounts and IPv6 addresses.
-- **On real events.** On 857 events that 2027.0.0.1 BETA wrote during a test with FTP clients, the rules raised the alerts that a separate count of the same events gives.
-- **Speed.** With a million events a day, each query took less than 5 seconds.
+- **On real events.** On 857 events that 2027.0.0.1 BETA wrote during a test with FTP clients, the rules raised exactly the alerts that a separate count of the same events gives.
+- **Exceptions.** Twelve refused SSH keys raised no alert, and ten wrong passwords with five refused keys raised one alert that counts ten. An address on the list of allowed addresses raised none.
+- **Speed.** With a million made-up events a day, a query usually took 1 to 4 seconds. The slowest of 63 runs took 22 seconds.
 
 Not tested yet: events that the Azure Monitor Agent collected. For the tests above, the events were written into `BPFTPEvents` as a table.
 
