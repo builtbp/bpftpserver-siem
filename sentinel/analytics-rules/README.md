@@ -39,6 +39,7 @@ What to know about this:
 
 - Windows are fixed, as in the [Sigma rules](../../sigma/README.md#time-windows). A burst that is split by the end of a window can stay under the threshold, or give two alerts.
 - An alert comes 6 to 11 minutes after the event arrived. The rule for FTPS and SFTP errors runs once an hour, so its alert can take 66 minutes.
+- Sentinel gives an alert the start and end time of the look-back, a whole day. The custom details `FirstEvent` and `LastEvent` say when its events happened.
 - A long attack gives one alert for each window. Sentinel puts alerts with the same address and account in one incident for five hours. Alerts from the rules on single events share one incident a day. If your workspace is in the Microsoft Defender portal, Defender groups the alerts itself and does not use these settings.
 - Events that arrive more than a day late are not counted.
 - A burst that reaches the threshold while the rule is off does not give an alert later.

@@ -74,6 +74,13 @@ def failed_login(when, delay=MINUTE, user="admin", address="203.0.113.50", serve
     return {**row, "Computer": server}
 
 
+def shown(value):
+    """A value as Microsoft Sentinel writes it into the details of an alert."""
+    if isinstance(value, dt.datetime):
+        return value.strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+    return json.dumps(value, ensure_ascii=False) if isinstance(value, list) else str(value)
+
+
 class RuleFiles(unittest.TestCase):
     def test_generated_rules_are_current(self):
         for path, text in build_analytics_rules.outputs().items():
@@ -150,6 +157,7 @@ class RuleFiles(unittest.TestCase):
             wanted += list(rule["customDetails"].values()) + re.findall(r"\{\{(\w+)\}\}", title)
             self.assertLessEqual(set(wanted), set(columns), name)
             self.assertTrue({"StartTime", "EndTime"} <= set(columns), name)
+            self.assertEqual(list(rule["customDetails"])[-3:], ["FirstEvent", "LastEvent", "Servers"], name)
 
     def test_entities(self):
         account, ip, host = ("Account", "FullName", "User"), ("IP", "Address", "ClientIP"), ("Host", "FullName", "Computer")
@@ -222,9 +230,17 @@ class Detections(unittest.TestCase):
                          ("admin", "203.0.113.50", 12, ["FTP"], ["ftp00.example.com", "ftp01.example.com"]))
         self.assertEqual((alert["StartTime"], alert["EndTime"]), (START, START + dt.timedelta(seconds=110)))
 
+    def test_an_alert_says_when_its_events_happened(self):
+        """One alert covers all results of a rule on single events, so each of them must carry the times of all."""
+        minutes = (3, 7, 12)
+        errors = [event(6001, ["", "203.0.113.%d" % m, "7", "", "FTPS-ERROR", "", "failure"], START + m * MINUTE) for m in minutes]
+        logins = [failed_login(START + m * MINUTE / 4) for m in range(1, 13)]
+        for rule, rows, first, last in ((RULES["BPFTPSecureProtocolError"], errors, 3, 12), (BRUTE_FORCE, logins, 0.25, 3)):
+            details = [(alert[rule["customDetails"]["FirstEvent"]], alert[rule["customDetails"]["LastEvent"]]) for _, alert in run(rule, rows)]
+            self.assertEqual(set(details), {(START + first * MINUTE, START + last * MINUTE)}, rule["name"])
+
     def test_the_details_of_an_alert_fit(self):
         """Sentinel drops each detail that does not fit into 2 KB as a whole. A client must not be able to cause that."""
-        as_json = lambda value: json.dumps(value, ensure_ascii=False)  # noqa: E731
         for letter in ("x", '"', "\\", "\u6f22"):
             for length in (30, 150, 4000):
                 names = ["%02d %s" % (n, letter * length) for n in range(45)]
@@ -239,9 +255,8 @@ class Detections(unittest.TestCase):
                         self.assertEqual(len(alerts), 1 if "Threshold" in rule["query"] else 45)
                         details = {}
                         for name, column in rule["customDetails"].items():
-                            values = [as_json(a[column]) if isinstance(a[column], list) else str(a[column]) for a in alerts]
-                            details[name] = list(dict.fromkeys(values))  # all results of the rule, each value once
-                        self.assertLess(len(as_json(details).encode("utf-8")), 2048)
+                            details[name] = list(dict.fromkeys(shown(alert[column]) for alert in alerts))  # all results, each value once
+                        self.assertLess(len(json.dumps(details, ensure_ascii=False).encode("utf-8")), 2048)
                         self.assertTrue(all(value not in ("", "[]") for values in details.values() for value in values))
                         self.assertIn("00 " + letter * 27, details.get("Account", details.get("Accounts", details.get("Details")))[0])
 

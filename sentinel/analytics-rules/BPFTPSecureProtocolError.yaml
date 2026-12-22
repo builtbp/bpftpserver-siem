@@ -23,15 +23,17 @@ query: |
       // An event belongs to one run only: the first run that can see it.
       | extend KnownTime = max_of(IngestionTime, TimeGenerated)
       | where KnownTime > ago(Frequency) and KnownTime <= now();
-  // One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So show a few messages, and cut them.
+  // One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So all results share these details.
   let Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));
+  let First = toscalar(NewEvents | summarize Time = min(TimeGenerated));
+  let Last = toscalar(NewEvents | summarize Time = max(TimeGenerated));
   NewEvents
   | summarize
       Events = count(),
       StartTime = min(TimeGenerated),
       EndTime = max(TimeGenerated)
       by Computer, ClientIP, Activity
-  | extend Details = substring(strcat_array(Messages, ' | '), 0, 600)
+  | extend Details = substring(strcat_array(Messages, ' | '), 0, 600), FirstEvent = First, LastEvent = Last
 entityMappings:
   - entityType: IP
     fieldMappings:
@@ -44,6 +46,8 @@ entityMappings:
 customDetails:
   Details: Details
   Events: Events
+  FirstEvent: FirstEvent
+  LastEvent: LastEvent
   Servers: Computer
 eventGroupingSettings:
   aggregationKind: SingleAlert

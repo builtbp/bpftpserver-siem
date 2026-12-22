@@ -56,6 +56,8 @@ customDetails:
   Account: User
   DeletedFiles: DeletedFiles
   Addresses: Addresses
+  FirstEvent: StartTime
+  LastEvent: EndTime
   Servers: Servers
 alertDetailsOverride:
   alertDisplayNameFormat: BulletProof FTP Server mass delete by one user ({{User}})
