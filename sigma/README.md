@@ -1,6 +1,9 @@
 # Sigma rules
 
-> **Partly lab-tested.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/). They have also run, converted, against events from a live server (lab builds, not the signed installer). On Splunk Enterprise 10.6.2.5 every rule except limited mode (5002) returned the expected rows on 2026-12-19. On Elasticsearch 9.6.0 brute force and password spray returned rows on 2026-12-16; the other queries ran, but the test traffic did not trigger them. Limited mode has not been triggered on either.
+> **Tested with events from a live server.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/).
+>
+> - **Elasticsearch 9.6.0:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) says which events the test writes itself.
+> - **Splunk Enterprise 10.6.2.5:** every rule except limited mode (5002) returned the expected rows on 2026-12-19, with a lab build of the server.
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
 
@@ -34,18 +37,20 @@ The mass-download and mass-delete rules need the server's file activity rows tur
 
 ## Log source and fields
 
-The rules use their own log source, `product: bpftpserver`, `service: eventlog`, with these field names. They match the named fields a future server release will write. A pipeline maps them to where each SIEM stores them:
+The rules use their own log source, `product: bpftpserver`, `service: eventlog`. The field names are the ones the server writes. A pipeline maps them to where each SIEM stores them:
 
-| Rule field | Server event position | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) |
+| Rule field | Position in the event | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) |
 | --- | --- | --- | --- |
 | `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` |
-| `User` | 1 | `bpftp_user` | `winlog.event_data.param1` |
-| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.param2` |
-| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.param3` |
-| `Path` | 4 | `bpftp_path` | `winlog.event_data.param4` |
-| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.param5` |
-| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.param6` |
-| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.param7` |
+| `User` | 1 | `bpftp_user` | `winlog.event_data.User` |
+| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` |
+| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.SessionID` |
+| `Path` | 4 | `bpftp_path` | `winlog.event_data.Path` |
+| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.Detail` |
+| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.Protocol` |
+| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.Method` |
+
+In Elastic the names need the settings in [`elastic/winlogbeat/winlogbeat.yml`](../elastic/winlogbeat/winlogbeat.yml). Without them Winlogbeat can number the values (`param1`, `param2`), and the rules find nothing.
 
 ## Convert
 
