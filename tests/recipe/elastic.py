@@ -29,6 +29,19 @@ LATER = {8001: "User Machine Origin Program Page Setting Action OldValue NewValu
          **dict.fromkeys((8002, 8003, 8004), "Detail Output State Written Waiting Dropped Lost DurationSeconds Reason Version".split())}
 
 
+class Report:
+    """Prints one line for each check, and counts those that failed."""
+    failed = 0
+
+    def __call__(self, name, good, detail=""):
+        print("%s  %s%s" % ("PASS" if good else "FAIL", name, ": " + detail if detail else ""))
+        self.failed += not good
+
+    def end(self):
+        print("%d checks failed" % self.failed if self.failed else "Every check passed")
+        return 1 if self.failed else 0
+
+
 def call(method, path, body=None, key=None):
     context = ssl.create_default_context(cafile=os.environ["ES_CA_FILE"])
     sign_in = base64.b64encode((key or "elastic:" + os.environ["ES_PASSWORD"]).encode()).decode()
@@ -218,13 +231,7 @@ def documents(wanted):
 
 
 def check(folder):
-    folder, failed = pathlib.Path(folder), []
-
-    def report(name, good, detail=""):
-        print("%s  %s%s" % ("PASS" if good else "FAIL", name, "" if not detail else ": " + detail))
-        if not good:
-            failed.append(name)
-
+    folder, report = pathlib.Path(folder), Report()
     names = contract(folder)
     events = windows_events(folder, names)
     config = (REPO / "elastic/winlogbeat/winlogbeat.yml").read_text(encoding="utf-8")
@@ -256,8 +263,7 @@ def check(folder):
     report("every value has its name and is unchanged", not differ, "%d events differ" % len(differ) if differ else "")
 
     compare(report, REPO / "elastic/esql", *expected(events), {"gte": "now-1d", "lte": "now+60d"})
-    print("%d checks failed" % len(failed) if failed else "Every check passed")
-    return 1 if failed else 0
+    return report.end()
 
 
 if __name__ == "__main__":
