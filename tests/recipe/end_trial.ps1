@@ -1,6 +1,6 @@
 # Limited mode (5002): sets this throwaway machine's clock forward past the trial, starts the server and
 # waits for the event. Then it waits until every event has arrived, and only then sets the clock back:
-# events that Splunk's forwarder read after that never arrived. -Check is splunk.py or elastic.py.
+# after that, Splunk's searches do not return the newest events. -Check is splunk.py or elastic.py.
 param([Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Check, [int]$Days = 40)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This is for a throwaway GitHub Actions machine only.' }

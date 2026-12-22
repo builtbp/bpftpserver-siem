@@ -85,7 +85,7 @@ FROM winlogbeat-*
 | RENAME winlog.event_data.Output AS output, winlog.event_data.Lost AS lost, winlog.event_data.Detail AS detail
 | SORT @timestamp DESC
 
-// Servers without a heartbeat for 15 minutes (8004). There is one every 5 minutes. Use a range of a day or more
+// Servers without a heartbeat for 15 minutes (8004). Normally there is one every 5 minutes. Use a range of a day or more
 FROM winlogbeat-*
 | WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "8004"
 | STATS last_heartbeat = MAX(@timestamp) BY winlog.computer_name
