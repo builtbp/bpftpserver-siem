@@ -2,8 +2,8 @@
 
 > **Tested with events from a live server.** The rules pass sigma-cli's validators, and [`tests/test_detections.py`](../tests/test_detections.py) checks their thresholds and time windows against the synthetic traffic in [`samples/`](../samples/).
 >
-> - **Elasticsearch 9.6.0:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) says which events the test writes itself. The queries for the JSON Lines log run against a [made-up log](../elastic/json-log/).
-> - **Splunk Enterprise 10.6.2.5:** every rule except limited mode (5002) returned the expected rows on 2026-12-19, with a lab build of the server. The two exceptions below are newer and have not run there.
+> - **Elasticsearch 9.6.0 and Splunk Enterprise 10.9.0.3:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) and [`splunk/README.md`](../splunk/README.md) say which events the tests write themselves.
+> - **JSON Lines log:** its queries run in Elasticsearch, against a [made-up log](../elastic/json-log/).
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
 

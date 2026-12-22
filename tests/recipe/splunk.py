@@ -1,0 +1,208 @@
+"""The Splunk side of the recipe test.
+
+    python splunk.py wait FOLDER     wait until every event saved by list_events.ps1 has arrived
+    python splunk.py check FOLDER    compare Splunk with the Windows log saved by list_events.ps1
+
+"check" works out the fields of every event and the rows of every search from the Windows log, so it
+passes only when Splunk returns exactly those. SPLUNK_PASSWORD comes from install_splunk.ps1.
+"""
+import base64
+import collections
+import datetime
+import json
+import os
+import pathlib
+import re
+import ssl
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+import elastic
+from elastic import REPO
+
+EVENTS = "index=bpftpserver eventtype=bpftp_events "
+MESSAGES = (0, 1000, 5002, 6010, 6011)
+CHANGES = {"added": "created", "changed": "modified", "removed": "deleted"}
+ACTIONS = {2002: "success", 2003: "failure", 3002: "created", 3003: "failure", 3012: "success", 3013: "failure",
+           3021: "deleted", 3022: "modified", 3023: "created"}
+FILE_CHANGES = {3002, 3021, 3022, 3023}
+EVENT_TYPES = {"bpftp_authentication": {2002, 2003}, "bpftp_file_change": FILE_CHANGES, "bpftp_file_read": {3012},
+               "bpftp_admin_change": {8001}, "bpftp_access_denied": set(range(4001, 4017))}
+TAGS = {"authentication": {2002, 2003}, "change": FILE_CHANGES | {8001}, "endpoint": FILE_CHANGES, "filesystem": FILE_CHANGES,
+        "data": {3012}, "access": {3012}}
+
+
+def run(text):
+    """Runs one search over all time. Gives the names of its columns, and its rows as dictionaries."""
+    text = re.sub(r"```.*?```", "", text, flags=re.S).strip()
+    form = {"search": text if text.startswith("|") else "search " + text, "exec_mode": "oneshot", "output_mode": "json",
+            "count": 0, "earliest_time": "0", "latest_time": "+90d"}  # the event of limited mode is from a clock that was set ahead
+    sign_in = base64.b64encode(("admin:" + os.environ["SPLUNK_PASSWORD"]).encode()).decode()
+    request = urllib.request.Request("https://localhost:8089/services/search/jobs", urllib.parse.urlencode(form).encode("ascii"),
+                                     {"Authorization": "Basic " + sign_in})
+    # Splunk made its own certificate when it was installed, on this same machine.
+    with urllib.request.urlopen(request, context=ssl._create_unverified_context(), timeout=120) as reply:
+        answer = json.load(reply)
+    problems = [m["text"] for m in answer.get("messages", []) if m["type"] != "INFO"]
+    if problems:
+        raise SystemExit("%s\n%s" % (text, problems))
+    return [f["name"] for f in answer["fields"]], answer["results"]
+
+
+def table(text):
+    """The rows of a search, as tuples in the order of its columns."""
+    columns, rows = run(text)
+    return [tuple(moment(row[c]) if c == "_time" else row.get(c) for c in columns) for row in rows]
+
+
+def moment(text):
+    return datetime.datetime.fromisoformat(text).astimezone(datetime.timezone.utc)
+
+
+# What the add-on should give ---------------------------------------------------------------------
+
+def fields(event):
+    """The fields that splunk/README.md names, worked out from the values of the event in the Windows log."""
+    v, number = event.values, event.id
+    if number in MESSAGES:
+        found = {"bpftp_message": v.get("Message"), "action": "unknown"}
+    elif number == 8001:
+        names = {"User": "admin_user", "Action": "change_action", "OldValue": "old_value", "NewValue": "new_value"}
+        found = {"bpftp_" + names.get(name, name.lower()): text for name, text in v.items()}
+        found.update(user=v["User"], action=CHANGES[v["Action"]])
+    else:
+        old, new = v["Path"].split(" -> ") if number == 3022 else (None, v.get("Path"))
+        found = {
+            "bpftp_user": v.get("User"), "user": v.get("User"), "bpftp_client_ip": v.get("ClientIP"), "src": v.get("ClientIP"),
+            "bpftp_session": v.get("SessionID"), "session_id": v.get("SessionID"), "bpftp_path": v.get("Path"),
+            "object_path": v.get("Path"), "bpftp_detail": v.get("Detail"), "bpftp_result": v.get("Result"),
+            "bpftp_bytes": v.get("Bytes"), "bytes": v.get("Bytes"), "bpftp_protocol": v.get("Protocol"),
+            "bpftp_auth_method": v.get("Method"), "authentication_method": v.get("Method")}
+        if number == 3022:
+            found.update(bpftp_path_from=old, bpftp_path_to=new)
+        if number in FILE_CHANGES:
+            found.update(file_path=new, file_name=re.split(r"[\\/]", new)[-1])
+        if number == 2003:
+            found.update(bpftp_reason=v["Detail"], reason=v["Detail"])
+        result = v.get("Result") if v.get("Result") in ("success", "failure") else "unknown"
+        found["action"] = "blocked" if 4001 <= number <= 4016 else ACTIONS.get(number, result)
+    return {"bpftp_event_id": str(number), **{name: text for name, text in found.items() if text}}
+
+
+def everyday(events):
+    """The rows of the searches under "Everyday searches" in splunk/README.md. Splunk gives every value as text."""
+    def rows(chosen, *names):
+        return [(e.time,) + tuple(str(e.id) if n == "id" else e.values.get(n) for n in names) for e in chosen]
+
+    def of(*ids):
+        return [e for e in events if e.id in ids]
+
+    def by(chosen, *names):  # "stats by" leaves out events without the value
+        found = collections.defaultdict(list)
+        for e in chosen:
+            if all(n in e.values for n in names):
+                found[tuple(e.values[n] for n in names)].append(e)
+        return found.items()
+
+    def several(values):
+        values = sorted(set(values))
+        return values[0] if len(values) == 1 else values
+
+    sizes = [(key[0], sum(int(e.values.get("Bytes", 0)) for e in found), str(len(found))) for key, found in by(of(3012, 3013), "User")]
+    return {
+        "Failed logins by address": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
+                                            several(e.values["Protocol"] for e in found)) for key, found in by(of(2003), "ClientIP")],
+        "Who logged in": [key + (str(len(found)), max(e.time for e in found).strftime("%m/%d/%Y %H:%M:%S.%f")[:-3])
+                          for key, found in by(of(2002), "User", "ClientIP")],
+        "Bytes downloaded by user": [(user, str(size), files, str(round(size / 1024 ** 2, 1))) for user, size, files in sizes],
+        "Everything one connection": rows([e for e in events if e.values.get("SessionID") == "[000006]"], "id", "User", "Path", "Detail"),
+        "Deletes and renames": rows(of(3021, 3022), "User", "ClientIP", "id", "Path"),
+        "Bans and refused": rows(of(*range(4010, 4017)), "id", "ClientIP", "Detail"),
+        "Admin changes": rows(of(8001), "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
+    }
+
+
+# The comparison ----------------------------------------------------------------------------------
+
+def arrived(wanted):
+    """Waits until this many events have arrived, or for 4 minutes. Gives the number that did."""
+    end = time.monotonic() + 240
+    while True:
+        count = int(table(EVENTS + "| stats count")[0][0])
+        if count >= wanted or time.monotonic() > end:
+            return count
+        time.sleep(5)
+
+
+def check(folder):
+    folder, failed = pathlib.Path(folder), []
+
+    def report(name, good, detail=""):
+        print("%s  %s%s" % ("PASS" if good else "FAIL", name, "" if not detail else ": " + detail))
+        if not good:
+            failed.append(name)
+
+    def compare(name, got, wanted):
+        got, wanted = sorted(got, key=str), sorted(wanted, key=str)
+        report(name, bool(wanted) and got == wanted, "%d rows" % len(got))
+        if got != wanted:
+            print("      expected %s\n      got      %s" % ([r for r in wanted if r not in got][:4], [r for r in got if r not in wanted][:4]))
+
+    events = elastic.windows_events(folder, elastic.contract(folder))
+    arrived(len(events))
+    names = {"action", "user", "src", "session_id", "object_path", "file_path", "file_name", "bytes", "reason", "authentication_method"}
+    rows = run(EVENTS + "| table _time _raw bpftp_* " + " ".join(sorted(names)))[1]
+    found = {re.search(r"<EventRecordID>(\d+)<", row["_raw"]).group(1): row for row in rows}
+    report("every event arrived once", len(rows) == len(found) and set(found) == {e.record for e in events},
+           "%d in Windows, %d in Splunk" % (len(events), len(rows)))
+    # bpftp_p1 to bpftp_p9 are the values before the add-on names them, and bpftp_computer is for "dest".
+    shown = {record: {n: text for n, text in row.items() if n in names or re.match(r"bpftp_(?!p\d$|computer$)", n)} for record, row in found.items()}
+    differ = [e for e in events if e.record in shown and shown[e.record] != fields(e)]
+    for e in differ[:3]:
+        wanted, got = fields(e), shown[e.record]
+        print("      Event ID %d: %s" % (e.id, {n: (wanted.get(n), got.get(n)) for n in {**wanted, **got} if wanted.get(n) != got.get(n)}))
+    report("every field has its value", not differ, "%d events differ" % len(differ) if differ else "")
+    late = [e for e in events if e.record in found and moment(found[e.record]["_time"]) != e.time]
+    report("every event has its time", not late, "%s instead of %s" % (found[late[0].record]["_time"], late[0].time) if late else "")
+
+    for column, expected in ("eventtype", EVENT_TYPES), ("tag", TAGS):
+        got = table(EVENTS + "| stats count by %s bpftp_event_id | table %s bpftp_event_id count" % (column, column))
+        ids = collections.Counter(e.id for e in events)
+        compare(column + "s", [row for row in got if row[0] in expected],
+                [(name, str(i), str(ids[i])) for name, wanted in expected.items() for i in wanted if ids[i]])
+
+    readme = (REPO / "splunk/README.md").read_text(encoding="utf-8")
+    wanted = everyday(events)
+    searches = re.findall(r"^``` (.*?) ```\n(.*?)(?=^```|\Z)", re.search(r"^````spl$(.*?)^````$", readme, re.M | re.S).group(1), re.M | re.S)
+    assert len(searches) == len(wanted), "every search in splunk/README.md needs its expected rows here"
+    for title, text in searches:
+        compare("README.md, " + title.split(".")[0], table(text), next(rows for start, rows in wanted.items() if title.startswith(start)))
+
+    # The Sigma queries, in file order. Those without a limit give whole events, so only their number is compared.
+    wanted = elastic.expected(events)[1]
+    queries = re.findall(r"^eventtype=.*?(?=^eventtype=|^```|\Z)", (REPO / "splunk/searches/detections.spl").read_text(encoding="utf-8"), re.M | re.S)
+    assert len(queries) == len(wanted), "every query in detections.spl needs its expected rows here"
+    for query, rows in zip(queries, wanted):
+        name = "detections.spl, Event ID " + re.search(r"bpftp_event_id(?:=| IN )(\S+(?: \d+\))?)", query).group(1)
+        if isinstance(rows, int):
+            got = len(run(query)[1])
+            report(name, got == rows > 0, "%d events" % got)
+        else:  # (count, time, values) as (time, values, count); "stats by" leaves out events without the value
+            compare(name, table(query), [row[1:] + (str(row[0]),) for row in rows if None not in row])
+    print("%d checks failed" % len(failed) if failed else "Every check passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    command, target = sys.argv[1:]
+    if command == "wait":
+        wanted = len((pathlib.Path(target) / "events.xml").read_text(encoding="utf-8-sig").splitlines())
+        count = arrived(wanted)
+        print("%d events in Windows, %d in Splunk" % (wanted, count))
+        sys.exit(count != wanted)
+    elif command == "check":
+        sys.exit(check(target))
+    else:
+        sys.exit(__doc__)

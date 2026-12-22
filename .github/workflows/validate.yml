@@ -28,6 +28,9 @@ jobs:
         run: |
           pip install splunk-appinspect==4.4.1
           python tools/package_splunk_ta.py --out-dir dist
-          splunk-appinspect inspect dist/TA-bpftpserver-*.tgz
+          splunk-appinspect inspect dist/TA-bpftpserver-*.tgz | tee report.txt
+          grep -Eq '^ *error: +0$' report.txt
+          grep -Eq '^ *failure: +0$' report.txt
+          grep -Eq '^ *warning: +0$' report.txt
       - name: Tests
         run: python -m unittest discover -s tests -v
