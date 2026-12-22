@@ -20,9 +20,13 @@ winlogbeat.event_logs:
             };
             var others = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"];
             function process(event) {
-              var list = names[event.Get("winlog.event_id")] || others;
+              var id = event.Get("winlog.event_id");
+              if (id > 8001 && id < 9000) return;  // later events, with other values
+              var list = names[id] || others;
+              // The numbers start at 0 when Windows has no description of the event.
+              var first = event.Get("winlog.event_data.param0") ? 0 : 1;
               for (var i = 0; i < list.length; i++) {
-                var number = "winlog.event_data.param" + (i + 1);
+                var number = "winlog.event_data.param" + (first + i);
                 var value = event.Get(number);
                 if (value) {
                   event.Put("winlog.event_data." + list[i], value);

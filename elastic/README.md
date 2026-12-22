@@ -5,7 +5,7 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 > **Tested from start to finish.** For every change to this folder, the **Elastic recipe** check sets up a clean Windows Server 2022 machine. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 5 below, makes FTP traffic, and runs every search. It compares each value and each search result with the Windows log. Winlogbeat and Elasticsearch are 9.6.0.
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested on 2026-12-17 and 2026-12-18 with lab builds of the server.
-> - The test writes four events to the Windows log itself, in the server's format: address banned (4015), FTPS and SFTP errors (6001, 6002) and admin changes (8001).
+> - The test writes four events to the Windows log itself, in the server's format: address banned (4015), FTPS and SFTP errors (6001, 6002) and admin changes (8001). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - Not tested: the Elastic Agent, Elastic Cloud and Logstash.
 
 | File | What it is |
@@ -13,7 +13,7 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 | [`winlogbeat/winlogbeat.yml`](winlogbeat/winlogbeat.yml) | Winlogbeat settings: collect only this server's events, and give every value its name |
 | [`esql/searches.esql`](esql/searches.esql) | Searches for Kibana Discover |
 | [`esql/detections.esql`](esql/detections.esql) | The [Sigma rules](../sigma/) as ES\|QL |
-| [`dashboard/bpftpserver-siem-lab.ndjson`](dashboard/bpftpserver-siem-lab.ndjson) | A dashboard |
+| [`dashboard/bpftpserver.ndjson`](dashboard/bpftpserver.ndjson) | A Kibana dashboard: failed logins, password spray, downloads and deleted files |
 
 Planned: an ingest pipeline for the server's JSON Lines log, with field names from the Elastic Common Schema.
 
@@ -81,14 +81,14 @@ Get-Service winlogbeat
 
 ### 6. Search
 
-Make a login with a wrong password. In Kibana open Discover, switch to ES|QL, and run the first search in [`esql/searches.esql`](esql/searches.esql).
+Make a login with a wrong password. In Kibana open Discover, and select **Query in ES|QL** if you see that button (a new Kibana starts in this mode). Run the first search in [`esql/searches.esql`](esql/searches.esql).
 
 If a search answers `Unknown column`, no event with that value has arrived yet.
 
 ## Value names
 
-Winlogbeat takes the names of an event's values from the first event of each kind that it reads. If that event has no names, for example because an earlier build wrote it, Winlogbeat numbers the values of every event of that kind: `param1`, `param2` and so on. The script in [`winlogbeat.yml`](winlogbeat/winlogbeat.yml) turns those numbers into names. The searches and the dashboard use only names: `winlog.event_data.User`, `winlog.event_data.ClientIP`. The names per event are in [`sigma/README.md`](../sigma/README.md#log-source-and-fields).
+Winlogbeat takes the names of an event's values from the first event of each kind that it reads. If that event has no names, for example because an earlier build wrote it, Winlogbeat numbers the values of every event of that kind: `param1`, `param2` and so on. It counts from `param0` if Windows has no description of the event. The script in [`winlogbeat.yml`](winlogbeat/winlogbeat.yml) turns those numbers into names. The searches and the dashboard use only names: `winlog.event_data.User`, `winlog.event_data.ClientIP`. The names per event are in [`sigma/README.md`](../sigma/README.md#log-source-and-fields).
 
 ## Dashboard
 
-In Kibana create a data view for `winlogbeat-*`, then import [`dashboard/bpftpserver-siem-lab.ndjson`](dashboard/bpftpserver-siem-lab.ndjson) under **Stack Management > Saved Objects**. **Bytes downloaded by account** adds up finished (3012) and aborted (3013) downloads. The [screenshot](screenshots/dashboard.png) shows synthetic test data.
+In Kibana open **Stack Management > Saved Objects**, select **Import**, and choose [`dashboard/bpftpserver.ndjson`](dashboard/bpftpserver.ndjson). It opens with the last 24 hours. **Bytes downloaded by account** adds up finished (3012) and aborted (3013) downloads. The [screenshot](screenshots/dashboard.png) shows synthetic test data.

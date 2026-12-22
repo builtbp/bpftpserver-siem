@@ -83,19 +83,13 @@ jobs:
           Stop-Process -Name bpftpserver -Force
       - name: Events this build cannot cause
         run: tests/recipe/write_events.ps1
+      - name: Limited mode, after the end of the trial
+        timeout-minutes: 4
+        run: tests/recipe/end_trial.ps1 -Dir '${{ steps.server.outputs.dir }}'
+
       - name: Events in the Windows log
         run: tests/recipe/list_events.ps1
       - name: Compare Elasticsearch with the Windows log
-        timeout-minutes: 6
-        continue-on-error: true
-        run: python tests/recipe/elastic.py check C:\recipe
-
-      - name: Limited mode, after the end of the trial
-        timeout-minutes: 4
-        run: |
-          tests/recipe/end_trial.ps1 -Dir '${{ steps.server.outputs.dir }}'
-          tests/recipe/list_events.ps1
-      - name: Compare again
         timeout-minutes: 6
         run: python tests/recipe/elastic.py check C:\recipe
 
