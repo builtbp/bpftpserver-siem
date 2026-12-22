@@ -27,7 +27,7 @@ query: |
       | extend KnownTime = max_of(IngestionTime, TimeGenerated)
       | where KnownTime <= now()
       | extend Account = tolower(User)
-      | where Account !in (Shared)
+      | where isnotempty(Account) and Account !in (Shared)
       // Microsoft knows no country for a private address, or for one that the server hides.
       | extend Country = tostring(geo_info_from_ip_address(ClientIP).country)
       | where isnotempty(Country)

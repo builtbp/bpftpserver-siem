@@ -573,6 +573,10 @@ class NewCountry(unittest.TestCase):
         for name in ("anonymous", "Anonymous", "ftp"):
             self.assertEqual(self.runs([self.login(-5, self.NORWAY, name), self.login(0.5, self.BRAZIL, name)]), [], name)
 
+    def test_logins_without_a_name(self):
+        """The server can leave the names out. Then nobody knows whose first login from a country it is."""
+        self.assertEqual(self.runs([self.login(-5, self.NORWAY, ""), self.login(0.5, self.BRAZIL, "")]), [])
+
     def test_addresses_without_a_country(self):
         """A private address, a hash in place of the address, and none. They raise nothing, and they are not a history."""
         for address in ("10.0.0.5", "hash:0123456789abcdef0123456789abcdef", ""):
