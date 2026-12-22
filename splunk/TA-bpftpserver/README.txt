@@ -53,7 +53,7 @@ create local/eventtypes.conf in the add-on's folder with your index name in
 this event type:
 
        [bpftp_events]
-       search = index=bpftpserver source="*WinEventLog:Application" "BulletProof FTP Server" bpftp_event_id=*
+       search = index=bpftpserver bpftp_event_id=* ((source="*WinEventLog:Application" "BulletProof FTP Server") OR sourcetype="bpftpserver:json")
 
 
 How to use it
