@@ -121,8 +121,12 @@ class Interpreter(unittest.TestCase):
             with self.subTest(expression):
                 self.assertEqual(self.value(expression), expected)
 
+    def test_the_items_of_one_extend_do_not_see_each_other(self):
+        """Tried on Microsoft's engine: B is 10 there too, and a column that is new in the same extend is unknown."""
+        self.assertEqual(Workspace({"T": Table(["A"], [{"A": 5}])}).query("T | extend A = 1, B = A * 2").rows, [{"A": 1, "B": 10}])
+
     def test_anything_unknown_is_an_error(self):
-        for query in ("T | mv-expand A", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
+        for query in ("T | mv-expand A", "T | extend B = 1, C = B", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
                       "T | extend B = extract(@'(?<=x)(y)', 1, 'xy')", "T | where A has 'x'", "No"):
             with self.subTest(query), self.assertRaises(KqlError):
                 Workspace({"T": Table(["A"], [{"A": 1}])}).query(query)
