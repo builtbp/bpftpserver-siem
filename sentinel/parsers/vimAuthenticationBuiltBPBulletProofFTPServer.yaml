@@ -1,4 +1,4 @@
-# NOT YET RUN IN MICROSOFT SENTINEL. Checked offline only: see README.md in this folder.
+# README.md in this folder says what was tested.
 # ASimAuthenticationBuiltBPBulletProofFTPServer.yaml is generated from this file by
 # sentinel/tools/build_asim_parsers.py, so make changes here and run it.
 Parser:
@@ -18,7 +18,6 @@ References:
 Description: |
   This ASIM parser supports filtering and normalizing BulletProof FTP Server logins, failed logins and logoffs, collected from the Windows Application log to the 'Event' table, to the ASIM Authentication schema.
 Notes: |
-  - Not yet run in Microsoft Sentinel or against the ASIM tester. Checked offline only.
   - Event 2002 is a login, 2003 a failed login and 2004 a logoff. The server also writes 2004 for an FTP client that left without logging in. That text has no session time after "disconnected gracefully." and the parser drops the event.
   - Logins (2002) and logoffs (2004) are off by default in the server. Turn them on under Settings > Logging > Events > Windows Event Log.
   - Events 4010, 4011, 4013 and 4016 are not used. They are connections refused before any login, for an address and not for a user. Event 4012 (too many users) is not used either: the server has not checked a password at that point, and when it refuses a login for this reason it writes 2003 too. Event 4014 is reserved and the server does not write it.

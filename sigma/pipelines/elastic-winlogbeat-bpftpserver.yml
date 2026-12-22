@@ -1,9 +1,9 @@
-# pySigma processing pipeline: BulletProof FTP Server rules -> Elastic (Winlogbeat or the
-# Elastic Agent Windows integration). Classic event sources have unnamed insertion
-# strings, which Winlogbeat names winlog.event_data.param1, param2 and so on.
+# pySigma processing pipeline: BulletProof FTP Server rules -> Elastic (Winlogbeat).
+# The server's values are in winlog.event_data.User, winlog.event_data.ClientIP and so on.
+# Winlogbeat numbers the values of some events (param1, param2) instead of naming them;
+# elastic/winlogbeat/winlogbeat.yml gives those the same names, so use it with these queries.
 # Use: sigma convert -t esql -p sigma/pipelines/elastic-winlogbeat-bpftpserver.yml sigma/rules
-# NOT YET LAB-TESTED. When the server's named Event Log fields ship, the fields
-# become winlog.event_data.User, .ClientIP and so on; this file will change then.
+# elastic/README.md says what was tested.
 name: BulletProof FTP Server (Elastic, Winlogbeat)
 priority: 20
 transformations:
@@ -11,17 +11,17 @@ transformations:
     type: field_name_mapping
     mapping:
       EventID: winlog.event_id
-      User: winlog.event_data.param1
-      ClientIP: winlog.event_data.param2
-      SessionID: winlog.event_data.param3
-      Path: winlog.event_data.param4
-      Detail: winlog.event_data.param5
-      Protocol: winlog.event_data.param6
-      Method: winlog.event_data.param7
+      User: winlog.event_data.User
+      ClientIP: winlog.event_data.ClientIP
+      SessionID: winlog.event_data.SessionID
+      Path: winlog.event_data.Path
+      Detail: winlog.event_data.Detail
+      Protocol: winlog.event_data.Protocol
+      Method: winlog.event_data.Method
     rule_conditions:
       - type: logsource
         product: bpftpserver
-  # Winlogbeat and the Elastic Agent map winlog.event_id as a keyword, so
+  # Winlogbeat maps winlog.event_id as a keyword, so
   # compare event IDs as strings ("2003"), not numbers.
   - id: bpftp_elastic_event_id_string
     type: convert_type

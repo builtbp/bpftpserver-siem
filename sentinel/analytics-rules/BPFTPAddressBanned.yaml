@@ -3,7 +3,7 @@
 # Do not edit; change the Sigma rule or the settings in that script.
 id: 0b871cea-93bd-4d30-a82f-b4b035217a07
 name: BulletProof FTP Server address banned
-description: Identifies addresses that the server added to its ban list, usually after repeated failed logins. A user who mistyped a password can be banned too. Changes that an administrator makes to the list also count.
+description: Identifies addresses that the server banned, or blocked for a time, usually after repeated failed logins. A user who mistyped a password can be banned too. Bans that an administrator adds also count.
 severity: Medium
 status: InPreview
 requiredDataConnectors: []
