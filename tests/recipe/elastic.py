@@ -227,9 +227,9 @@ def check(folder):
     names = contract(folder)
     events = windows_events(folder, names)
     config = (REPO / "elastic/winlogbeat/winlogbeat.yml").read_text(encoding="utf-8")
-    listed = {int(i): json.loads(n) for i, n in re.findall(r'"(\d+)": (\[[^\]]*\])', config)}
-    activity = json.loads(re.search(r"var activity = (\[.*?\]);", config).group(1))
-    listed.update(dict.fromkeys(json.loads(re.search(r"(\[[\d,\s]+\])\.forEach", config).group(1)), activity))
+    lists = {name: json.loads(text) for name, text in re.findall(r"var (\w+) = (\[.*?\]);", config)}
+    listed = {int(i): lists.get(n) or json.loads(n) for i, n in re.findall(r'"(\d+)": (\[[^\]]*\]|\w+)', config)}
+    listed.update(dict.fromkeys(json.loads(re.search(r"(\[[\d,\s]+\])\.forEach", config).group(1)), lists["activity"]))
     wrong = sorted(i for i, n in names.items() if listed.get(i) != n)
     report("the names in winlogbeat.yml are the ones Windows has", not wrong, "%d Event IDs%s" % (len(names), ", wrong: %s" % wrong if wrong else ""))
 
