@@ -1,7 +1,6 @@
 # pySigma processing pipeline: BulletProof FTP Server rules -> Splunk with TA-bpftpserver.
 # Use: sigma convert -t splunk -p sigma/pipelines/splunk-bpftpserver.yml sigma/rules
-# PARTLY LAB-TESTED: splunk/README.md says which of the searches it makes have run
-# on a live Splunk.
+# splunk/README.md says what was tested.
 name: BulletProof FTP Server (Splunk, TA-bpftpserver)
 priority: 20
 transformations:

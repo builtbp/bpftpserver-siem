@@ -14,8 +14,8 @@ What you need
 
   - BulletProof FTP Server 2027.0.0.1 BETA or later.
   - A Splunk Universal Forwarder on the same Windows machine.
-  - Splunk Enterprise. Tested with version 10.6.2.5. Other versions and Splunk
-    Cloud Platform are not tested.
+  - Splunk Enterprise. Tested with versions 10.6 and 10.9. Other versions and
+    Splunk Cloud Platform are not tested.
 
 What was tested, and what was not:
 https://github.com/builtbp/bpftpserver-siem/tree/main/splunk

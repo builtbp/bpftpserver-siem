@@ -2,10 +2,11 @@
 
 Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarder. The add-on gives every value a field name.
 
-> **Tested in part.** From 2026-12-17 to 2026-12-19, with Splunk Enterprise and Universal Forwarder 10.6.2.5 and lab builds of the server. Logins, uploads, downloads and failed logins over FTP, FTPS and SFTP arrived with their fields, and six of the seven searches in [`searches/detections.spl`](searches/detections.spl) returned the expected rows from real traffic.
+> **Tested from start to finish.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 4 below, makes FTP traffic, and runs every search on this page and in [`searches/detections.spl`](searches/detections.spl). It compares each value and each search result with the Windows log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
-> - Not run in Splunk yet: limited mode (5002), admin changes (8001), what is new in add-on 0.2.0 (sizes, results and the admin change fields), and the [two exceptions](../sigma/README.md#rules) in the detection searches. The add-on's patterns and rules gave the right values for every Windows event of the [Elastic recipe test](../.github/workflows/elastic-recipe.yml), worked out outside Splunk.
-> - The Common Information Model fields and tags have not been checked against a data model.
+> - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5.
+> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002) and an admin change (8001). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
+> - Not tested: Splunk Cloud Platform, and the Common Information Model fields and tags against a data model.
 
 | Path | What it is | Where it goes |
 | --- | --- | --- |

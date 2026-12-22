@@ -1,7 +1,7 @@
 title: BulletProof FTP Server Running in Limited Mode
 id: 0e2c6fcd-21ed-4272-8a4a-498b6262767a
 status: experimental
-description: The server's license expired and it entered limited mode, which can stop file transfers. Not yet lab-tested.
+description: The server's license expired, so it runs in limited mode and refuses logins.
 author: BuiltBP
 date: 2026-11-30
 logsource:

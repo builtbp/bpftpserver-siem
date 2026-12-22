@@ -4,7 +4,6 @@ What to enter when the add-on is submitted to [Splunkbase](https://splunkbase.sp
 
 **Still missing for the first submission**
 
-- [ ] A test of this version in Splunk: sizes, results and admin changes. [`README.md`](README.md) says what was tested.
 - [ ] Screenshots: up to five, 1200 x 900 pixels.
 
 ## Submit
