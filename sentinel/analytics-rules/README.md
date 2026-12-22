@@ -25,7 +25,13 @@ The last two rules in the table watch the logs themselves. They need a server bu
 - **A log output stopped.** The server writes an event when it cannot write one of its logs. It can tell Microsoft Sentinel about the text log, the JSON log and syslog. When the Windows Event Log itself fails, its event cannot arrive.
 - **The heartbeats stopped.** The server writes a heartbeat to the Windows Event Log every 5 minutes. When none has arrived for 30 minutes, the server is down, its events do not reach Microsoft Sentinel, or somebody turned the heartbeats off. Each silence gives one alert, also when you stop a server on purpose.
 
-You can change the 5 minutes in the server under **Settings > Logging > Log Health**. The rule finds the usual interval itself and waits for three of them, but at least 30 minutes. It needs two heartbeats to start, and cannot watch a server with an interval of 6 hours or more. To wait longer than 30 minutes, edit `Silence` in the query of the rule.
+You can change the 5 minutes in the server under **Settings > Logging > Log Health**. The rule finds the interval itself and waits for three of them, but at least 30 minutes:
+
+- It needs two heartbeats to start.
+- After a change to more than 30 minutes, you get two alerts before the rule knows the new interval.
+- It cannot watch a server with an interval of 6 hours or more.
+
+To wait longer than 30 minutes, edit `Silence` in the query of the rule.
 
 ## Install
 
