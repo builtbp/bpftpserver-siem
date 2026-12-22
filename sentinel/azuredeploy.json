@@ -243,6 +243,64 @@
       "type": "Microsoft.SecurityInsights/alertRules",
       "apiVersion": "2025-09-01",
       "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]",
+      "name": "4c1f7a0e-9d35-4b6a-8e27-3a5d0c9b1f64",
+      "kind": "Scheduled",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'BPFTPEvents')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimFileEventBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimFileEventBuiltBPBulletProofFTPServer')]"
+      ],
+      "properties": {
+        "displayName": "BulletProof FTP Server heartbeat missing",
+        "enabled": "[parameters('enableRules')]",
+        "queryFrequency": "PT5M",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "suppressionEnabled": false,
+        "suppressionDuration": "PT1H",
+        "description": "Identifies a server whose heartbeats stopped 30 minutes ago. The server is down, its events do not reach Microsoft Sentinel, or somebody turned the heartbeats off.",
+        "severity": "Medium",
+        "query": "// BPFTPEvents is a function. Install it from sentinel/parsers first.\n// Frequency and LookBack must match the rule's schedule. If you change one, change the other.\nlet Frequency = 5m;\nlet LookBack = 1d;\nlet Silence = 30m;\nBPFTPEvents\n| where TimeGenerated >= ago(LookBack) and EventID == 8004\n// KnownTime is when a run of this rule can first see the event.\n| extend KnownTime = max_of(IngestionTime, TimeGenerated)\n| where KnownTime <= now()\n| order by Computer asc, TimeGenerated asc\n| extend Gap = iff(prev(Computer) == Computer, TimeGenerated - prev(TimeGenerated), timespan(null))\n| summarize\n    Heartbeats = count(),\n    Interval = percentile(Gap, 50),\n    StartTime = min(TimeGenerated),\n    EndTime = max(TimeGenerated),\n    LastArrival = max(KnownTime)\n    by Computer\n// The server sends a heartbeat every 5 minutes, or at the interval that somebody set. One alone does not show the interval.\n| where Heartbeats > 1\n| extend Limit = max_of(Silence, 3 * Interval)\n// One alert for each silence: in the run where it reaches the limit.\n| where LastArrival <= now() - Limit and LastArrival > now() - Limit - Frequency\n",
+        "triggerThreshold": 0,
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "customDetails": {
+          "LastHeartbeat": "EndTime",
+          "Interval": "Interval",
+          "Servers": "Computer"
+        },
+        "alertDetailsOverride": {
+          "alertDisplayNameFormat": "BulletProof FTP Server heartbeat missing ({{Computer}})"
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.SecurityInsights/alertRules",
+      "apiVersion": "2025-09-01",
+      "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]",
       "name": "0e2c6fcd-21ed-4272-8a4a-498b6262767a",
       "kind": "Scheduled",
       "dependsOn": [
@@ -263,6 +321,63 @@
         "description": "Identifies a server that runs in limited mode because its license expired. File transfers can stop working.",
         "severity": "High",
         "query": "// BPFTPEvents is a function. Install it from sentinel/parsers first.\n// Frequency and LookBack must match the rule's schedule. If you change one, change the other.\nlet Frequency = 5m;\nlet LookBack = 1d;\nlet NewEvents = BPFTPEvents\n    | where TimeGenerated >= ago(LookBack) and EventID == 5002\n    // An event belongs to one run only: the first run that can see it.\n    | extend KnownTime = max_of(IngestionTime, TimeGenerated)\n    | where KnownTime > ago(Frequency) and KnownTime <= now();\n// One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So all results share these details.\nlet Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));\nlet Total = toscalar(NewEvents | summarize Number = count());\nlet First = toscalar(NewEvents | summarize Time = min(TimeGenerated));\nlet Last = toscalar(NewEvents | summarize Time = max(TimeGenerated));\nNewEvents\n| summarize\n    Events = count(),\n    StartTime = min(TimeGenerated),\n    EndTime = max(TimeGenerated)\n    by Computer\n| extend Details = substring(strcat_array(Messages, ' | '), 0, 400), AllEvents = Total, FirstEvent = First, LastEvent = Last\n",
+        "triggerThreshold": 0,
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "customDetails": {
+          "Details": "Details",
+          "Events": "AllEvents",
+          "FirstEvent": "FirstEvent",
+          "LastEvent": "LastEvent",
+          "Servers": "Computer"
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "P1D",
+            "matchingMethod": "AnyAlert"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.SecurityInsights/alertRules",
+      "apiVersion": "2025-09-01",
+      "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]",
+      "name": "7b0f5a52-3c1e-4d1b-9a53-8f2f6d3c9e10",
+      "kind": "Scheduled",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'BPFTPEvents')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimFileEventBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimFileEventBuiltBPBulletProofFTPServer')]"
+      ],
+      "properties": {
+        "displayName": "BulletProof FTP Server log output stopped",
+        "enabled": "[parameters('enableRules')]",
+        "queryFrequency": "PT5M",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "suppressionEnabled": false,
+        "suppressionDuration": "PT1H",
+        "description": "Identifies a server that could not write one of its logs (text, JSON, Windows events or syslog), or lost lines of it. What happened in that time can be missing there.",
+        "severity": "High",
+        "query": "// BPFTPEvents is a function. Install it from sentinel/parsers first.\n// Frequency and LookBack must match the rule's schedule. If you change one, change the other.\nlet Frequency = 5m;\nlet LookBack = 1d;\nlet NewEvents = BPFTPEvents\n    | where TimeGenerated >= ago(LookBack) and EventID == 8002\n    // An event belongs to one run only: the first run that can see it.\n    | extend KnownTime = max_of(IngestionTime, TimeGenerated)\n    | where KnownTime > ago(Frequency) and KnownTime <= now();\n// One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So all results share these details.\nlet Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));\nlet Total = toscalar(NewEvents | summarize Number = count());\nlet First = toscalar(NewEvents | summarize Time = min(TimeGenerated));\nlet Last = toscalar(NewEvents | summarize Time = max(TimeGenerated));\nNewEvents\n| summarize\n    Events = count(),\n    StartTime = min(TimeGenerated),\n    EndTime = max(TimeGenerated)\n    by Computer, Output\n| extend Details = substring(strcat_array(Messages, ' | '), 0, 400), AllEvents = Total, FirstEvent = First, LastEvent = Last\n",
         "triggerThreshold": 0,
         "entityMappings": [
           {

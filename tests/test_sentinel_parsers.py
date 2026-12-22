@@ -141,8 +141,20 @@ class Interpreter(unittest.TestCase):
         """Tried on Microsoft's engine: B is 10 there too, and a column that is new in the same extend is unknown."""
         self.assertEqual(Workspace({"T": Table(["A"], [{"A": 5}])}).query("T | extend A = 1, B = A * 2").rows, [{"A": 1, "B": 10}])
 
+    def test_the_row_before(self):
+        """Tried on Microsoft's engine, as are the percentiles below."""
+        rows = [{"A": 3, "B": "x"}, {"A": 1, "B": "y"}, {"A": 2, "B": "y"}]
+        found = Workspace({"T": Table(["A", "B"], rows)}).query("T | order by A asc | extend P = prev(A), Q = prev(B), D = A - prev(A)").rows
+        self.assertEqual([(r["A"], r["P"], r["Q"], r["D"]) for r in found], [(1, None, "", None), (2, 1, "y", 1), (3, 2, "y", 1)])
+
+    def test_percentiles(self):
+        for values, expected in (([5], 5), ([1, 9], 1), ([9, 1, 2], 2), ([1, 2, 3, 9], 2), ([None, 4], 4), ([None], None)):
+            table = Table(["A"], [{"A": v} for v in values])
+            self.assertEqual(Workspace({"T": table}).query("T | summarize P = percentile(A, 50)").rows, [{"P": expected}], values)
+
     def test_anything_unknown_is_an_error(self):
-        for query in ("T | mv-expand A", "T | extend B = 1, C = B", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
+        for query in ("T | extend B = prev(A)", "T | order by A asc | where A > 0 | extend B = prev(A)", "T | order by A asc | project B = prev(A)",
+                      "T | mv-expand A", "T | extend B = 1, C = B", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
                       "T | extend B = extract(@'(?<=x)(y)', 1, 'xy')", "T | where A has 'x'", "No",
                       "T | project A | extend B = ingestion_time()"):
             with self.subTest(query), self.assertRaises(KqlError):

@@ -165,7 +165,7 @@ def generated_section(target, rule_file):
 
 class StandaloneDetections(unittest.TestCase):
     """Rules that fire on a single event: 4015 address banned, 5002 limited mode,
-    6001/6002 FTPS or SFTP errors."""
+    6001/6002 FTPS or SFTP errors, 8002 log output stopped."""
 
     @classmethod
     def setUpClass(cls):
@@ -175,9 +175,9 @@ class StandaloneDetections(unittest.TestCase):
         used = {r for c in corr for r in c["correlation"]["rules"]}
         cls.rules = {k: v for k, v in base.items() if k not in used}
 
-    def test_the_three_standalone_rules(self):
+    def test_the_four_standalone_rules(self):
         self.assertEqual(sorted(tuple(sorted(r["ids"])) for r in self.rules.values()),
-                         [("4015",), ("5002",), ("6001", "6002")])
+                         [("4015",), ("5002",), ("6001", "6002"), ("8002",)])
 
     def test_each_event_id_matches_a_sample(self):
         seen = {f.get("bpftp_event_id") for f in self.evs}

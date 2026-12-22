@@ -18,6 +18,7 @@
 | [`bpftp_address_banned.yml`](rules/bpftp_address_banned.yml) | The server banned an address, or blocked it for a time | medium |
 | [`bpftp_license_limited_mode.yml`](rules/bpftp_license_limited_mode.yml) | The license expired and the server is in limited mode | high |
 | [`bpftp_secure_protocol_error.yml`](rules/bpftp_secure_protocol_error.yml) | FTPS (TLS) or SFTP (SSH) errors | low |
+| [`bpftp_log_output_stopped.yml`](rules/bpftp_log_output_stopped.yml) | The server could not write one of its logs, or lost lines of it. No build that you can download writes this event yet | high |
 
 Base rules and the correlation rules built on them share a file, so `sigma-cli` can resolve them.
 

@@ -11,10 +11,21 @@
 | [`BPFTPAddressBanned.yaml`](BPFTPAddressBanned.yaml) | An address that the server banned, or blocked for a time | Medium | 5 minutes |
 | [`BPFTPLimitedMode.yaml`](BPFTPLimitedMode.yaml) | A server in limited mode because its license expired | High | 5 minutes |
 | [`BPFTPSecureProtocolError.yaml`](BPFTPSecureProtocolError.yaml) | FTPS (TLS) or SFTP (SSH) errors | Low | 1 hour |
+| [`BPFTPLogOutputStopped.yaml`](BPFTPLogOutputStopped.yaml) | A server that could not write one of its logs, or lost lines of it | High | 5 minutes |
+| [`BPFTPHeartbeatMissing.yaml`](BPFTPHeartbeatMissing.yaml) | A server whose heartbeats stopped 30 minutes ago | Medium | 5 minutes |
 
-The files are generated from the [Sigma rules](../../sigma/) by [`build_analytics_rules.py`](../tools/build_analytics_rules.py). To change a threshold in your own workspace only, edit `Threshold` in the query of the rule.
+The files are generated from the [Sigma rules](../../sigma/) by [`build_analytics_rules.py`](../tools/build_analytics_rules.py). Only `BPFTPHeartbeatMissing.yaml` is not, because Sigma cannot say that an event did not arrive. To change a threshold in your own workspace only, edit `Threshold` in the query of the rule.
 
 Two exceptions come from the Sigma rules too. Refused SSH keys are not counted as failed logins, because an SSH client usually offers all its keys before the password. An address that somebody adds to the list to allow it is not a ban.
+
+## Is the server still sending events?
+
+The last two rules in the table watch the logs themselves. They need a server build later than 2027.0.0.1 BETA, in the Business or Enterprise edition or in the trial. With other servers they stay quiet.
+
+- **A log output stopped.** The server writes an event when it cannot write one of its logs. It can tell Microsoft Sentinel about the text log, the JSON log and syslog. When the Windows Event Log itself fails, its event cannot arrive.
+- **The heartbeats stopped.** The server writes a heartbeat to the Windows Event Log every 5 minutes. When none has arrived for 30 minutes, the server is down, its events do not reach Microsoft Sentinel, or somebody turned the heartbeats off. Each silence gives one alert, also when you stop a server on purpose.
+
+You can change the 5 minutes in the server under **Settings > Logging > Log Health**. The rule finds the usual interval itself and waits for three of them, but at least 30 minutes. It needs two heartbeats to start, and cannot watch a server with an interval of 6 hours or more. To wait longer than 30 minutes, edit `Silence` in the query of the rule.
 
 ## Install
 
