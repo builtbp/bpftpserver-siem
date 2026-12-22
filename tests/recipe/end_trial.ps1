@@ -3,6 +3,10 @@
 param([Parameter(Mandatory)][string]$Dir, [int]$Days = 40)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This is for a throwaway GitHub Actions machine only.' }
+# The Splunk forwarder is stopped while the clock is wrong. When it ran, the last events before the clock
+# went back did not always arrive.
+$forwarder = Get-Service SplunkForwarder -ErrorAction SilentlyContinue
+if ($forwarder) { Stop-Service SplunkForwarder }
 $filter = @{ LogName = 'Application'; ProviderName = 'BulletProof FTP Server'; Id = 5002 }
 Set-Date -Adjust (New-TimeSpan -Days $Days) | Out-Null
 try {
@@ -13,5 +17,6 @@ try {
     Stop-Process $p -Force
 }
 finally { Set-Date -Adjust (New-TimeSpan -Days (-$Days)) | Out-Null }
+if ($forwarder) { Start-Service SplunkForwarder }
 if (-not $found) { throw 'no limited mode event' }
 "Trial ended, event 5002 after $([int]$clock.Elapsed.TotalSeconds) s: $(([xml]$found[0].ToXml()).Event.EventData.Data.'#text')"

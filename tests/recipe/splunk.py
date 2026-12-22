@@ -195,6 +195,8 @@ def check(folder):
     found = {re.search(r"<EventRecordID>(\d+)<", row["_raw"]).group(1): row for row in rows}
     report("every event arrived once", len(rows) == len(found) and set(found) == {e.record for e in events},
            "%d in Windows, %d in Splunk" % (len(events), len(rows)))
+    for e in [e for e in events if e.record not in found][:5]:
+        print("      not in Splunk: Event ID %d of %s" % (e.id, e.time))
     # bpftp_p1 to bpftp_p9 are the values before the add-on names them, and bpftp_computer is for "dest".
     shown = {record: {n: text for n, text in row.items() if n in names or re.match(r"bpftp_(?!p\d$|computer$)", n)} for record, row in found.items()}
     differ = [e for e in events if e.record in shown and shown[e.record] != fields(e)]
