@@ -41,15 +41,20 @@ jobs:
         id: server
         run: tests/recipe/install_server.ps1
       - name: Start it
+        timeout-minutes: 5
         run: tests/recipe/start_server.ps1 -Dir '${{ steps.server.outputs.dir }}'
       - name: FTP, FTPS and SFTP traffic
+        timeout-minutes: 5
         run: python tests/recipe/traffic.py protocols
       - name: Traffic above the limits
+        timeout-minutes: 10
         run: python tests/recipe/traffic.py limits
       - name: Events in the Windows log
-        if: always()
         run: tests/recipe/list_events.ps1
-      - name: Keep a picture of the screen if something failed
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1
+      - name: Keep the picture of the screen
         if: failure()
         uses: actions/upload-artifact@v5
         with:
