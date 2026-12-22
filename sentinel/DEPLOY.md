@@ -32,7 +32,7 @@ az deployment group create --resource-group RESOURCE-GROUP --template-file senti
 | `workspace` | none | The name of the workspace. It must be in the resource group that you deploy to. |
 | `enableRules` | `true` | With `false`, the rules are installed but switched off. |
 
-If a rule fails because it does not know `BPFTPEvents`, deploy again a few minutes later. A workspace needs a moment to learn a new function.
+If a rule fails because it does not know `BPFTPEvents`, deploy again a few minutes later. That did not happen in our tests, but a workspace needs a moment to learn a new function.
 
 The template cannot do one thing for you: Microsoft's own ASIM parsers find the new ones only after you [add a line for each](parsers/README.md#install-the-asim-parsers), as steps 2 and 3 there describe.
 
@@ -60,7 +60,9 @@ You can deploy again at any time, for example to get a newer version of these fi
 
 In a Microsoft Sentinel workspace, on 2026-12-21, with the Azure CLI:
 
-RESULTS
+- **First deployment.** The workspace had no function `BPFTPEvents` and had never seen the rules. This worked three times out of three, in less than a minute each time.
+- **Second deployment.** It replaced everything without a conflict. Afterwards the functions, the rules, the workbook and the data collection rule in the workspace were the same as the files here.
+- **The workspace.** Its retention, daily cap and tags did not change.
 
 Not tested yet: the link that opens the template in the portal, and a server that was added to the data collection rule.
 

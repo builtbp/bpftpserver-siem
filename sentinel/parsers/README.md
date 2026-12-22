@@ -14,7 +14,7 @@ The `vim` parsers take filter parameters and the `ASim` parsers do not. ASIM nee
 
 ## Before you start
 
-1. The events must arrive in the `Event` table. Install the Azure Monitor Agent on the FTP server; a server outside Azure must be connected to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview) first. Then create a data collection rule with a **Windows Event Logs** data source. Choose **Custom** and enter:
+1. The events must arrive in the `Event` table. Install the Azure Monitor Agent on the FTP server; a server outside Azure must be connected to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview) first. Then add the server to the data collection rule that the [template](../DEPLOY.md#collect-the-events-of-your-servers) creates. Or create a rule of your own, with a **Windows Event Logs** data source. Choose **Custom** and enter:
 
    ````
    Application!*[System[Provider[@Name='BulletProof FTP Server']]]
