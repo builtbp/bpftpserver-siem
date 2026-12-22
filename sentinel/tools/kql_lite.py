@@ -59,7 +59,7 @@ UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds", "ms": "milli
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
 COMPARISONS = ("==", "!=", "<", ">", "<=", ">=", "=~", "!~")
 TEXT_OPERATORS = ("has", "contains", "startswith", "endswith")
-AGGREGATES = ("count", "countif", "dcount", "dcountif", "sum", "sumif", "min", "max", "make_set", "take_any")
+AGGREGATES = ("count", "countif", "count_distinct", "count_distinctif", "sum", "sumif", "min", "max", "make_set", "take_any")
 
 
 def unescape(body):
@@ -256,6 +256,10 @@ class Parser:
             return node
         if name == "datetime":
             return ("literal", self.datetime_value())
+        if name == "toscalar":
+            node = self.expression()
+            self.take(")")
+            return ("toscalar", node)
         args = []
         while not self.skip(")"):
             label = None
@@ -446,6 +450,7 @@ SCALARS = {
     "isnotempty": lambda v: v is not None and v != "",
     "isnull": lambda v: v is None,
     "long": whole_number,
+    "max_of": lambda *a: max((v for v in a if v is not None), default=None),
     "not": lambda v: None if v is None else not v,
     "replace_strings": replace_strings,
     "split": lambda text, delimiter: text.split(delimiter),
@@ -498,6 +503,9 @@ class Workspace:
             for step in node[2]:
                 table = getattr(self, "do_" + step[0])(table, env, *step[1:])
             return table
+        if kind == "toscalar":
+            table = self.run(node[1], env, None)
+            return table.rows[0][table.columns[0]] if table.rows else None
         if kind in ("and", "or"):
             left = self.run(node[1], env, row)
             if left is (kind == "or"):
@@ -689,7 +697,7 @@ class Workspace:
         if name == "count":
             return len(rows)
         values = [v for v in (self.run(args[0], env, r) for r in rows) if v is not None]
-        if name == "dcount":
+        if name == "count_distinct":
             return len(set(values))
         if name == "sum":
             return sum(values)
