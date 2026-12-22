@@ -5,8 +5,8 @@
     python sentinel/tools/build_azuredeploy.py --check  fail if it is out of date
 
 sentinel/azuredeploy.json holds a copy of the functions in sentinel/parsers, the rules in
-sentinel/analytics-rules and the workbook. It creates them in that order. sentinel/DEPLOY.md
-explains how to use it. Needs PyYAML (requirements-dev.txt).
+sentinel/analytics-rules and the workbook, and the data collection rule that is defined here.
+sentinel/DEPLOY.md explains how to use it. Needs PyYAML (requirements-dev.txt).
 """
 
 import json
@@ -20,8 +20,12 @@ from generated_files import finish
 SENTINEL = pathlib.Path(__file__).resolve().parents[1]
 OUTPUT = SENTINEL / "azuredeploy.json"
 PRODUCT = "BulletProof FTP Server"
+VERSION = "0.1.0.0"
 WORKSPACE_TYPE = "Microsoft.OperationalInsights/workspaces"
 WORKSPACE = "resourceId('%s', parameters('workspace'))" % WORKSPACE_TYPE
+# The events to collect: only this server's, from the Windows Application log.
+XPATH = "Application!*[System[Provider[@Name='BulletProof FTP Server']]]"
+SCHEMA = "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#"
 DURATIONS = {"m": "PT%sM", "h": "PT%sH", "d": "P%sD"}
 SAME_NAME = ("description", "severity", "query", "triggerThreshold", "tactics", "entityMappings", "customDetails",
              "alertDetailsOverride", "eventGroupingSettings", "incidentConfiguration")
@@ -86,20 +90,60 @@ def rule(content, depends_on):
     }
 
 
-def workbook(content, depends_on):
+def workbook(content):
     return {
         "type": "Microsoft.Insights/workbooks",
         "apiVersion": "2023-06-01",
-        "name": "[guid(%s, '%s')]" % (WORKSPACE, PRODUCT),
-        "location": "[parameters('location')]",
+        "name": "[guid(parameters('workspaceId'), '%s')]" % PRODUCT,
+        "location": "[parameters('region')]",
         "kind": "shared",
-        "dependsOn": depends_on,
         "properties": {
             "displayName": PRODUCT,
             "category": "sentinel",
-            "sourceId": "[%s]" % WORKSPACE,
+            "sourceId": "[parameters('workspaceId')]",
             "version": content["version"],
             "serializedData": json.dumps(content, separators=(",", ":")),
+        },
+    }
+
+
+def collection_rule():
+    """Tells the Azure Monitor Agent what to collect. It collects nothing until a server is added to it."""
+    return {
+        "type": "Microsoft.Insights/dataCollectionRules",
+        "apiVersion": "2024-03-11",
+        # One for each workspace, so that a second deployment in the same resource group cannot redirect the first one's events.
+        "name": "[take(concat('bpftpserver-events-', last(split(parameters('workspaceId'), '/'))), 64)]",
+        "location": "[parameters('region')]",
+        "kind": "Windows",
+        "properties": {
+            "description": "%s events from the Windows Application log" % PRODUCT,
+            "dataSources": {"windowsEventLogs": [{"name": "bpftpserver", "streams": ["Microsoft-Event"], "xPathQueries": [XPATH]}]},
+            "destinations": {"logAnalytics": [{"name": "workspace", "workspaceResourceId": "[parameters('workspaceId')]"}]},
+            "dataFlows": [{"streams": ["Microsoft-Event"], "destinations": ["workspace"]}],
+        },
+    }
+
+
+def in_the_region_of_the_workspace(resources):
+    """A collection rule must be in the region of its workspace. A template can read that region only for a nested deployment."""
+    return {
+        "type": "Microsoft.Resources/deployments",
+        "apiVersion": "2025-04-01",
+        "name": "[take(concat('bpftpserver-', parameters('workspace')), 64)]",
+        "properties": {
+            "mode": "Incremental",
+            "expressionEvaluationOptions": {"scope": "inner"},
+            "parameters": {
+                "workspaceId": {"value": "[%s]" % WORKSPACE},
+                "region": {"value": "[reference(%s, '2025-07-01', 'Full').location]" % WORKSPACE},
+            },
+            "template": {
+                "$schema": SCHEMA,
+                "contentVersion": VERSION,
+                "parameters": {"workspaceId": {"type": "string"}, "region": {"type": "string"}},
+                "resources": resources,
+            },
         },
     }
 
@@ -112,25 +156,22 @@ def outputs():
     after_functions = ["[resourceId('%s/savedSearches', parameters('workspace'), '%s')]" % (WORKSPACE_TYPE, name) for name in names]
     rules = [rule(yaml.safe_load(path.read_text(encoding="utf-8")), after_functions)
              for path in sorted((SENTINEL / "analytics-rules").glob("*.yaml"))]
-    after_rules = ["[extensionResourceId(%s, '%s', '%s')]" % (WORKSPACE, r["type"], r["name"]) for r in rules]
     book = json.loads((SENTINEL / "workbooks" / "BulletProofFTPServer.json").read_text(encoding="utf-8"))
     template = {
-        "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-        "contentVersion": "0.1.0.0",
+        "$schema": SCHEMA,
+        "contentVersion": VERSION,
         "metadata": {
             "title": "%s for Microsoft Sentinel" % PRODUCT,
-            "description": "NOT YET RUN IN MICROSOFT SENTINEL. Checked offline only: see sentinel/DEPLOY.md. "
-                           "GENERATED by sentinel/tools/build_azuredeploy.py. Do not edit.",
+            "description": "Functions, analytics rules, a workbook and a data collection rule. sentinel/DEPLOY.md says how to use it and "
+                           "what was tested. GENERATED by sentinel/tools/build_azuredeploy.py. Do not edit.",
         },
         "parameters": {
             "workspace": {"type": "string", "metadata": {
                 "description": "The name of an existing Log Analytics workspace that has Microsoft Sentinel. It must be in the resource group you deploy to."}},
             "enableRules": {"type": "bool", "defaultValue": True, "metadata": {
                 "description": "Switch the analytics rules on. With false they are installed but do not run."}},
-            "location": {"type": "string", "defaultValue": "[resourceGroup().location]", "metadata": {
-                "description": "The Azure region that stores the workbook."}},
         },
-        "resources": functions + rules + [workbook(book, after_rules)],
+        "resources": functions + rules + [in_the_region_of_the_workspace([workbook(book), collection_rule()])],
     }
     return {OUTPUT: json.dumps(template, indent=2) + "\n"}
 

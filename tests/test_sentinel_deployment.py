@@ -1,6 +1,6 @@
 """Check the template that installs the Microsoft Sentinel content. Nothing is deployed.
 
-sentinel/DEPLOY.md lists what only a live workspace can prove.
+sentinel/DEPLOY.md says what was tested in Azure.
 
 Needs PyYAML. Run: python3 -m unittest discover -s tests
 """
@@ -26,6 +26,7 @@ TEMPLATE = json.loads((SENTINEL / "azuredeploy.json").read_text(encoding="utf-8"
 GROUP = "/subscriptions/example/resourceGroups/example"
 WORKSPACE_TYPE = "Microsoft.OperationalInsights/workspaces"
 FUNCTION, RULE, WORKBOOK = WORKSPACE_TYPE + "/savedSearches", "Microsoft.SecurityInsights/alertRules", "Microsoft.Insights/workbooks"
+COLLECTION, NESTED = "Microsoft.Insights/dataCollectionRules", "Microsoft.Resources/deployments"
 # The names, order and defaults of Microsoft's own parsers.
 PARAMETERS = {
     "Authentication": "starttime:datetime=datetime(null),endtime:datetime=datetime(null),username_has_any:dynamic=dynamic([]),"
@@ -44,28 +45,43 @@ def resource_id(kind, *names):
     return "%s/providers/%s/%s" % (GROUP, provider, "/".join("%s/%s" % pair for pair in zip(kinds, names, strict=True)))
 
 
-def deployed(**given):
+def evaluate(template, given):
     """The resources as Azure would see them: every text in [square brackets] is an expression, which reads as a Python call."""
     functions = {
         "concat": lambda *parts: "".join(parts),
-        "extensionResourceId": lambda scope, kind, name: "%s/providers/%s/%s" % (scope, kind, name),
         "guid": lambda *parts: str(uuid.uuid5(uuid.NAMESPACE_URL, "-".join(parts))),
+        "last": lambda parts: parts[-1],
         "parameters": lambda name: values[name],
-        "resourceGroup": lambda: types.SimpleNamespace(location="westeurope"),
+        "reference": lambda name, version, full: types.SimpleNamespace(location="region of " + name.split("/")[-1]),
         "resourceId": resource_id,
+        "split": lambda text, by: text.split(by),
+        "take": lambda text, length: text[:length],
     }
 
     def value(item):
         if isinstance(item, dict):
-            return {key: value(inner) for key, inner in item.items()}
+            # A template inside this one has its own parameters.
+            return {key: inner if key == "template" else value(inner) for key, inner in item.items()}
         if isinstance(item, list):
             return [value(inner) for inner in item]
         if isinstance(item, str) and item.startswith("[") and item.endswith("]"):
             return eval(item[1:-1], {"__builtins__": {}, **functions})
         return item
 
-    values = {name: value(given.get(name, about.get("defaultValue"))) for name, about in TEMPLATE["parameters"].items()}
-    return value(TEMPLATE["resources"])
+    values = {name: value(given.get(name, about.get("defaultValue"))) for name, about in template["parameters"].items()}
+    return value(template["resources"])
+
+
+def deployed(**given):
+    """All resources, with those of the nested deployment in its place."""
+    found = []
+    for resource in evaluate(TEMPLATE, given):
+        if resource["type"] == NESTED:
+            inner = resource["properties"]
+            found += evaluate(inner["template"], {name: about["value"] for name, about in inner["parameters"].items()})
+        else:
+            found.append(resource)
+    return found
 
 
 def full_id(resource):
@@ -84,36 +100,51 @@ class Template(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.resources = deployed(workspace="example-workspace")
-        cls.functions, cls.rules, cls.workbooks = ([r for r in cls.resources if r["type"] == kind] for kind in (FUNCTION, RULE, WORKBOOK))
+        cls.functions, cls.rules, cls.workbooks, cls.collections = (
+            [r for r in cls.resources if r["type"] == kind] for kind in (FUNCTION, RULE, WORKBOOK, COLLECTION))
         cls.workspace = resource_id(WORKSPACE_TYPE, "example-workspace")
 
     def test_generated_template_is_current(self):
         for path, text in build_azuredeploy.outputs().items():
             self.assertEqual(path.read_text(encoding="utf-8"), text, "run python sentinel/tools/build_azuredeploy.py")
 
-    def test_marked_as_a_draft(self):
-        self.assertIn("NOT YET RUN IN MICROSOFT SENTINEL", TEMPLATE["metadata"]["description"])
-
     def test_parameters(self):
         parameters = TEMPLATE["parameters"]
         self.assertEqual({name: (about["type"], about.get("defaultValue")) for name, about in parameters.items()}, {
-            "workspace": ("string", None), "enableRules": ("bool", True), "location": ("string", "[resourceGroup().location]")})
+            "workspace": ("string", None), "enableRules": ("bool", True)})
         guide = (SENTINEL / "DEPLOY.md").read_text(encoding="utf-8")
         for name in parameters:
             self.assertIn("| `%s` |" % name, guide)
 
-    def test_functions_then_rules_then_workbook(self):
-        self.assertEqual(self.resources, self.functions + self.rules + self.workbooks)
-        functions, rules = ([full_id(r) for r in found] for found in (self.functions, self.rules))
-        self.assertEqual([r.get("dependsOn", []) for r in self.functions], [[]] * 5)
-        self.assertEqual([r["dependsOn"] for r in self.rules], [functions] * 7)
-        self.assertEqual([r["dependsOn"] for r in self.workbooks], [rules])
+    def test_the_rules_wait_for_the_functions_and_nothing_else_waits(self):
+        self.assertEqual(self.resources, self.functions + self.rules + self.workbooks + self.collections)
+        self.assertEqual([len(found) for found in (self.functions, self.rules, self.workbooks, self.collections)], [5, 7, 1, 1])
+        self.assertEqual([r["dependsOn"] for r in self.rules], [[full_id(r) for r in self.functions]] * 7)
+        self.assertFalse([r for r in evaluate(TEMPLATE, {"workspace": "example-workspace"}) if r["type"] != RULE and "dependsOn" in r])
 
     def test_everything_goes_into_the_given_workspace(self):
         """The template must not list the workspace itself: a deployment would then change its settings."""
         for r in self.functions + self.rules:
             self.assertTrue(full_id(r).startswith(self.workspace + "/"), full_id(r))
         self.assertEqual(self.workbooks[0]["properties"]["sourceId"], self.workspace)
+        self.assertEqual(self.collections[0]["properties"]["destinations"], {"logAnalytics": [{"name": "workspace", "workspaceResourceId": self.workspace}]})
+        self.assertEqual([r["location"] for r in self.workbooks + self.collections], ["region of example-workspace"] * 2)
+
+    def test_collection_rule_takes_only_this_servers_events(self):
+        about = self.collections[0]["properties"]
+        self.assertEqual(sorted(about), ["dataFlows", "dataSources", "description", "destinations"])
+        self.assertEqual(about["dataSources"], {"windowsEventLogs": [{
+            "name": "bpftpserver", "streams": ["Microsoft-Event"], "xPathQueries": ["Application!*[System[Provider[@Name='BulletProof FTP Server']]]"]}]})
+        self.assertEqual(about["dataFlows"], [{"streams": ["Microsoft-Event"], "destinations": ["workspace"]}])
+        self.assertIn(about["dataSources"]["windowsEventLogs"][0]["xPathQueries"][0], (SENTINEL / "parsers" / "README.md").read_text(encoding="utf-8"))
+
+    def test_each_workspace_has_its_own_collection_rule_and_workbook(self):
+        """Otherwise a deployment to a second workspace in the group would take over what the first one uses."""
+        for index in (-1, -2):
+            names = [deployed(workspace=name)[index]["name"] for name in ("first-workspace", "second-workspace")]
+            self.assertEqual(len(set(names)), 2, names)
+        self.assertEqual(self.collections[0]["name"], "bpftpserver-events-example-workspace")
+        self.assertLessEqual(len(deployed(workspace="w" * 63)[-1]["name"]), 64)
 
     def test_functions(self):
         sources = {"BPFTPEvents": ("", (SENTINEL / "parsers" / "BPFTPEvents.kql").read_text(encoding="utf-8"))}
@@ -153,10 +184,8 @@ class Template(unittest.TestCase):
         (book,) = self.workbooks
         about = book["properties"]
         self.assertEqual(json.loads(about["serializedData"]), json.loads((SENTINEL / "workbooks" / "BulletProofFTPServer.json").read_text(encoding="utf-8")))
-        self.assertEqual((book["kind"], book["location"], about["displayName"], about["category"]), ("shared", "westeurope", "BulletProof FTP Server", "sentinel"))
-        other = deployed(workspace="other-workspace")[-1]["name"]
+        self.assertEqual((book["kind"], about["displayName"], about["category"]), ("shared", "BulletProof FTP Server", "sentinel"))
         self.assertEqual(book["name"], str(uuid.UUID(book["name"])))
-        self.assertNotEqual(book["name"], other, "two workspaces in one resource group need two workbooks")
 
 
 if __name__ == "__main__":
