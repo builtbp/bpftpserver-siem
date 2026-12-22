@@ -1,0 +1,666 @@
+"""Run the Microsoft Sentinel parsers offline, on the samples and on hand-written events.
+
+sentinel/tools/kql_lite.py runs the published KQL itself, so these tests check the text that gets
+deployed. It is not a Kusto engine: sentinel/parsers/README.md says what was tested in Microsoft
+Sentinel itself.
+
+Needs PyYAML. Run: python3 -m unittest discover -s tests
+"""
+
+import datetime as dt
+import pathlib
+import re
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
+
+import build_asim_parsers  # noqa: E402
+from kql_lite import KqlError, Table, Workspace, has, has_any_ipv4_prefix  # noqa: E402
+from offline_workspace import (  # noqa: E402
+    ACTIVITY, ADMIN_CHANGE, LOGIN_FAILED, MESSAGE_IDS, PARSERS, START, event, load_parser, open_workspace, sample_events)
+
+AUTHENTICATION = "AuthenticationBuiltBPBulletProofFTPServer"
+FILE_EVENT = "FileEventBuiltBPBulletProofFTPServer"
+SCHEMAS = {"Authentication": AUTHENTICATION, "FileEvent": FILE_EVENT}
+STATS = " (00:00:01 - 2.000 KB - 2.000 KBytes/s)"
+
+# Every way a <Data> element can arrive: named or not, either quote, empty or self-closed, on one line or not,
+# and with or without something around it.
+FORMS = {
+    "named": {},
+    "named, single quotes": {"quote": "'"},
+    "named, self-closed": {"closed": True},
+    "named, escaped quotes": {"quotes_escaped": True},
+    "unnamed": {"named": False},
+    "unnamed, self-closed": {"named": False, "closed": True},
+    "one element per line": {"closed": True, "gap": "\r\n  "},
+    "no wrapper": {"wrapper": ("", "")},
+    "wrapper with a namespace": {"wrapper": ('<EventData xmlns="http://schemas.microsoft.com/win/2004/08/events/event">', "</EventData>")},
+    "DataItem wrapper": {"wrapper": ('<DataItem type="System.XmlData" time="2026-11-29T14:00:00.0000000Z"><EventData>', "</EventData></DataItem>")},
+}
+
+# Values that are easy to read wrongly.
+HARD_VALUES = [
+    "", "alice", "smith&jones", "O'Brien", 'say "hi"', "<b>", "a > b", "&lt;", "&amp;amp;", "D:\\FTP\\R&D\\plan <1>.txt",
+    "2001:db8::17", "100% 5", "caf\u00e9 \u6587\u4ef6.txt", "x" * 4000, "/>", " padded ", "42",
+]
+
+# (event ID, values) for the events the server writes, worded the way it words them.
+REAL_EVENTS = [
+    (1000, ["The service could not start: port 21 is in use."]),
+    (2001, ["", "198.51.100.23", "[000042]", "", "INFO: ftp-client connected.", "", ""]),
+    (2002, ["alice", "198.51.100.23", "[000042]", "", "INFO: logged in.", "", "success"]),
+    (2003, ["admin", "203.0.113.50", "[000043]", "", "User:[admin] was DENIED: unknown account or wrong password.", "FTPS", "password", "failure"]),
+    (2003, ["bob", "2001:db8::17", "", "", "Invalid Public-Key submitted for user:[bob] IP:[2001:db8::17] Port:[50022]", "SFTP", "publickey", "failure"]),
+    (2004, ["alice", "198.51.100.23", "[000042]", "", "INFO: user disconnected gracefully. (00:01:07)", "", "success"]),
+    (2004, ["", "198.51.100.24", "[000044]", "", "INFO: user disconnected gracefully.", "", "success"]),
+    (3001, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\report.csv", "INFO: upload started of 'report.csv' into 'D:\\FTP\\alice'.", "", ""]),
+    (3002, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\report.csv", "INFO: upload finished of 'report.csv' into 'D:\\FTP\\alice'. Stats:" + STATS + ".", "2048", "success"]),
+    (3003, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\big.iso", "INFO: upload aborted of 'big.iso' into 'D:\\FTP\\alice'. Stats:" + STATS + ".", "1024", "aborted"]),
+    (3003, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\big.iso", "INFO: upload aborted. Partial file of 'D:\\FTP\\alice\\big.iso' was deleted.", "1024", "aborted"]),
+    (3011, ["alice", "198.51.100.23", "[000042]", "\\\\nas\\share\\orders.xml", "INFO: download started of '\\\\nas\\share\\orders.xml'.", "", ""]),
+    (3012, ["alice", "198.51.100.23", "[000042]", "\\\\nas\\share\\orders.xml", "INFO: download finished of '\\\\nas\\share\\orders.xml'. Stats:" + STATS, "5000000000", "success"]),
+    (3013, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\big.iso", "INFO: download aborted of 'D:\\FTP\\alice\\big.iso'. Stats:" + STATS, "0", "aborted"]),
+    (3021, ["smith&jones", "198.51.100.25", "[000045]", "D:\\FTP\\R&D\\old.tmp", "INFO: request ALLOWED to delete the file 'D:\\FTP\\R&D\\old.tmp'.", "", "success"]),
+    (3022, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice\\a.txt -> D:\\FTP\\alice\\b.txt", "INFO: request ALLOWED to rename file from 'D:\\FTP\\alice\\a.txt' to 'D:\\FTP\\alice\\b.txt'.", "", "success"]),
+    (3023, ["CONTOSO\\carol", "198.51.100.26", "[000046]", "D:\\FTP\\new", "INFO: request ALLOWED to create folder 'D:\\FTP\\new'.", "", "success"]),
+    (3024, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\alice", "INFO: request ALLOWED to change into 'D:\\FTP\\alice'.", "", "success"]),
+    (4002, ["dave@example.com", "198.51.100.27", "[000047]", "D:\\FTP\\secret.txt", "INFO: request DENIED to download 'D:\\FTP\\secret.txt'.", "", "denied"]),
+    (4003, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\keep.txt", "INFO: request DENIED to delete the file 'D:\\FTP\\keep.txt'.", "", "denied"]),
+    (4003, ["alice", "198.51.100.23", "[000042]", "upload.exe", "INFO: request DENIED to delete the file 'upload.exe'.", "", "denied"]),
+    (4003, ["alice", "198.51.100.23", "[000042]", "<invalid path>", "INFO: request DENIED to delete the file '<invalid path>'.", "", "denied"]),
+    (4004, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\x -> y.txt", "INFO: request DENIED to rename 'D:\\FTP\\x -> y.txt'. (Initial Protocol Request)", "", "denied"]),
+    (4004, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\a.txt -> D:\\FTP\\b.txt", "INFO: request DENIED to rename file from 'D:\\FTP\\a.txt' to 'D:\\FTP\\b.txt'.", "", "denied"]),
+    (4005, ["alice", "198.51.100.23", "[000042]", "D:\\FTP\\new", "INFO: request DENIED to create folder 'D:\\FTP\\new'.", "", "denied"]),
+    (4011, ["", "", "", "", "INFO: ftp-client connection failed. IP:[203.0.113.60] is BANNED from the BulletProof FTP Server.", "", "denied"]),
+    (4015, ["", "", "", "", "BAN-IP: [-203.0.113.50] was added to the ban-ip-list.", "", ""]),
+    (5002, ["The license has expired. The server is running in limited mode."]),
+    (6001, ["", "198.51.100.90", "[000048]", "", "TLS handshake failed: no shared cipher", "", "failure"]),
+    (8001, ["CONTOSO\\admin", "FTP01", "remote desktop from PC7 192.0.2.15", "console", "Security", "Security/MaxAttempts", "changed", '"5"', '"10"']),
+]
+
+
+def real_rows(**form):
+    return [event(event_id, values, START + dt.timedelta(seconds=n), **form) for n, (event_id, values) in enumerate(REAL_EVENTS)]
+
+
+def named_columns(event_id, values):
+    """What BPFTPEvents must return for these values, from the event contract."""
+    if event_id in MESSAGE_IDS:
+        return {"Detail": values[0]}
+    names = {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE}.get(event_id, ACTIVITY)
+    row = {("FilePath" if n == "Path" else n): v for n, v in zip(names, values)}
+    if "Bytes" in row:
+        row["Bytes"] = int(row["Bytes"]) if row["Bytes"] else None
+    return row
+
+
+class Interpreter(unittest.TestCase):
+    """The parts of kql_lite.py that the other tests rely on, checked against Microsoft's KQL reference."""
+
+    def value(self, expression):
+        return Workspace({"T": Table(["A"], [{"A": 1}])}).query("T | project X = " + expression).rows[0]["X"]
+
+    def test_values(self):
+        for expression, expected in {
+            r"@'a\b'": "a\\b", r"'a\\b'": "a\\b", '@"say ""hi"""': 'say "hi"', "1 + 2 * 3": 7, "(1 + 2) * 3": 9,
+            "tolong('482113')": 482113, "tolong('')": None, "tolong('x')": None, "tostring(long(null))": "",
+            "'Dir/file' has 'FILE'": True, "'Dirfile' has 'file'": False, "'a&b' has 'b'": True,
+            "'North America' startswith 'north'": True, "'a' == 'A'": False, "'a' =~ 'A'": True, "'B' in~ ('a', 'b')": True,
+            "'x' !in ('a', 'b')": True, "extract(@'(a+)(b)?', 2, 'caat')": "", "extract(@'(\\d+)', 1, 'no digits')": "",
+            "extract_all(@'(\\d)', 'a1b2')": ["1", "2"], "extract_all(@'(\\d)', 'ab')": None,
+            "extract_all(@'(\\d)', 'a1b2')[5]": None, "array_length(extract_all(@'(\\d)', 'ab'))": None,
+            "replace_strings('&amp;lt;', dynamic(['&lt;', '&amp;']), dynamic(['<', '&']))": "&lt;",
+            "iff(long(null) == 1, 'yes', 'no')": "no", "coalesce('', 'b')": "b", "indexof('a -> b', ' -> ')": 1,
+            "has_any_ipv4_prefix('05:04:54 192.0.2.1 GET', dynamic(['192.0.', '198.51.']))": True,
+            "has_any_ipv4_prefix('05:04:54 192.0.2.1 GET', dynamic(['192.0']))": False,
+            "long(null) == 1 or true": True, "isempty(extract(@'x(y)', 1, 'z'))": True,
+        }.items():
+            with self.subTest(expression):
+                self.assertEqual(self.value(expression), expected)
+
+    def test_the_items_of_one_extend_do_not_see_each_other(self):
+        """Tried on Microsoft's engine: B is 10 there too, and a column that is new in the same extend is unknown."""
+        self.assertEqual(Workspace({"T": Table(["A"], [{"A": 5}])}).query("T | extend A = 1, B = A * 2").rows, [{"A": 1, "B": 10}])
+
+    def test_anything_unknown_is_an_error(self):
+        for query in ("T | mv-expand A", "T | extend B = 1, C = B", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
+                      "T | extend B = extract(@'(?<=x)(y)', 1, 'xy')", "T | where A has 'x'", "No"):
+            with self.subTest(query), self.assertRaises(KqlError):
+                Workspace({"T": Table(["A"], [{"A": 1}])}).query(query)
+
+
+class EventsFunction(unittest.TestCase):
+    """BPFTPEvents reads every value of every event into the right column."""
+
+    def assert_row(self, row, event_id, values):
+        expected = named_columns(event_id, values)
+        for column in ("User", "ClientIP", "SessionID", "FilePath", "Detail", "Bytes", "Result", "Protocol", "Method",
+                       "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"):
+            if column == "ClientIP" and event_id in (4011, 4015):
+                continue  # Can come from the text: see test_address_from_the_text_of_a_ban.
+            self.assertEqual(row[column], expected.get(column, None if column == "Bytes" else ""), (event_id, column))
+
+    def test_samples_read_the_same_as_with_an_xml_parser(self):
+        for name in ("basic-events.xml", "detection-traffic.xml"):
+            rows, expected = sample_events(name)
+            result = open_workspace(rows).query("BPFTPEvents").rows
+            self.assertEqual(len(result), len(expected))
+            for row, (event_id, values) in zip(result, expected):
+                self.assertEqual(row["EventID"], event_id)
+                self.assert_row(row, event_id, values)
+
+    def test_real_wording_in_every_form(self):
+        for name, form in FORMS.items():
+            with self.subTest(name):
+                for row, (event_id, values) in zip(open_workspace(real_rows(**form)).query("BPFTPEvents").rows, REAL_EVENTS):
+                    self.assert_row(row, event_id, values)
+
+    def test_hard_values_in_every_position_and_form(self):
+        for name, form in FORMS.items():
+            with self.subTest(name):
+                cases = []
+                for event_id, size in ((3024, 7), (2003, 8), (8001, 9), (1000, 1)):
+                    for shift in range(len(HARD_VALUES)):
+                        values = [HARD_VALUES[(shift + i) % len(HARD_VALUES)] for i in range(size)]
+                        if event_id == 3024:
+                            values[5] = ""  # Bytes is a number.
+                        cases.append((event_id, values))
+                rows = open_workspace([event(i, v, **form) for i, v in cases]).query("BPFTPEvents").rows
+                for row, (event_id, values) in zip(rows, cases):
+                    self.assert_row(row, event_id, values)
+
+    def test_values_can_be_missing_at_the_end(self):
+        for event_id, values in ((3012, ["alice", "198.51.100.23", "7", "/a", "text"]), (2003, ["bob", "203.0.113.7", "7", "", "why", "FTP", "password"]),
+                                 (3012, []), (8001, ["CONTOSO\\admin", "FTP01"])):
+            self.assert_row(open_workspace([event(event_id, values)]).query("BPFTPEvents").rows[0], event_id, values)
+        # A value cut off in the middle, without its closing tag.
+        row = event(3012, [], data="<EventData><Data Name=\"User\">alice</Data><Data Name=\"ClientIP\">198.51.1")
+        self.assertEqual(open_workspace([row]).query("BPFTPEvents").rows[0]["ClientIP"], "198.51.1")
+
+    def test_a_single_value_is_a_message_whatever_the_event(self):
+        row = open_workspace([event(1999, ["Only a message"])]).query("BPFTPEvents").rows[0]
+        self.assertEqual((row["User"], row["Detail"], row["Activity"]), ("", "Only a message", "Event 1999"))
+
+    def test_only_this_servers_events(self):
+        rows = [dict(event(2002, ["alice"]), Source="Another source"), dict(event(2002, ["alice"]), EventLog="System")]
+        self.assertEqual(open_workspace(rows).query("BPFTPEvents").rows, [])
+
+    def test_every_event_has_a_name(self):
+        ids = [0, 1000, *range(2001, 2005), *range(3001, 3004), *range(3011, 3014), *range(3021, 3025), *range(4001, 4007),
+               *range(4010, 4017), 5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8001, *range(9001, 9005)]
+        names = open_workspace([event(i, ["x", "y"]) for i in ids]).query("BPFTPEvents").column("Activity")
+        self.assertFalse([n for n in names if not n or n.startswith("Event ")])
+
+    def test_address_from_the_text_of_a_ban(self):
+        for event_id, address, text, expected in (
+                (4015, "", "BAN-IP: [-203.0.113.50] was added to the ban-ip-list.", "203.0.113.50"),
+                (4015, "", "BAN-IP: [!203.0.113.51] was added to the ban-ip-list.", "203.0.113.51"),
+                (4015, "", "BAN-IP: [-2001:db8::17] was added to the ban-ip-list.", "2001:db8::17"),
+                (4015, "", "BAN-IP: [+203.0.113.52] was added to the ban-ip-list.", ""),        # an address that is allowed
+                (4015, "", "BAN-IP: [-203.0.113.*] was added to the ban-ip-list.", ""),         # a range
+                (4015, "", "BAN-IP: [-2001:db8:0:1::/64] was added to the ban-ip-list.", ""),   # a network
+                (4015, "192.0.2.200", "BAN-IP: [-203.0.113.50] was added to the ban-ip-list.", "192.0.2.200"),
+                (4011, "", "INFO: ftp-client connection failed. IP:[203.0.113.60] is BANNED from the BulletProof FTP Server.", "203.0.113.60"),
+                (6002, "", "SFTP error for [203.0.113.61]", "")):
+            with self.subTest(text):
+                row = open_workspace([event(event_id, ["", address, "", "", text, "", ""])]).query("BPFTPEvents").rows[0]
+                self.assertEqual(row["ClientIP"], expected)
+
+
+# --- ASIM -----------------------------------------------------------------------------------------
+
+EMPTY_LIST = ("dynamic", "dynamic([])")
+# The filter parameters of Microsoft's imAuthentication and imFileEvent: name, type, default, in order.
+PARAMETERS = {
+    "Authentication": [
+        ("starttime", "datetime", "datetime(null)"), ("endtime", "datetime", "datetime(null)"),
+        ("username_has_any", *EMPTY_LIST), ("targetappname_has_any", *EMPTY_LIST), ("srcipaddr_has_any_prefix", *EMPTY_LIST),
+        ("srchostname_has_any", *EMPTY_LIST), ("eventtype_in", *EMPTY_LIST), ("eventresultdetails_in", *EMPTY_LIST),
+        ("eventresult", "string", "*")],
+    "FileEvent": [
+        ("starttime", "datetime", "datetime(null)"), ("endtime", "datetime", "datetime(null)"),
+        ("eventtype_in", *EMPTY_LIST), ("srcipaddr_has_any_prefix", *EMPTY_LIST), ("actorusername_has_any", *EMPTY_LIST),
+        ("targetfilepath_has_any", *EMPTY_LIST), ("srcfilepath_has_any", *EMPTY_LIST), ("hashes_has_any", *EMPTY_LIST),
+        ("dvchostname_has_any", *EMPTY_LIST)],
+}
+SWITCHES = [("disabled", "bool", False), ("pack", "bool", False)]
+
+# From ASIM/dev/ASimTester/ASimTester.csv in github.com/Azure/Azure-Sentinel (MIT licence): the Mandatory fields, the
+# fields that must come with another one, the aliases, and the allowed values of the fields that these parsers set.
+MANDATORY = """Dvc EventCount EventEndTime EventProduct EventResult EventSchema EventSchemaVersion EventStartTime EventType
+    EventVendor TimeGenerated Type""".split()
+MANDATORY_FILE_EVENT = "ActorUsername TargetFilePath TargetFilePathType".split()
+NEEDS_TYPE = {"DvcDomain": "DvcDomainType", "DvcId": "DvcIdType", "TargetUsername": "TargetUsernameType", "TargetDomain": "TargetDomainType",
+              "TargetDvcId": "TargetDvcIdType", "TargetAppName": "TargetAppType", "ActorUsername": "ActorUsernameType"}
+ALIASES = {
+    "Authentication": {"Application": "TargetAppName", "IpAddr": "SrcIpAddr", "User": "TargetUsername", "Src": "SrcIpAddr",
+                       "Dst": "TargetFQDN", "Dvc": "DvcFQDN", "LogonTarget": "TargetAppName"},
+    "FileEvent": {"Application": "TargetAppName", "IpAddr": "SrcIpAddr", "User": "ActorUsername", "Src": "SrcIpAddr", "Dvc": "DvcFQDN",
+                  "FileName": "TargetFileName", "FilePath": "TargetFilePath"},
+}
+ALLOWED = {
+    "EventResult": "Success|Failure|Partial|NA",
+    "EventSeverity": "Informational|Low|Medium|High",
+    "DvcIdType": "|AzureResourceId|MDEid|MD4IoTid|VMConnectionId|AwsVpcId|VectraId|AppGateId|Other",
+    "TargetDvcIdType": "|AzureResourceId|MDEid|MD4IoTid|VMConnectionId|AwsVpcId|VectraId|AppGateId|Other",
+    "DvcDomainType": "|Windows|FQDN",
+    "TargetDomainType": "|Windows|FQDN|ResourceGroup",
+    "TargetUsernameType": "|UPN|Windows|DN|Simple",
+    "ActorUsernameType": "|UPN|Windows|DN|Simple",
+    "TargetAppType": "Process|Service|Resource|URL|SaaS application|Other",
+    "LogonMethod": "|Managed Identity|Service Principal|Username & Password|Multi factor authentication|Passwordless|PKI|PAM|Other",
+    "TargetFilePathType": "Windows Local|Windows Share|Unix|URL|FileNameOnly",
+    "SrcFilePathType": "|Windows Local|Windows Share|Unix|URL",
+}
+ALLOWED_BY_SCHEMA = {
+    "Authentication": {
+        "EventType": "Logon|Logoff|Elevate",
+        "EventSubType": "System|Interactive|RemoteInteractive|Service|RemoteService|Remote|AssumeRole|NetworkCleartext",
+        "EventResultDetails": "|No such user or password|Incorrect password|Account expired|Password expired|User locked|User disabled|"
+                              "Logon violates policy|Session expired|No such user|Incorrect key|MFA not satisfied|Other"},
+    "FileEvent": {
+        "EventType": "FileAccessed|FileCreated|FileModified|FileDeleted|FileRenamed|FileCopied|FileMoved|FolderCreated|FolderDeleted|"
+                     "FolderMoved|FolderCopied|FolderModified|FileCreatedOrModified|FileAttributesUpdated|FolderAttributesAccessed",
+        "EventSubType": "|Upload|Checkin|Download|Preview|Checkout|Extended|Recycle|Versions|Site"},
+}
+
+# Every column the parsers return, with its type. All but ASimMatchingUsername (filtering version only) are ASIM fields.
+COMMON_COLUMNS = """
+    TimeGenerated:datetime Type:string EventCount:int EventStartTime:datetime EventEndTime:datetime EventType:string EventSubType:string
+    EventResult:string EventOriginalResultDetails:string EventOriginalType:string EventMessage:string EventUid:string EventSeverity:string
+    EventVendor:string EventProduct:string EventSchema:string EventSchemaVersion:string AdditionalFields:dynamic
+    Dvc:string DvcHostname:string DvcDomain:string DvcDomainType:string DvcFQDN:string DvcId:string DvcIdType:string DvcScopeId:string DvcOs:string
+    SrcIpAddr:string Src:string IpAddr:string User:string Application:string TargetAppName:string TargetAppType:string"""
+COLUMNS = {
+    "Authentication": COMMON_COLUMNS + """
+        EventResultDetails:string LogonMethod:string LogonProtocol:string LogonTarget:string
+        TargetUsername:string TargetUsernameType:string TargetSessionId:string Dst:string TargetHostname:string TargetDomain:string
+        TargetDomainType:string TargetFQDN:string TargetDvcId:string TargetDvcIdType:string TargetDvcScopeId:string TargetDvcOs:string""",
+    "FileEvent": COMMON_COLUMNS + """
+        ActorUsername:string ActorUsernameType:string ActorSessionId:string
+        TargetFilePath:string TargetFilePathType:string TargetFileName:string TargetFileSize:long FilePath:string FileName:string
+        SrcFilePath:string SrcFilePathType:string SrcFileName:string""",
+}
+PYTHON_TYPES = {"string": str, "int": int, "long": (int, type(None)), "datetime": dt.datetime, "dynamic": (dict, type(None))}
+
+
+def code_only(query):
+    """The query without its comments and string literals."""
+    return re.sub(r"""@?'[^'\n]*'|@?"[^"\n]*"|//[^\n]*""", "''", query)
+
+
+class AsimText(unittest.TestCase):
+    """What Microsoft's rules say about the text of a parser."""
+
+    def test_parameters_match_microsoft(self):
+        for schema, suffix in SCHEMAS.items():
+            for prefix, expected in (("vim", PARAMETERS[schema] + SWITCHES), ("ASim", SWITCHES)):
+                parser = load_parser(prefix + suffix)
+                self.assertEqual([(p["Name"], p["Type"], p["Default"]) for p in parser["ParserParams"]], expected)
+                query = parser["ParserQuery"]
+                declared = query[query.index("let parser = (") + 14:query.index(")\n{\n")]
+                literal = {"*": "'*'", False: "false"}
+                self.assertEqual([line.strip(" ,") for line in declared.strip().splitlines()],
+                                 ["%s: %s=%s" % (n, t, literal.get(d, d)) for n, t, d in expected])
+                passed = query[query.rindex("parser(") + 7:query.rindex(")")]
+                self.assertEqual([p.strip() for p in passed.split(",")], ["%s=%s" % (n, n) for n, _, _ in expected])
+
+    def test_header(self):
+        for schema, suffix in SCHEMAS.items():
+            for prefix, built_in in (("vim", "_Im_"), ("ASim", "_ASim_")):
+                parser = load_parser(prefix + suffix)
+                self.assertEqual(list(parser), ["Parser", "Product", "Normalization", "References", "Description", "Notes", "ParserName",
+                                                "EquivalentBuiltInParser", "ParserParams", "ParserQuery"])
+                self.assertEqual(parser["ParserName"], prefix + suffix)
+                self.assertEqual(parser["EquivalentBuiltInParser"], built_in + schema + "_BuiltBPBulletProofFTPServer")
+                self.assertEqual(parser["Normalization"], {"Schema": schema, "Version": "1.0.0"})
+
+    def test_one_record_in_gives_at_most_one_record_out(self):
+        banned = r"\b(mv-\w+|join|summarize|distinct|arg_min|arg_max|externaldata|union|materialize|toscalar|_GetWatchlist|workspace)\b"
+        for path in PARSERS.glob("*.yaml"):
+            code = code_only(load_parser(path.stem)["ParserQuery"])
+            self.assertIsNone(re.search(banned, code), path.name)
+            self.assertEqual(len(re.findall(r"\bEvent\b", code)), 1, "%s: reads one table once" % path.name)
+            self.assertIsNone(re.search(r"\b(ago|now)\s*\(", code), "%s: filters by time" % path.name)
+            for line in code.splitlines():
+                if "TimeGenerated" in line and re.search("[<>]", line):
+                    self.assertRegex(line, r"TimeGenerated (>= starttime|<= endtime)")
+
+    def test_generated_parsers_are_current(self):
+        for path, text in build_asim_parsers.outputs().items():
+            self.assertEqual(path.read_text(encoding="utf-8"), text, "run python sentinel/tools/build_asim_parsers.py")
+
+    def test_every_query_reads_the_values_the_same_way(self):
+        texts = [(PARSERS / "BPFTPEvents.kql").read_text(encoding="utf-8")]
+        texts += [load_parser(p.stem)["ParserQuery"] for p in PARSERS.glob("*.yaml")]
+        for pattern in (r"extract_all\(.*?, EventData\)", r"(?s)let Field = .*?\n\};"):
+            found = {re.sub(r"\s+", " ", re.search(pattern, t).group()) for t in texts}
+            self.assertEqual(len(found), 1, found)
+
+
+class AsimOutput(unittest.TestCase):
+    """What Microsoft's ASIM schema and data testers check, on every event we have."""
+
+    @classmethod
+    def setUpClass(cls):
+        rows = sample_events("basic-events.xml")[0] + sample_events("detection-traffic.xml")[0] + real_rows()
+        rows[-1]["Computer"] = rows[-2]["Computer"] = "ftp01"
+        for row in rows[::2]:
+            row["_ResourceId"], row["_SubscriptionId"] = "/subscriptions/example/vm/ftp01", "example"
+        cls.rows = rows
+        cls.workspace = open_workspace(rows)
+
+    def tables(self):
+        for schema, suffix in SCHEMAS.items():
+            for call in ("vim%s()", "ASim%s", "vim%s(pack=true)"):
+                yield schema, call % suffix, self.workspace.query(call % suffix)
+
+    def test_columns_and_types(self):
+        for schema, call, table in self.tables():
+            expected = dict(c.split(":") for c in COLUMNS[schema].split())
+            if call.startswith("vimAuthentication"):
+                expected["ASimMatchingUsername"] = "string"
+            self.assertEqual(sorted(table.columns), sorted(expected), call)
+            self.assertTrue(table.rows)
+            for row in table.rows:
+                for name, kind in expected.items():
+                    self.assertIsInstance(row[name], PYTHON_TYPES[kind], (call, name))
+
+    def test_mandatory_fields_have_a_value(self):
+        for schema, call, table in self.tables():
+            for name in MANDATORY + (MANDATORY_FILE_EVENT if schema == "FileEvent" else []):
+                self.assertIn(name, table.columns)
+                self.assertFalse([r for r in table.rows if r[name] in ("", None)], (call, name))
+
+    def test_values_are_allowed(self):
+        for schema, call, table in self.tables():
+            for name, allowed in {**ALLOWED, **ALLOWED_BY_SCHEMA[schema]}.items():
+                if name in table.columns:
+                    self.assertLessEqual(set(table.column(name)), set(allowed.split("|")), (call, name))
+
+    def test_type_fields_and_aliases(self):
+        for schema, call, table in self.tables():
+            for row in table.rows:
+                for name, kind in NEEDS_TYPE.items():
+                    if name in row:
+                        self.assertEqual(row[name] == "", row[kind] == "", (call, name, row[name], row[kind]))
+                for alias, name in ALIASES[schema].items():
+                    self.assertEqual(row[alias], row[name] or row["DvcHostname"] if name.endswith("FQDN") else row[name], (call, alias))
+
+    def test_at_most_one_record_per_event(self):
+        for _, call, table in self.tables():
+            self.assertEqual(len(set(table.column("EventUid"))), len(table.rows), call)
+
+    def test_both_versions_return_the_same(self):
+        for suffix in SCHEMAS.values():
+            filtering, plain = self.workspace.query("vim%s()" % suffix), self.workspace.query("ASim" + suffix)
+            self.assertEqual([{k: v for k, v in r.items() if k != "ASimMatchingUsername"} for r in filtering.rows], plain.rows)
+
+    def test_pack_and_disabled(self):
+        for suffix, keys in ((AUTHENTICATION, {"Method", "Result"}), (FILE_EVENT, {"Result"})):
+            for prefix in ("vim", "ASim"):
+                self.assertEqual(self.workspace.query("%s%s(disabled=true)" % (prefix, suffix)).rows, [])
+                self.assertEqual(set(map(type, self.workspace.query("%s%s()" % (prefix, suffix)).column("AdditionalFields"))), {type(None)})
+                for bag in self.workspace.query("%s%s(pack=true)" % (prefix, suffix)).column("AdditionalFields"):
+                    self.assertEqual(set(bag), keys)
+
+    def test_the_lines_to_add_to_microsofts_custom_parsers(self):
+        """The calls in sentinel/parsers/README.md work inside Im_...Custom and ASim_...Custom, which declare these parameters."""
+        readme = (PARSERS / "README.md").read_text(encoding="utf-8")
+        for schema, suffix in SCHEMAS.items():
+            for name, parameters in (("vim" + suffix, PARAMETERS[schema]), ("ASim" + suffix, [])):
+                call = re.search(r"`(%s\(.*\))`" % name, readme).group(1)
+                declared = ["%s: %s=%s" % (n, t, "'*'" if d == "*" else d) for n, t, d in parameters + [("pack", "bool", "false")]]
+                self.workspace.add_function("Custom", "(%s)" % ", ".join(declared), call)
+                self.assertEqual(self.workspace.query("Custom(pack=true)").rows, self.workspace.query(name + "(pack=true)").rows)
+
+
+# Every reason the server writes for a failed login (event 2003), with the ASIM value each one maps to.
+# The name and the address are made up. SFTP adds the address and port to most of them.
+SUFFIX = " IP:[203.0.113.50] Port:[50022]"
+NO_MATCH, POLICY = "No such user or password", "Logon violates policy"
+REASONS = [
+    # FTP and FTPS
+    ("User:[admin] was DENIED: unknown account or wrong password.", NO_MATCH),
+    ("User:[admin] was DENIED: the account home folder is not available.", "Other"),
+    ("User:[admin] was DENIED: the client address is not allowed for this account.", POLICY),
+    ("User:[admin] was DENIED: the account has too many connections.", POLICY),
+    ("User:[admin] was DENIED: the account is already connected from another address.", POLICY),
+    ("User:[admin] was DENIED: this protocol is not allowed for the account.", POLICY),
+    ("User:[admin] was DENIED: the server is in limited mode because the license expired.", "Other"),
+    ("User:[admin] was DENIED: the account or its group is disabled.", "User disabled"),
+    ("User:[admin] was DENIED: the account has expired.", "Account expired"),
+    ("User:[admin] was DENIED: the server is full.", "Other"),
+    ("User:[admin] was DENIED: login check failed (code 42).", "Other"),
+    ("DEFEND-ATTACKS: IP:[203.0.113.50] has surpassed max number of login attempts:[5]", POLICY),
+    ("DEFEND-ATTACKS: IP:[203.0.113.50] refused because the login-attempt table is full.", "Other"),
+    # SFTP
+    ("User:[admin] was DENIED: the server is closed to new connections." + SUFFIX, "Other"),
+    ("User:[admin] was DENIED: authentication factors must resolve to the same account." + SUFFIX, "Other"),
+    ("User:[admin] was DENIED: SFTP is not enabled for this account." + SUFFIX, POLICY),
+    ("User:[admin] was DENIED: its home folder pattern cannot be filled for this login." + SUFFIX, "Other"),
+    ("User:[admin] was DENIED: requested authentication method is not authorized." + SUFFIX, POLICY),
+    ("User:[admin] was DENIED: SFTP is not one of the allowed protocols." + SUFFIX, POLICY),
+    ("User:[admin] was DENIED: the account or its group is disabled." + SUFFIX, "User disabled"),
+    ("User:[admin] was DENIED: the account has no home folder." + SUFFIX, "Other"),
+    ("User:[admin] was DENIED: home IP does not match IP:[203.0.113.50]." + SUFFIX, POLICY),
+    ("SFTP client was DENIED access due to IP Access-Control List. IP:[203.0.113.50] HostName:[host.example.net]" + SUFFIX, POLICY),
+    ("User:[admin] was DENIED: the account has expired." + SUFFIX, "Account expired"),
+    ("User:[admin] was DENIED: connection limit reached." + SUFFIX, POLICY),
+    ("User:[admin] was DENIED: too many sessions from IP:[203.0.113.50]." + SUFFIX, POLICY),
+    ("User:[admin] was DENIED: the server is in limited mode because the license expired." + SUFFIX, "Other"),
+    ("Invalid Password submitted for user:[admin]" + SUFFIX, NO_MATCH),
+    ("User:[admin] was DENIED: connected, but the account is restricted to only specific protocols and SFTP (FTP over SSH) is not one of them." + SUFFIX, POLICY),
+    ("User:[admin]  was DENIED: Requested Authentication:[Public-Key], but not an authorized method" + SUFFIX, POLICY),
+    ("User:[admin] was DENIED: Invalid Account." + SUFFIX, "No such user"),
+    ("User:[admin] was DENIED: the account the public key matched is no longer available." + SUFFIX, "Other"),
+    ("User:[admin] was DENIED: the public key is no longer valid for this account." + SUFFIX, "Incorrect key"),
+    ("User:[admin] was DENIED: the directory refused the account for a key login." + SUFFIX, "Other"),
+    ("User:[admin] was DENIED: an account without a login name cannot change its password." + SUFFIX, "Other"),
+    ("SFTP is not enabled for user:[admin]" + SUFFIX, POLICY),
+    ("Stored public key (ssh-ed25519) for user:[admin] could not be loaded: bad data" + SUFFIX, "Other"),
+    ("Invalid Public-Key submitted for user:[admin]" + SUFFIX, "Incorrect key"),
+    ("Invalid Public-Key submitted for user:[admin] The ssh-ed25519 key offered starts with a zero byte" + SUFFIX, "Incorrect key"),
+    ("Keyboard-interactive answer to the Username prompt does not match SSH login:[admin] (answer not logged)" + SUFFIX, "Other"),
+    # A reason that a later release may add, and the wording of the sample events.
+    ("User:[admin] was DENIED: something new.", "Other"),
+    ("Wrong password", "Other"),
+    ("", "Other"),
+]
+
+
+class LoginEvents(unittest.TestCase):
+    def query(self, rows, text="vim%s()" % AUTHENTICATION):
+        return open_workspace(rows).query(text).rows
+
+    def failure(self, reason, user="admin", method="password"):
+        return event(2003, [user, "203.0.113.50", "", "", reason, "SFTP", method, "failure"])
+
+    def test_every_reason_the_server_writes(self):
+        rows = self.query([self.failure(reason) for reason, _ in REASONS])
+        for row, (reason, expected) in zip(rows, REASONS):
+            with self.subTest(reason):
+                self.assertEqual(row["EventResultDetails"], expected)
+                self.assertEqual(row["EventOriginalResultDetails"], reason)
+                self.assertEqual((row["EventType"], row["EventResult"]), ("Logon", "Failure"))
+
+    def test_the_name_a_client_sends_cannot_choose_the_reason(self):
+        for name in ("x] was DENIED: the account has expired.", "Invalid Password submitted for user:[x]", "] was DENIED: ", "["):
+            for reason, expected in REASONS:
+                if "[admin]" in reason:
+                    row = self.query([self.failure(reason.replace("admin", name), user=name)])[0]
+                    self.assertEqual((row["EventResultDetails"], row["TargetUsername"]), (expected, name), reason)
+
+    def test_methods(self):
+        for method, expected in (("password", "Username & Password"), ("keyboard-interactive", "Username & Password"),
+                                 ("publickey", "PKI"), ("hostbased", "Other"), ("", "")):
+            row = self.query([self.failure("text", method=method)])[0]
+            self.assertEqual((row["LogonMethod"], row["LogonProtocol"]), (expected, "SFTP"))
+
+    def test_logins_and_logoffs(self):
+        rows = self.query(real_rows())
+        self.assertEqual([(r["EventOriginalType"], r["EventType"], r["EventResult"], r["TargetUsername"]) for r in rows], [
+            ("2002", "Logon", "Success", "alice"), ("2003", "Logon", "Failure", "admin"), ("2003", "Logon", "Failure", "bob"),
+            ("2004", "Logoff", "Success", "alice")])  # Not the client that left without logging in.
+
+    def test_refused_connections_are_not_logins(self):
+        self.assertEqual(self.query([event(i, ["alice", "203.0.113.50", "", "", "refused", "", "denied"]) for i in range(4010, 4017)]), [])
+
+    def test_names_and_addresses(self):
+        for user, kind in (("alice", "Simple"), ("CONTOSO\\alice", "Windows"), ("alice@example.com", "UPN"), ("", "")):
+            self.assertEqual(self.query([self.failure("text", user=user)])[0]["TargetUsernameType"], kind)
+        for address, expected in (("2001:db8::1% 5", "2001:db8::1"), ("2001:db8::17", "2001:db8::17"), ("203.0.113.7", "203.0.113.7"), ("", "")):
+            self.assertEqual(self.query([event(2002, ["alice", address])])[0]["SrcIpAddr"], expected)
+
+
+class FileEvents(unittest.TestCase):
+    def one(self, event_id, path, detail="", size=""):
+        rows = open_workspace([event(event_id, ["alice", "198.51.100.23", "[000042]", path, detail, size, ""])]).query("ASim%s" % FILE_EVENT).rows
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def test_what_each_event_becomes(self):
+        for event_id, expected in {
+            3002: ("FileCreated", "Upload", "Success"), 3003: ("FileCreated", "Upload", "Partial"), 4001: ("FileCreated", "Upload", "Failure"),
+            3012: ("FileAccessed", "Download", "Success"), 3013: ("FileAccessed", "Download", "Partial"), 4002: ("FileAccessed", "Download", "Failure"),
+            3021: ("FileDeleted", "", "Success"), 4003: ("FileDeleted", "", "Failure"),
+            3022: ("FileRenamed", "", "Success"), 4004: ("FileRenamed", "", "Failure"),
+            3023: ("FolderCreated", "", "Success"), 4005: ("FolderCreated", "", "Failure"),
+        }.items():
+            row = self.one(event_id, "D:\\FTP\\a.txt")
+            self.assertEqual((row["EventType"], row["EventSubType"], row["EventResult"]), expected, event_id)
+            self.assertEqual(row["EventSeverity"], "Informational" if expected[2] == "Success" else "Low")
+
+    def test_other_events_are_left_out(self):
+        others = [0, 1000, 2001, 2002, 2003, 2004, 3001, 3011, 3024, 4006, 4010, 4015, 5002, 6001, 8001, 9001]
+        rows = [event(i, ["alice", "198.51.100.23", "", "D:\\FTP", "text"]) for i in others]
+        self.assertEqual(open_workspace(rows).query("ASim%s" % FILE_EVENT).rows, [])
+
+    def test_transfers_count_once(self):
+        rows = open_workspace(real_rows()).query("ASim%s" % FILE_EVENT).rows
+        self.assertEqual([r["EventOriginalType"] for r in rows if r["EventSubType"]], ["3002", "3003", "3012", "3013", "4002", "4003"])
+
+    def test_size_comes_from_the_bytes_value(self):
+        self.assertEqual(self.one(3012, "D:\\a", "INFO: download finished of 'D:\\a'. Stats:" + STATS, "5000000000")["TargetFileSize"], 5000000000)
+        self.assertIsNone(self.one(3012, "D:\\a", "INFO: download finished of 'D:\\a'. Stats:" + STATS)["TargetFileSize"])
+
+    def test_paths(self):
+        for path, kind, name in (
+                ("D:\\FTP\\alice\\report.csv", "Windows Local", "report.csv"), ("\\\\nas\\share\\report.csv", "Windows Share", "report.csv"),
+                ("D:\\FTP\\new\\", "Windows Local", "new"), ("\\\\?\\D:\\FTP\\a.txt", "Windows Local", "a.txt"), ("/outbound/a.txt", "Unix", "a.txt"),
+                ("a.txt", "FileNameOnly", "a.txt"), ("in\\a.txt", "Windows Local", "a.txt"), ("D:\\FTP\\R&D <1>\\a & b.txt", "Windows Local", "a & b.txt"),
+                ("D:\\FTP\\home\\\\other\\a.txt", "Windows Local", "a.txt")):
+            row = self.one(3012, path)
+            self.assertEqual((row["TargetFilePath"], row["TargetFilePathType"], row["TargetFileName"]), (path, kind, name))
+            self.assertEqual((row["SrcFilePath"], row["SrcFilePathType"], row["SrcFileName"]), ("", "", ""))
+
+    def test_renames(self):
+        one_step, two_step = "INFO: request DENIED to rename 'x'. (Initial Protocol Request)", "INFO: request DENIED to rename file from 'x' to 'y'."
+        for event_id, detail, path, source, target in (
+                (3022, "INFO: request ALLOWED to rename file from 'x' to 'y'.", "D:\\a.txt -> E:\\b.txt", "D:\\a.txt", "E:\\b.txt"),
+                (3022, "", "D:\\a.txt -> D:\\b -> c.txt", "D:\\a.txt", "D:\\b -> c.txt"),
+                (4004, two_step, "D:\\a.txt -> D:\\b.txt", "D:\\a.txt", "D:\\b.txt"),
+                (4004, one_step, "D:\\a.txt", "D:\\a.txt", "D:\\a.txt"),
+                (4004, one_step, "D:\\a -> b.txt", "D:\\a -> b.txt", "D:\\a -> b.txt")):
+            row = self.one(event_id, path, detail)
+            self.assertEqual((row["SrcFilePath"], row["TargetFilePath"]), (source, target), (event_id, path))
+            self.assertEqual((row["SrcFilePathType"], row["TargetFilePathType"]), ("Windows Local", "Windows Local"))
+        self.assertEqual(self.one(4004, "a.txt", one_step)["SrcFilePathType"], "")  # ASIM allows FileNameOnly for the target only.
+
+    def test_a_refused_upload_that_arrives_as_a_refused_delete(self):
+        for path, expected in (("upload.exe", ("FileCreated", "Upload")), ("D:\\FTP\\keep.txt", ("FileDeleted", "")),
+                               ("<invalid path>", ("FileDeleted", "")), ("", ("FileDeleted", ""))):
+            row = self.one(4003, path)
+            self.assertEqual((row["EventType"], row["EventSubType"], row["EventOriginalType"]), expected + ("4003",), path)
+
+
+class Filters(unittest.TestCase):
+    """A filtering parser returns exactly the rows that its filter keeps from the unfiltered output."""
+
+    NAMES = ["alice", "ALICE", "smith&jones", "smith", "jones", "O'Brien", 'say "hi"', "<b>", "CONTOSO\\carol", "carol", "dave@example.com",
+             "x", "&lt;", "amp", "Data", "Name", "nobody"]
+    PATHS = ["D:\\FTP", "report.csv", "R&D", "old.tmp", "a.txt", "b.txt", "D:\\FTP\\R&D\\old.tmp", "plan <1>.txt", "nas", "gt", "->", "missing"]
+    PREFIXES = ["198.51.100.", "198.51.100.23", "203.0.113.5", "203.", "198.51.100.2", "192.0.2.", "2001:db8:", "198.51"]
+
+    @classmethod
+    def setUpClass(cls):
+        rows = real_rows()
+        for n, name in enumerate(["O'Brien", 'say "hi"', "<b>", "&lt;", "smith", "x&lt;y"]):
+            for event_id, values in ((2003, ["User:[%s] was DENIED: the account has expired." % name, "FTP", "password", "failure"]),
+                                     (3012, ["INFO: download finished", "10", "success"])):
+                path = "" if event_id == 2003 else "D:\\FTP\\R&D\\plan <1>.txt"
+                rows.append(event(event_id, [name, "203.0.113.%d" % (5 + n), "", path] + values, START + dt.timedelta(minutes=n), quotes_escaped=n % 2 == 0))
+        rows[3]["Computer"] = "ftp02"
+        cls.workspace = open_workspace(rows)
+
+    def check(self, suffix, arguments, keep):
+        everything = self.workspace.query("ASim" + suffix).rows
+        found = self.workspace.query("vim%s(%s)" % (suffix, arguments)).column("EventUid")
+        self.assertEqual(found, [r["EventUid"] for r in everything if keep(r)], arguments)
+        return found
+
+    def lists(self, values):
+        """Every value alone, and pairs."""
+        yield from ([v] for v in values)
+        yield from ([v, w] for v, w in zip(values, values[1:]))
+
+    def check_list(self, suffix, parameter, values, keep):
+        hits = 0
+        for wanted in self.lists(values):
+            literal = "dynamic([%s])" % ", ".join('@"%s"' % v.replace('"', '""') for v in wanted)
+            hits += len(self.check(suffix, "%s=%s" % (parameter, literal), lambda r: keep(r, wanted)))
+        self.assertTrue(hits, "%s never matched anything" % parameter)
+
+    def test_names(self):
+        for suffix, parameter, column in ((AUTHENTICATION, "username_has_any", "TargetUsername"), (FILE_EVENT, "actorusername_has_any", "ActorUsername")):
+            self.check_list(suffix, parameter, self.NAMES, lambda r, wanted: any(has(r[column], w) for w in wanted))
+
+    def test_paths(self):
+        for parameter, column in (("targetfilepath_has_any", "TargetFilePath"), ("srcfilepath_has_any", "SrcFilePath")):
+            self.check_list(FILE_EVENT, parameter, self.PATHS, lambda r, wanted: any(has(r[column], w) for w in wanted))
+
+    def test_addresses(self):
+        for suffix in SCHEMAS.values():
+            self.check_list(suffix, "srcipaddr_has_any_prefix", self.PREFIXES, lambda r, wanted: has_any_ipv4_prefix(r["SrcIpAddr"], wanted))
+
+    def test_types_and_results(self):
+        self.check_list(AUTHENTICATION, "eventtype_in", ["Logon", "logoff", "Elevate"], lambda r, wanted: r["EventType"].lower() in [w.lower() for w in wanted])
+        self.check_list(FILE_EVENT, "eventtype_in", ["FileCreated", "filedeleted", "FileRenamed", "FileModified"],
+                        lambda r, wanted: r["EventType"].lower() in [w.lower() for w in wanted])
+        self.check_list(AUTHENTICATION, "eventresultdetails_in", ["Incorrect key", "account expired", "Other"],
+                        lambda r, wanted: r["EventResultDetails"].lower() in [w.lower() for w in wanted])
+        for result in ("Success", "Failure", "Partial"):
+            self.check(AUTHENTICATION, "eventresult='%s'" % result, lambda r: r["EventResult"] == result)
+        self.check(AUTHENTICATION, "eventresult='*'", lambda r: True)
+
+    def test_application_and_host(self):
+        self.check_list(AUTHENTICATION, "targetappname_has_any", ["BulletProof", "sshd"], lambda r, wanted: "BulletProof" in wanted)
+        self.check_list(FILE_EVENT, "dvchostname_has_any", ["ftp01", "ftp02", "ftp03"], lambda r, wanted: r["DvcHostname"] in wanted)
+        for full in ("ftp01.example.com", "example"):  # The whole computer name counts, as in Microsoft's parsers for Windows events.
+            self.assertTrue(self.check(FILE_EVENT, "dvchostname_has_any=dynamic(['%s'])" % full, lambda r: full in r["DvcFQDN"]))
+        self.assertEqual(self.check(AUTHENTICATION, "srchostname_has_any=dynamic(['pc7'])", lambda r: False), [])
+        self.assertEqual(self.check(FILE_EVENT, "hashes_has_any=dynamic(['d55c5a4d'])", lambda r: False), [])
+
+    def test_time(self):
+        first, last = START + dt.timedelta(seconds=3), START + dt.timedelta(seconds=20)
+        self.workspace.globals.update(From=first, Until=last)
+        for suffix in SCHEMAS.values():
+            for arguments, keep in (("starttime=From", lambda r: r["TimeGenerated"] >= first), ("endtime=Until", lambda r: r["TimeGenerated"] <= last),
+                                    ("starttime=From, endtime=Until", lambda r: first <= r["TimeGenerated"] <= last)):
+                self.assertTrue(self.check(suffix, arguments, keep))
+
+    def test_filters_combine(self):
+        self.assertTrue(self.check(AUTHENTICATION, "username_has_any=dynamic(['admin', 'bob']), eventresult='Failure', eventtype_in=dynamic(['Logon']), "
+                                   "srcipaddr_has_any_prefix=dynamic(['203.0.113.'])", lambda r: r["TargetUsername"] == "admin"))
+
+    def test_matching_name_column(self):
+        rows = self.workspace.query("vim%s(username_has_any=dynamic(['admin']))" % AUTHENTICATION).rows
+        self.assertEqual({r["ASimMatchingUsername"] for r in rows}, {"TargetUsername"})
+        self.assertEqual({r["ASimMatchingUsername"] for r in self.workspace.query("vim%s()" % AUTHENTICATION).rows}, {"-"})
+
+
+if __name__ == "__main__":
+    unittest.main()

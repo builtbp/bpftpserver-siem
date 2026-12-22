@@ -1,0 +1,242 @@
+# README.md in this folder says what was tested.
+# ASimFileEventBuiltBPBulletProofFTPServer.yaml is generated from this file by
+# sentinel/tools/build_asim_parsers.py, so make changes here and run it.
+Parser:
+  Title: File event ASIM filtering parser for BuiltBP BulletProof FTP Server
+  Version: '0.1.0'
+  LastUpdated: Dec 21, 2026
+Product:
+  Name: BulletProof FTP Server
+Normalization:
+  Schema: FileEvent
+  Version: '1.0.0'
+References:
+- Title: ASIM File Event Schema
+  Link: https://aka.ms/ASimFileEventDoc
+- Title: ASIM
+  Link: https://aka.ms/AboutASIM
+Description: |
+  This ASIM parser supports filtering and normalizing BulletProof FTP Server uploads, downloads, deletes, renames and new folders, collected from the Windows Application log to the 'Event' table, to the ASIM file event schema.
+Notes: |
+  - Finished transfers, deletes, renames and new folders (3002 to 3023) are off by default in the server. Turn them on under Settings > Logging > Events > Windows Event Log. Refused requests (4002 to 4005) are on by default, for FTP and FTPS clients. The server does not write them for SFTP clients.
+  - The start of a transfer (3001, 3011) is not used, so that a transfer counts once. Folder changes (3024, 4006) are not used, because ASIM has no matching event type.
+  - The server writes two 3003 events for an aborted upload. The second one only says what happened to the partial file ("INFO: upload aborted. Partial file of ..."), and the parser drops it.
+  - The server writes event 4003 (delete denied) for a refused FTP upload too, with the file name and no folder. A refused delete always has the full path. So a 4003 event with only a file name is an upload here. EventOriginalType is still 4003. Event 4001 (upload denied) is mapped too, although the server does not write it at present.
+  - Removing a folder over FTP writes the same event as deleting a file (3021), so it is a FileDeleted event here.
+  - The server writes Windows paths. The path type is set from each value.
+  - TargetFileSize is the number of bytes sent or received. For an aborted or resumed transfer that is less than the size of the file.
+  - For a refused rename the server may log only the old name. SrcFilePath and TargetFilePath are then the same.
+  - The filter srcipaddr_has_any_prefix finds IPv4 addresses only, as in other ASIM parsers.
+  - The filter hashes_has_any returns nothing, because the events hold no file hash.
+  - The filter dvchostname_has_any looks at the full computer name, as in Microsoft's parsers for Windows events. So 'ftp01.example.com' finds that server, and 'example' finds every server of the domain example.com.
+ParserName: vimFileEventBuiltBPBulletProofFTPServer
+EquivalentBuiltInParser: _Im_FileEvent_BuiltBPBulletProofFTPServer
+ParserParams:
+  - Name: starttime
+    Type: datetime
+    Default: datetime(null)
+  - Name: endtime
+    Type: datetime
+    Default: datetime(null)
+  - Name: eventtype_in
+    Type: dynamic
+    Default: dynamic([])
+  - Name: srcipaddr_has_any_prefix
+    Type: dynamic
+    Default: dynamic([])
+  - Name: actorusername_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: targetfilepath_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: srcfilepath_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: hashes_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: dvchostname_has_any
+    Type: dynamic
+    Default: dynamic([])
+  - Name: disabled
+    Type: bool
+    Default: false
+  - Name: pack
+    Type: bool
+    Default: false
+ParserQuery: |
+  let parser = (
+    starttime: datetime=datetime(null),
+    endtime: datetime=datetime(null),
+    eventtype_in: dynamic=dynamic([]),
+    srcipaddr_has_any_prefix: dynamic=dynamic([]),
+    actorusername_has_any: dynamic=dynamic([]),
+    targetfilepath_has_any: dynamic=dynamic([]),
+    srcfilepath_has_any: dynamic=dynamic([]),
+    hashes_has_any: dynamic=dynamic([]),
+    dvchostname_has_any: dynamic=dynamic([]),
+    disabled: bool=false,
+    pack: bool=false
+    )
+  {
+  // -- What each event ID means. One row per event ID, so the lookup never adds rows.
+  let EventTypes = datatable(EventID: int, EventType: string, EventSubType: string, EventResult: string) [
+      3002, 'FileCreated', 'Upload', 'Success',
+      3003, 'FileCreated', 'Upload', 'Partial',
+      3012, 'FileAccessed', 'Download', 'Success',
+      3013, 'FileAccessed', 'Download', 'Partial',
+      3021, 'FileDeleted', '', 'Success',
+      3022, 'FileRenamed', '', 'Success',
+      3023, 'FolderCreated', '', 'Success',
+      4001, 'FileCreated', 'Upload', 'Failure',
+      4002, 'FileAccessed', 'Download', 'Failure',
+      4003, 'FileDeleted', '', 'Failure',
+      4004, 'FileRenamed', '', 'Failure',
+      4005, 'FolderCreated', '', 'Failure'
+  ];
+  // -- One value by position, counted from 1, with its XML escapes turned back into characters.
+  // -- The server never changes the order. The <Data> elements can be named or unnamed, empty or self-closed.
+  let Field = (Values: dynamic, Position: int) {
+      replace_strings(
+          tostring(Values[Position - 1]),
+          dynamic(['&lt;', '&gt;', '&quot;', '&apos;', '&amp;']),
+          dynamic(['<', '>', '"', "'", '&']))
+  };
+  let PathType = (Path: string) {
+      case(
+          isempty(Path), '',
+          Path matches regex @'^(\\\\\?\\)?[A-Za-z]:', 'Windows Local',
+          Path startswith @'\\', 'Windows Share',
+          Path startswith '/', 'Unix',
+          Path matches regex @'[\\/]', 'Windows Local',
+          'FileNameOnly')
+  };
+  let FileNameOf = (Path: string) {
+      extract(@'([^\\/]+)[\\/]*$', 1, Path)
+  };
+  // -- Filtering version only: begin
+  // -- True when a value in the list holds a character that XML escapes. The raw text then holds the escape and
+  // -- not the character, so the raw text cannot be used to rule an event out.
+  let NeedsParsing = (Values: dynamic) {
+      strcat_array(Values, ' ') matches regex @'[&<>\x22\x27]'
+  };
+  // -- Filtering version only: end
+  Event
+  | where not(disabled)
+  | where EventLog == 'Application' and Source == 'BulletProof FTP Server'
+      and EventID in (3002, 3003, 3012, 3013, 3021, 3022, 3023, 4001, 4002, 4003, 4004, 4005)
+  // -- Filtering version only: begin
+  | where (isnull(starttime) or TimeGenerated >= starttime)
+      and (isnull(endtime) or TimeGenerated <= endtime)
+  // -- Filtering version only: end
+  | lookup kind=leftouter EventTypes on EventID
+  // -- Filtering version only: begin
+  // -- Pre-filtering: what the event ID or the raw text can already rule out. The exact filters follow the parsing.
+  | where (array_length(eventtype_in) == 0 or EventType in~ (eventtype_in) or EventID == 4003) // -- 4003 can turn out to be an upload.
+      and (array_length(hashes_has_any) == 0) // -- The events hold no file hash.
+      and (array_length(srcfilepath_has_any) == 0 or EventID in (3022, 4004)) // -- Only a rename has a source path.
+      and (array_length(dvchostname_has_any) == 0 or Computer has_any (dvchostname_has_any))
+      and (array_length(srcipaddr_has_any_prefix) == 0 or has_any_ipv4_prefix(EventData, srcipaddr_has_any_prefix))
+      and (array_length(actorusername_has_any) == 0 or NeedsParsing(actorusername_has_any) or EventData has_any (actorusername_has_any))
+      and (array_length(targetfilepath_has_any) == 0 or NeedsParsing(targetfilepath_has_any) or EventData has_any (targetfilepath_has_any))
+      and (array_length(srcfilepath_has_any) == 0 or NeedsParsing(srcfilepath_has_any) or EventData has_any (srcfilepath_has_any))
+  // -- Filtering version only: end
+  | project
+      TimeGenerated,
+      Computer,
+      EventID,
+      EventType,
+      EventSubType,
+      EventResult,
+      Values = extract_all(@'<Data(?:\s[^>]*?)?(?:/>\s*|>)([^<]*)', EventData),
+      Type,
+      _ItemId,
+      _ResourceId,
+      _SubscriptionId
+  | extend
+      ActorUsername = Field(Values, 1),
+      // -- An IPv6 address can end in a zone, such as "% 5". ASIM wants the address only.
+      SrcIpAddr = tostring(split(Field(Values, 2), '%')[0]),
+      ActorSessionId = Field(Values, 3),
+      Path = Field(Values, 4),
+      EventMessage = Field(Values, 5),
+      TargetFileSize = tolong(Field(Values, 6)),
+      Result = Field(Values, 7)
+  // -- The second event for the same aborted upload.
+  | where not(EventID == 3003 and EventMessage startswith 'INFO: upload aborted. Partial file of')
+  // -- A refused upload that the server wrote as a refused delete.
+  | extend IsRefusedUpload = EventID == 4003 and isnotempty(Path) and Path != '<invalid path>' and not(Path matches regex @'[\\/]')
+  | extend
+      EventType = iff(IsRefusedUpload, 'FileCreated', EventType),
+      EventSubType = iff(IsRefusedUpload, 'Upload', EventSubType)
+  // -- A rename holds "old -> new". The old name exists on disk and Windows allows no ">" in a name, so the first
+  // -- " -> " is the separator. A refused rename can hold the old name only.
+  | extend IsRename = EventID in (3022, 4004)
+  | extend Arrow = iff(
+      IsRename and not(EventMessage startswith "INFO: request DENIED to rename '"),
+      indexof(Path, ' -> '),
+      -1)
+  | extend
+      SrcFilePath = case(Arrow >= 0, substring(Path, 0, Arrow), IsRename, Path, ''),
+      TargetFilePath = iff(Arrow >= 0, substring(Path, Arrow + 4), Path)
+  // -- Filtering version only: begin
+  // -- Post-filtering: the exact filters, on the parsed values.
+  | where (array_length(eventtype_in) == 0 or EventType in~ (eventtype_in))
+      and (array_length(srcipaddr_has_any_prefix) == 0 or has_any_ipv4_prefix(SrcIpAddr, srcipaddr_has_any_prefix))
+      and (array_length(actorusername_has_any) == 0 or ActorUsername has_any (actorusername_has_any))
+      and (array_length(targetfilepath_has_any) == 0 or TargetFilePath has_any (targetfilepath_has_any))
+      and (array_length(srcfilepath_has_any) == 0 or SrcFilePath has_any (srcfilepath_has_any))
+  // -- Filtering version only: end
+  | extend
+      TargetFilePathType = PathType(TargetFilePath),
+      TargetFileName = FileNameOf(TargetFilePath),
+      // -- ASIM has no "FileNameOnly" type for a source path.
+      SrcFilePathType = iff(PathType(SrcFilePath) == 'FileNameOnly', '', PathType(SrcFilePath)),
+      SrcFileName = FileNameOf(SrcFilePath),
+      ActorUsernameType = _ASIM_GetUsernameType(ActorUsername),
+      EventOriginalResultDetails = iff(EventResult == 'Success', '', EventMessage),
+      AdditionalFields = iff(pack, bag_pack('Result', Result), dynamic(null))
+  | invoke _ASIM_ResolveDvcFQDN('Computer')
+  | project-rename
+      DvcId = _ResourceId,
+      DvcScopeId = _SubscriptionId,
+      EventUid = _ItemId
+  | extend
+      EventCount = int(1),
+      EventStartTime = TimeGenerated,
+      EventEndTime = TimeGenerated,
+      EventVendor = 'BuiltBP',
+      EventProduct = 'BulletProof FTP Server',
+      EventSchema = 'FileEvent',
+      EventSchemaVersion = '1.0.0',
+      EventSeverity = iff(EventResult == 'Success', 'Informational', 'Low'),
+      EventOriginalType = tostring(EventID),
+      DvcIdType = iff(isnotempty(DvcId), 'AzureResourceId', ''),
+      DvcOs = 'Windows',
+      TargetAppName = 'BulletProof FTP Server',
+      TargetAppType = 'Service'
+  | extend
+      // -- Aliases
+      Dvc = coalesce(DvcFQDN, DvcHostname),
+      Src = SrcIpAddr,
+      IpAddr = SrcIpAddr,
+      User = ActorUsername,
+      FilePath = TargetFilePath,
+      FileName = TargetFileName,
+      Application = TargetAppName
+  | project-away Computer, EventID, Values, Path, Result, IsRefusedUpload, IsRename, Arrow
+  };
+  parser(
+    starttime=starttime,
+    endtime=endtime,
+    eventtype_in=eventtype_in,
+    srcipaddr_has_any_prefix=srcipaddr_has_any_prefix,
+    actorusername_has_any=actorusername_has_any,
+    targetfilepath_has_any=targetfilepath_has_any,
+    srcfilepath_has_any=srcfilepath_has_any,
+    hashes_has_any=hashes_has_any,
+    dvchostname_has_any=dvchostname_has_any,
+    disabled=disabled,
+    pack=pack
+  )
