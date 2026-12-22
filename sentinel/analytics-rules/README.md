@@ -1,6 +1,6 @@
 # Analytics rules
 
-> **Not yet run in Microsoft Sentinel.** These are drafts, checked offline only. [What is checked](#what-is-checked) says what that covers, and [Check in a live workspace](#check-in-a-live-workspace) says what is left.
+> **Tested in Microsoft Sentinel with made-up events, on 2026-12-21.** All seven rules ran on Sentinel's own schedule and raised the alerts they should. No event has come through the Azure Monitor Agent yet. See [What was tested](#what-was-tested).
 
 | File | Alerts on | Severity | Runs every |
 | --- | --- | --- | --- |
@@ -8,11 +8,13 @@
 | [`BPFTPPasswordSpray.yaml`](BPFTPPasswordSpray.yaml) | Failed logins for 5 or more accounts from one address in 10 minutes | High | 5 minutes |
 | [`BPFTPMassDownload.yaml`](BPFTPMassDownload.yaml) | 100 or more finished downloads by one account in 10 minutes | Medium | 5 minutes |
 | [`BPFTPMassDelete.yaml`](BPFTPMassDelete.yaml) | 50 or more deleted files by one account in 10 minutes | Medium | 5 minutes |
-| [`BPFTPAddressBanned.yaml`](BPFTPAddressBanned.yaml) | An address added to the server's ban list | Medium | 5 minutes |
+| [`BPFTPAddressBanned.yaml`](BPFTPAddressBanned.yaml) | An address that the server banned, or blocked for a time | Medium | 5 minutes |
 | [`BPFTPLimitedMode.yaml`](BPFTPLimitedMode.yaml) | A server in limited mode because its license expired | High | 5 minutes |
 | [`BPFTPSecureProtocolError.yaml`](BPFTPSecureProtocolError.yaml) | FTPS (TLS) or SFTP (SSH) errors | Low | 1 hour |
 
 The files are generated from the [Sigma rules](../../sigma/) by [`build_analytics_rules.py`](../tools/build_analytics_rules.py). To change a threshold in your own workspace only, edit `Threshold` in the query of the rule.
+
+Two exceptions come from the Sigma rules too. Refused SSH keys are not counted as failed logins, because an SSH client usually offers all its keys before the password. An address that somebody adds to the list to allow it is not a ban.
 
 ## Install
 
@@ -34,55 +36,33 @@ Sentinel runs a query about five minutes after the time it is scheduled for, but
 What to know about this:
 
 - Windows are fixed, as in the [Sigma rules](../../sigma/README.md#time-windows). A burst that is split by the end of a window can stay under the threshold, or give two alerts.
-- A long attack gives one alert for each window. Sentinel puts alerts with the same address and account in one incident for five hours. Alerts from the rules on single events share one incident a day.
+- An alert comes 6 to 11 minutes after the event arrived. The rule for FTPS and SFTP errors runs once an hour, so its alert can take 66 minutes.
+- A long attack gives one alert for each window. Sentinel puts alerts with the same address and account in one incident for five hours. Alerts from the rules on single events share one incident a day. If your workspace is in the Microsoft Defender portal, Defender groups the alerts itself and does not use these settings.
 - Events that arrive more than a day late are not counted.
 - A burst that reaches the threshold while the rule is off does not give an alert later.
+- A change to a rule can restart its schedule. An alert from the minutes around the change can then come twice, or not at all.
 - The query needs to know the schedule. If you change how often a rule runs or how far it looks back, change `Frequency` or `LookBack` in its query too.
-- Sentinel does not keep account entities with names such as "admin" and "root". Alerts about failed logins, downloads and deletes show the name as the custom detail `Account` too.
+- Sentinel leaves out account entities with [names that many computers share](https://learn.microsoft.com/azure/sentinel/entities-reference), such as "admin" and "root". Alerts about failed logins, downloads and deletes show the name as the custom detail `Account` too.
 
-## What is checked
+## Check the rules in your workspace
 
-[`tests/test_sentinel_rules.py`](../../tests/test_sentinel_rules.py) checks that thresholds, windows, grouping, severity and ATT&CK tags are the same as in Sigma, and that the files follow Microsoft's format. It also runs the published queries on a simulated schedule:
+Try 20 logins with a wrong password, for one account and within one minute. The server blocks your address for a while after the first few, but still logs each attempt. The alert is there 6 to 11 minutes later:
 
-- On the [sample traffic](../../samples/), each rule finds the same accounts and addresses as its Sigma rule, once.
-- Bursts that arrive late, in parts, across two runs, or from a server whose clock is ahead give one alert. So does each window in random traffic.
+````kusto
+SecurityAlert
+| where TimeGenerated > ago(1h) and AlertName startswith 'BulletProof FTP Server'
+| project TimeGenerated, AlertName, AlertSeverity, Entities
+````
 
-The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests. It is not a Kusto engine. The queries were also checked with Microsoft's KQL language service (`@kusto/language-service-next` 12.4.1), which found no errors.
+## What was tested
 
-## Check in a live workspace
+In a Microsoft Sentinel workspace, on 2026-12-21:
 
-These points cannot be proved offline. Turn on [health monitoring](https://learn.microsoft.com/azure/sentinel/enable-monitoring) for the first one, and let the rules run for a day.
+- **On Sentinel's schedule.** The rules ran for two hours while made-up events came in, from 5 seconds to 25 minutes late. Each of the 31 bursts and events that should raise an alert raised exactly one, also a burst that arrived in two parts. Three bursts that were one short of the threshold raised none.
+- **What an alert shows.** The address, the account and the server arrived as entities, also for `DOMAIN\name` accounts and IPv6 addresses.
+- **On real events.** On 857 events that 2027.0.0.1 BETA wrote during a test with FTP clients, the rules raised the alerts that a separate count of the same events gives.
+- **Speed.** With a million events a day, each query took less than 5 seconds.
 
-1. **The runs of a rule follow each other without a gap.** `Step` should be 5 minutes, or 1 hour for the FTPS or SFTP rule. It is empty for the first run:
+Not tested yet: events that the Azure Monitor Agent collected. For the tests above, the events were written into `BPFTPEvents` as a table.
 
-   ````kusto
-   _SentinelHealth()
-   | where TimeGenerated > ago(1d) and SentinelResourceName startswith 'BulletProof FTP Server'
-   | extend WindowEnd = todatetime(ExtendedProperties['QueryEndTimeUTC'])
-   | sort by SentinelResourceName asc, WindowEnd asc
-   | extend Step = iff(SentinelResourceName == prev(SentinelResourceName), WindowEnd - prev(WindowEnd), timespan(null))
-   | summarize Runs = count() by SentinelResourceName, Step
-   ````
-
-2. **`now()` is the scheduled time.** Every alert stores the query it ran, and the time that `now()` stood for. `QueryNow` and `WindowEnd` should be less than a second apart, and `TimeGenerated` about five minutes later:
-
-   ````kusto
-   SecurityAlert
-   | where AlertName startswith 'BulletProof FTP Server'
-   | extend Extra = parse_json(ExtendedProperties)
-   | extend QueryNow = todatetime(extract(@'query_now = datetime\(([^)]+)\)', 1, tostring(Extra['Query'])))
-   | project TimeGenerated, AlertName, QueryNow, WindowEnd = todatetime(Extra['Query End Time UTC'])
-   ````
-
-3. **One burst gives one alert.** Fail 12 logins for one account within two minutes, a few times during the day. Then block the server's access to Azure for 20 minutes, fail 12 logins in that time, and open it again. Every row of this query should have one brute force alert, at most about ten minutes after the last event arrived:
-
-   ````kusto
-   BPFTPEvents
-   | where TimeGenerated > ago(1d) and EventID == 2003 and isnotempty(ClientIP) and isnotempty(User)
-   | summarize FailedLogins = count(), LastArrived = max(IngestionTime) by WindowStart = bin(TimeGenerated, 5m), ClientIP, User
-   | where FailedLogins >= 10
-   ````
-
-4. **Alerts show who and where.** Open an incident. It should list the address, and the account unless its name is one that Sentinel leaves out.
-
-5. **The queries are fast enough.** Each run reads one day of events. On your busiest server, run a query in **Logs** and look at its duration in the query details.
+For every change, [`tests/test_sentinel_rules.py`](../../tests/test_sentinel_rules.py) checks that thresholds, windows, grouping, exceptions, severity and ATT&CK tags are the same as in Sigma, and that the files follow [Microsoft's format](https://learn.microsoft.com/azure/sentinel/isv/sentinel-analytic-rules-creation). It also runs the published queries on a simulated schedule, on the [samples](../../samples/) and on bursts that arrive late, in parts, or from a server whose clock is ahead. The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.
