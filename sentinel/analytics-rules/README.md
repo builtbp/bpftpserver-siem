@@ -1,6 +1,6 @@
 # Analytics rules
 
-> **Tested in Microsoft Sentinel with made-up events, on 2026-12-21 and 22.** All seven rules ran on Sentinel's own schedule and raised the alerts they should. No event has come through the Azure Monitor Agent yet. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 and 22**, also with events that the Azure Monitor Agent collected from a real server. All seven rules ran on Sentinel's own schedule and raised the alerts they should. See [What was tested](#what-was-tested).
 
 | File | Alerts on | Severity | Runs every |
 | --- | --- | --- | --- |
@@ -46,7 +46,11 @@ What to know about this:
 - A change to a rule can restart its schedule. An alert from the minutes around the change can then come twice, or not at all.
 - The query needs to know the schedule. If you change how often a rule runs or how far it looks back, change `Frequency` or `LookBack` in its query too.
 - Sentinel leaves out account entities with [names that many computers share](https://learn.microsoft.com/azure/sentinel/entities-reference), such as "admin" and "root". Alerts about failed logins, downloads and deletes show the name as the custom detail `Account` too. Sentinel's [health table](https://learn.microsoft.com/azure/sentinel/health-audit) then calls the run a partial success.
-- An alert shows at most 20 accounts, addresses and servers, and five messages, and cuts long names and messages. Sentinel [drops a detail](https://learn.microsoft.com/azure/sentinel/surface-custom-details-in-alerts) that does not fit into 2 KB, and a client can send very long names. The counts are complete.
+- An alert shows at most 20 accounts, addresses and servers, and five messages, and cuts long names and messages. Sentinel [drops a detail](https://learn.microsoft.com/azure/sentinel/surface-custom-details-in-alerts) that does not fit into 2 KB, and a client can send very long names. The counts are complete. For the rules on single events, the count is the detail `Events`.
+
+## Alerts in the Defender portal
+
+If your workspace is in the [Microsoft Defender portal](https://learn.microsoft.com/azure/sentinel/microsoft-sentinel-defender-portal), as those of many new customers are, the incidents are there on the page **Cases** or **Incidents**. That page can open with the filter **Priority score: 15 - 100**. In our test workspace Defender gave every incident of these rules a score of 2 or less, so the list was empty until the filter was removed. Defender works out the score itself, and it can be different in your workspace.
 
 ## Check the rules in your workspace
 
@@ -62,13 +66,13 @@ SecurityAlert
 
 In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 
+- **With a real server.** On 2026-12-22 the Azure Monitor Agent collected the events of a test build on Windows Server 2022, while FTP, FTPS and SFTP clients guessed passwords, downloaded and deleted many files, and sent broken handshakes. Each of the seven rules raised one alert: for 24 failed logins for 11 accounts, 13 of them for one account, 133 downloads, 62 deletes, a ban, limited mode, and a TLS and an SSH error. A separate count of the events gave the same numbers, with one exception: see the next point. The rules that run every 5 minutes needed 7 to 9 minutes from the first event, and the hourly rule 53 minutes. Two refused SSH keys before a right password raised nothing.
+- **The number of events in an alert.** In that run, the alert about the two errors said `Events: 1`, because Sentinel shows equal values once. The rules on single events now give the total. Copies of the changed rules ran in the workspace on the same events, and a fourth copy on 12 refused requests of five kinds. Each alert showed the right number.
 - **On Sentinel's schedule.** The rules ran for three hours in two rounds, while made-up events came in, from 5 seconds to 25 minutes late. All 48 alerts that should come came, each of them once, also for bursts that arrived in two parts. Nine bursts and events that should stay quiet did, for example one login short of the threshold.
 - **Hostile names.** In three more rounds, clients sent a name of 4,000 characters, and long names full of quotes, Chinese characters or emoji. 40 addresses had a failed handshake in one hour, and 30 were banned at once. All 32 alerts came, and none lost a detail.
 - **What an alert shows.** The address and the account arrived as entities, also for `DOMAIN\name` accounts and IPv6 addresses. The server is an entity in the alerts on single events, and a custom detail in the others. `FirstEvent` and `LastEvent` were the times of the events.
-- **On real events.** 2027.0.0.1 BETA wrote 857 events during a test with FTP clients. A newer test build wrote 692 with FTP, FTPS and SFTP clients. The rules raised exactly the alerts that a separate count of the same events gives, each rule at least one.
+- **On real events that were put in by hand.** 2027.0.0.1 BETA wrote 857 events during a test with FTP clients. A newer test build wrote 692 with FTP, FTPS and SFTP clients. The rules raised exactly the alerts that a separate count of the same events gives, each rule at least one.
 - **Exceptions.** Twelve refused SSH keys raised no alert, and ten wrong passwords with five refused keys raised one alert that counts ten. An address on the list of allowed addresses raised none.
 - **Speed.** With a million made-up events a day, a query usually took 1 to 4 seconds. The slowest of 63 runs took 22 seconds.
-
-Not tested yet: events that the Azure Monitor Agent collected. For the tests above, the events were written into `BPFTPEvents` as a table.
 
 For every change, [`tests/test_sentinel_rules.py`](../../tests/test_sentinel_rules.py) checks that thresholds, windows, grouping, exceptions, severity and ATT&CK tags are the same as in Sigma, and that the files follow [Microsoft's format](https://learn.microsoft.com/azure/sentinel/isv/sentinel-analytic-rules-creation). It also runs the published queries on a simulated schedule, on the [samples](../../samples/) and on bursts that arrive late, in parts, or from a server whose clock is ahead. The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.

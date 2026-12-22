@@ -4,6 +4,7 @@
 >
 > - **Elasticsearch 9.6.0 and Splunk Enterprise 10.9.0.3:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) and [`splunk/README.md`](../splunk/README.md) say which events the tests write themselves.
 > - **JSON Lines log:** its queries run in Elasticsearch, against a [made-up log](../elastic/json-log/).
+> - **Microsoft Sentinel:** the analytics rules made from these files raised their alerts there, from the events of a test build that the Azure Monitor Agent collected on 2026-12-22. [What was tested](../sentinel/analytics-rules/README.md#what-was-tested) says how.
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
 
@@ -44,16 +45,16 @@ The mass-download and mass-delete rules need the server's file activity rows tur
 
 The rules use their own log source, `product: bpftpserver`, `service: eventlog`. The field names are the ones the server writes. A pipeline maps them to where each SIEM stores them:
 
-| Rule field | Position in the event | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) | Elastic (JSON Lines log) |
-| --- | --- | --- | --- | --- |
-| `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` | `event.code` |
-| `User` | 1 | `bpftp_user` | `winlog.event_data.User` | `user.name` |
-| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` | `source.address` |
-| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.SessionID` | `bpftpserver.session` |
-| `Path` | 4 | `bpftp_path` | `winlog.event_data.Path` | `file.path` |
-| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.Detail` | `message` |
-| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.Protocol` | `network.protocol`, in lower case |
-| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.Method` | `bpftpserver.auth_method` |
+| Rule field | Position in the event | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) | Elastic (JSON Lines log) | Microsoft Sentinel (`BPFTPEvents`) |
+| --- | --- | --- | --- | --- | --- |
+| `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` | `event.code` | `EventID` |
+| `User` | 1 | `bpftp_user` | `winlog.event_data.User` | `user.name` | `User` |
+| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` | `source.address` | `ClientIP` |
+| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.SessionID` | `bpftpserver.session` | `SessionID` |
+| `Path` | 4 | `bpftp_path` | `winlog.event_data.Path` | `file.path` | `FilePath` |
+| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.Detail` | `message` | `Detail` |
+| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.Protocol` | `network.protocol`, in lower case | `Protocol` |
+| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.Method` | `bpftpserver.auth_method` | `Method` |
 
 With Winlogbeat the names need the settings in [`elastic/winlogbeat/winlogbeat.yml`](../elastic/winlogbeat/winlogbeat.yml). Without them Winlogbeat can number the values (`param1`, `param2`), and the rules find nothing. For the JSON Lines log the names come from the pipeline in [`elastic/json-log/`](../elastic/json-log/).
 
@@ -67,3 +68,9 @@ sigma convert -t esql   -p sigma/pipelines/elastic-json-bpftpserver.yml sigma/ru
 ```
 
 Ready-made output: [`splunk/searches/detections.spl`](../splunk/searches/detections.spl), [`elastic/esql/detections.esql`](../elastic/esql/detections.esql) and [`elastic/json-log/detections.esql`](../elastic/json-log/detections.esql), regenerated with `tools/convert_sigma.sh`.
+
+For Microsoft Sentinel, [`build_analytics_rules.py`](../sentinel/tools/build_analytics_rules.py) writes [analytics rules](../sentinel/analytics-rules/) from the same files. It does not use `sigma-cli`:
+
+```sh
+python sentinel/tools/build_analytics_rules.py
+```

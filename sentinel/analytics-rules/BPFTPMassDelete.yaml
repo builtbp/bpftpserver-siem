@@ -5,7 +5,7 @@ id: 244e2c60-86fe-48cc-8e2b-d679c2e17754
 name: BulletProof FTP Server mass delete by one user
 description: Identifies an account that deleted 50 or more files in a 10-minute window. This can be damage done with stolen credentials, or a cleanup job. The server does not log deleted files until you turn that on.
 severity: Medium
-status: InPreview
+status: Available
 requiredDataConnectors: []
 queryFrequency: 5m
 queryPeriod: 1d
@@ -70,5 +70,5 @@ incidentConfiguration:
     reopenClosedIncident: false
     lookbackDuration: PT5H
     matchingMethod: AllEntities
-version: 0.1.0
+version: 0.2.0
 kind: Scheduled

@@ -41,7 +41,7 @@ RULES = {
                        "A user who mistyped a password can be banned too. Bans that an administrator adds also count.",
         "every": "5m",
         "by": ["Computer", "ClientIP"],
-        "details": {"Details": "Details"},
+        "details": {"Details": "Details", "Events": "AllEvents"},
     },
     "1226f6bc-7957-4d92-bc35-db8645454a23": {
         "file": "BPFTPBruteForce",
@@ -72,7 +72,7 @@ RULES = {
         "description": "Identifies a server that runs in limited mode because its license expired. File transfers can stop working.",
         "every": "5m",
         "by": ["Computer"],
-        "details": {"Details": "Details"},
+        "details": {"Details": "Details", "Events": "AllEvents"},
     },
     "244e2c60-86fe-48cc-8e2b-d679c2e17754": {
         "file": "BPFTPMassDelete",
@@ -102,7 +102,7 @@ RULES = {
                        "Many errors can mean a scan, an old client or a wrong setting.",
         "every": "1h",
         "by": ["Computer", "ClientIP", "Activity"],
-        "details": {"Details": "Details", "Events": "Events"},
+        "details": {"Details": "Details", "Events": "AllEvents"},
     },
 }
 
@@ -131,13 +131,14 @@ let NewEvents = BPFTPEvents
     | where KnownTime > ago(Frequency) and KnownTime <= now();
 // One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So all results share these details.
 let Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));
+let Total = toscalar(NewEvents | summarize Number = count());
 let First = toscalar(NewEvents | summarize Time = min(TimeGenerated));
 let Last = toscalar(NewEvents | summarize Time = max(TimeGenerated));
 NewEvents
 | summarize
     {columns}
     by {by}
-| extend Details = substring(strcat_array(Messages, ' | '), 0, 400), FirstEvent = First, LastEvent = Last
+| extend Details = substring(strcat_array(Messages, ' | '), 0, 400), AllEvents = Total, FirstEvent = First, LastEvent = Last
 """
 
 # A rule that counts events in a window.
@@ -212,7 +213,7 @@ def single_query(rule, settings):
     columns = {"Events": "count()", "StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)"}
     query = SINGLE_QUERY.format(every=settings["every"], look_back=LOOK_BACK, events=events_filter(rule),
                                 columns=as_list(columns), by=", ".join(settings["by"]))
-    return query, [*settings["by"], *columns, "Details", "FirstEvent", "LastEvent"]
+    return query, [*settings["by"], *columns, "Details", "AllEvents", "FirstEvent", "LastEvent"]
 
 
 def count_query(rule, settings, named):
@@ -261,7 +262,7 @@ def convert(rule, settings, named):
         "name": name,
         "description": settings["description"].format(**fill),
         "severity": SEVERITY[rule["level"]],
-        "status": "InPreview",
+        "status": "Available",
         "requiredDataConnectors": [],
         "queryFrequency": settings["every"],
         "queryPeriod": LOOK_BACK,
@@ -287,7 +288,7 @@ def convert(rule, settings, named):
             "matchingMethod": "AllEntities" if correlation else "AnyAlert",
         },
     }
-    result["version"] = "0.1.0"
+    result["version"] = "0.2.0"
     result["kind"] = "Scheduled"
     return result
 
