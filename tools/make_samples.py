@@ -441,7 +441,7 @@ def odd_messages():
     login = json.loads(lines[8])
     forged = {**login, "time": "2026-11-29T17:01:00.000Z", "user": user, "message": "LOGIN-ERROR: User:[%s] was DENIED" % user}
     long = {**json.loads(lines[4]), "time": "2026-11-29T17:01:01.000Z", "user": "\u6e2c" * 200, "group": "\\" * 480, "client_host": "h" * 480,
-            "reason": "r" * 480}
+            "reason": "r" * 480, "message": "INFO: " + "m" * TCP_LIMIT}
     first = syslog_message(json.loads(lines[0]))
     return syslog_set(lines) + [
         syslog_message(forged), syslog_message(long, UDP_LIMIT), syslog_message(long),

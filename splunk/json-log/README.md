@@ -9,7 +9,7 @@ Send BulletProof FTP Server's JSON Lines log to Splunk with a Universal Forwarde
 > - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs were read into Splunk 10.6.2.5 on 2026-12-22, without a forwarder, and gave the right values: 3,144 lines, and 1,619 lines of a newer build, with admin changes (8001), limited mode (5002) and hidden values.
 > - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
-Use this log or the Windows events, not both: most events are in both, and a search over the two would count them twice.
+Use this log, [syslog](../syslog/) or the Windows events, not two of them: most events are in all three, and a search would count them twice.
 
 | Path | What it is | Where it goes |
 | --- | --- | --- |

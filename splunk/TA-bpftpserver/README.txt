@@ -5,8 +5,8 @@ This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
 uploaded, downloaded or deleted, why a login failed, and what an administrator
 changed. It has a dashboard, and it maps the events to the Splunk Common
-Information Model (CIM). It does the same for the JSON Lines log that later
-builds of the server can write.
+Information Model (CIM). It does the same for the JSON Lines log and the syslog
+messages of later builds of the server.
 
 BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows:
 https://bpftpserver.com/
@@ -46,10 +46,12 @@ Installation
 
 The same steps with more detail: https://bpftpserver.com/docs/siem/splunk
 
-To collect the server's JSON Lines log in place of the Windows events, follow
+To collect the server's JSON Lines log or its syslog messages in place of the
+Windows events, follow one of these:
 https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/json-log
-For that log this add-on also goes on your indexers, or on the heavy forwarder
-that gets the log.
+https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/syslog
+For both this add-on also goes on your indexers, or on the heavy forwarder that
+gets the events.
 
 
 Configuration
@@ -59,7 +61,7 @@ create local/eventtypes.conf in the add-on's folder with your index name in
 this event type:
 
        [bpftp_events]
-       search = index=bpftpserver bpftp_event_id=* ((source="*WinEventLog:Application" "BulletProof FTP Server") OR sourcetype="bpftpserver:json")
+       search = index=bpftpserver bpftp_event_id=* ((source="*WinEventLog:Application" "BulletProof FTP Server") OR sourcetype="bpftpserver:json" OR sourcetype="bpftpserver:syslog")
 
 
 How to use it
@@ -119,8 +121,9 @@ Apache License 2.0. See the file LICENSE.
 Release notes
 
 0.5.0
-  - The server's JSON Lines log, source type bpftpserver:json. Its values have
-    the same field names as those of the Windows events.
+  - The server's JSON Lines log, source type bpftpserver:json, and its syslog
+    messages, source type bpftpserver:syslog. The values have the same field
+    names as those of the Windows events.
 
 0.4.0
   - Fields for the state of the server's logs (events 8002, 8003 and 8004).
