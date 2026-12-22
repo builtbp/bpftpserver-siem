@@ -11,6 +11,8 @@ function Set-Setting([string]$File) {
 }
 function Start-Traffic([string]$Group) {
     & "$PSScriptRoot\..\recipe\start_server.ps1" -Dir $Dir -Root $Root
+    # The command for a running server. This beta always starts open, whatever its settings say.
+    if ($Group -eq 'closed') { Start-Process "$Dir\bpftpserver.exe" -ArgumentList '--close' -Wait; Start-Sleep 3 }
     python "$PSScriptRoot\refusals.py" $Group
     if ($LASTEXITCODE) { throw "the refusals of '$Group' are wrong" }
     Stop-Server
@@ -26,6 +28,4 @@ Start-Traffic reads
 Set-Setting bpftpserver.ini FtpServer MaxUser=1 SameIPconnection=1
 Set-Setting bpftpserver.ini BannedIP IP0=-127.0.0.2
 Start-Traffic connections
-
-Set-Setting bpftpserver.ini FtpServer Closed=1
 Start-Traffic closed
