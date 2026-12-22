@@ -17,11 +17,12 @@ $sig = Get-AuthenticodeSignature $setup
 "Signature: $($sig.Status), signed by $($sig.SignerCertificate.GetNameInfo('SimpleName', $false))"
 if ($sig.Status -ne 'Valid') { throw 'the installer is not validly signed' }
 
-& "$PSScriptRoot\admin_only.ps1" -Folder "$env:SystemDrive\", ${env:ProgramFiles(x86)}
-
 # This copy never asks the live site for updates.
 Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n127.0.0.1 bpftpserver.com www.bpftpserver.com beta.bpftpserver.com"
 
+# Setup checks its folders with Windows PowerShell. Started from PowerShell 7 it inherits that version's
+# module path, the check cannot run, and Setup stops with a message about folder rights.
+$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
 $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$Root\setup.log" -PassThru
 if (-not $p.WaitForExit(600000)) { throw 'setup did not finish in 10 minutes' }
 "Setup exit code: $($p.ExitCode)"
