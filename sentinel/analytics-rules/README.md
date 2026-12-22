@@ -59,9 +59,9 @@ SecurityAlert
 
 In a Microsoft Sentinel workspace, on 2026-12-21:
 
-- **On Sentinel's schedule.** The rules ran for two hours while made-up events came in, from 5 seconds to 25 minutes late. Each of the 31 bursts and events that should raise an alert raised exactly one, also a burst that arrived in two parts. Three bursts that were one short of the threshold raised none.
+- **On Sentinel's schedule.** The rules ran for three hours in two rounds, while made-up events came in, from 5 seconds to 25 minutes late. All 48 alerts that should come came, each of them once, also for bursts that arrived in two parts. Nine bursts and events that should stay quiet did, for example one login short of the threshold.
 - **What an alert shows.** The address and the account arrived as entities, also for `DOMAIN\name` accounts and IPv6 addresses. The server is an entity in the alerts on single events, and a custom detail in the others.
-- **On real events.** On 857 events that 2027.0.0.1 BETA wrote during a test with FTP clients, the rules raised exactly the alerts that a separate count of the same events gives.
+- **On real events.** 2027.0.0.1 BETA wrote 857 events during a test with FTP clients. A newer test build wrote 692 with FTP, FTPS and SFTP clients. The rules raised exactly the alerts that a separate count of the same events gives, each rule at least one.
 - **Exceptions.** Twelve refused SSH keys raised no alert, and ten wrong passwords with five refused keys raised one alert that counts ten. An address on the list of allowed addresses raised none.
 - **Speed.** With a million made-up events a day, a query usually took 1 to 4 seconds. The slowest of 63 runs took 22 seconds.
 
