@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force $Root | Out-Null
 $Beat = $Beat.ToLower()
 foreach ($file in "elasticsearch/elasticsearch-$Version-windows-x86_64.zip", "beats/$Beat/$Beat-$Version-windows-x86_64.zip") {
     $zip = Join-Path $Root (Split-Path $file -Leaf)
-    Invoke-WebRequest "https://artifacts.elastic.co/downloads/$file" -OutFile $zip
+    & "$PSScriptRoot\download.ps1" "https://artifacts.elastic.co/downloads/$file" $zip
     $wanted = (Invoke-RestMethod "https://artifacts.elastic.co/downloads/$file.sha512").Trim().Split(' ')[0]
     if ((Get-FileHash $zip -Algorithm SHA512).Hash -ne $wanted) { throw "wrong checksum: $zip" }
     tar -xf $zip -C $Root
