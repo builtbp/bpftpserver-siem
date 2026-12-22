@@ -228,8 +228,14 @@ def check(folder):
     report("the log holds events without names and with names", bool(both),
            "%d without, %d with; Event IDs that have both: %s" % (sum(unnamed.values()), sum(named.values()), both))
 
+    # traffic.py uses the names a%20b.txt and bell<07>name.
+    shown = {text for e in events for text in (e.values.get("User"), e.values.get("Path")) if text}
+    odd = sorted(text for text in shown if "bell" in text or "a%" in text)
+    report("Windows has a%20b.txt with a space after the %, and a control character as text",
+           odd == ["/a% 20b.txt", "bell\\x07name"], ", ".join(odd))
+
     found = documents(len(events))
-    report("every event arrived once", sorted(str(d["winlog"]["record_id"]) for d in found) == sorted(e.record for e in events),
+    report("every event arrived once",sorted(str(d["winlog"]["record_id"]) for d in found) == sorted(e.record for e in events),
            "%d in Windows, %d in Elasticsearch" % (len(events), len(found)))
     by_record = {str(d["winlog"]["record_id"]): d for d in found}
     differ = [e for e in events if e.record in by_record and by_record[e.record]["winlog"].get("event_data", {}) != e.values]

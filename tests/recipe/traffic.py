@@ -92,7 +92,10 @@ def ftp_round(password, data):
     ftp, out = ftp_login(USER, password), io.BytesIO()
     ftp.storbinary("STOR ftp-file.bin", io.BytesIO(data))
     ftp.retrbinary("RETR ftp-file.bin", out.write)
+    # An event shows these two names in another form. elastic.py knows which.
+    ftp.storbinary("STOR a%20b.txt", io.BytesIO(b"x"))
     ftp.quit()
+    refused(ftp_login, "bell\x07name", WRONG)
     refused(ftp_login, USER, WRONG)
     return out.getvalue()
 
