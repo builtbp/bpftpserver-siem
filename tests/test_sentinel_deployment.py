@@ -121,8 +121,8 @@ class Template(unittest.TestCase):
 
     def test_the_rules_wait_for_the_functions_and_nothing_else_waits(self):
         self.assertEqual(self.resources, self.functions + self.rules + self.workbooks + self.collections)
-        self.assertEqual([len(found) for found in (self.functions, self.rules, self.workbooks, self.collections)], [5, 7, 1, 1])
-        self.assertEqual([r["dependsOn"] for r in self.rules], [[full_id(r) for r in self.functions]] * 7)
+        self.assertEqual([len(found) for found in (self.functions, self.rules, self.workbooks, self.collections)], [5, 9, 1, 1])
+        self.assertEqual([r["dependsOn"] for r in self.rules], [[full_id(r) for r in self.functions]] * 9)
         self.assertFalse([r for r in evaluate(TEMPLATE, {"workspace": "example-workspace"}) if r["type"] != RULE and "dependsOn" in r])
 
     def test_everything_goes_into_the_given_workspace(self):
@@ -186,7 +186,7 @@ class Template(unittest.TestCase):
 
     def test_rules_can_be_installed_switched_off(self):
         rules = [r for r in deployed(workspace="example-workspace", enableRules=False) if r["type"] == RULE]
-        self.assertEqual([r["properties"]["enabled"] for r in rules], [False] * 7)
+        self.assertEqual([r["properties"]["enabled"] for r in rules], [False] * 9)
 
     def test_workbook(self):
         (book,) = self.workbooks
