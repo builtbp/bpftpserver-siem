@@ -2,7 +2,13 @@
 # the installer registered. No event may contain the account's password.
 param([string]$Out = 'C:\recipe')
 $ErrorActionPreference = 'Stop'
-$events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'BulletProof FTP Server' })
+# Windows shows an event a moment after it was written, so read until the number stays the same.
+$events = @()
+do {
+    $before = $events.Count
+    Start-Sleep 4
+    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'BulletProof FTP Server' })
+} until ($events.Count -eq $before)
 $xml = [string[]]($events | ForEach-Object { $_.ToXml() })
 [IO.File]::WriteAllLines("$Out\events.xml", $xml)
 $events | ForEach-Object {
