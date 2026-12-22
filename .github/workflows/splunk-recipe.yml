@@ -80,7 +80,7 @@ jobs:
           tests/recipe/list_events.ps1
           python tests/recipe/splunk.py wait C:\recipe
           if ($LASTEXITCODE) { exit 1 }
-          tests/recipe/end_trial.ps1 -Dir $env:SERVER_DIR
+          tests/recipe/end_trial.ps1 -Dir $env:SERVER_DIR -Check splunk.py
 
       - name: Events in the Windows log
         run: tests/recipe/list_events.ps1
