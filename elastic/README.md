@@ -1,20 +1,94 @@
 # Elastic
 
-> **Partly lab-tested** (2026-12-16; Winlogbeat, Elasticsearch and Kibana 9.6.0).
-> The brute-force and password-spray queries returned rows from a live server's
-> events. The others returned none, because the test traffic caused no bans and
-> stayed under their limits. The Elastic Agent has not been tested.
+Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, and search them in Kibana.
 
-- [`esql/detections.esql`](esql/detections.esql): the [Sigma rules](../sigma/) as ES|QL queries, for events collected by Winlogbeat or the Elastic Agent Windows integration from the Application log (provider `BulletProof FTP Server`). The server's insertion strings arrive as `winlog.event_data.param1` to `param7`; the field table is in [`sigma/README.md`](../sigma/README.md#log-source-and-fields).
+> **Tested from start to finish.** For every change to this folder, the **Elastic recipe** check sets up a clean Windows Server 2022 machine. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 5 below, makes FTP traffic, and runs every search. It compares each value and each search result with the Windows log. Winlogbeat and Elasticsearch are 9.6.0.
+>
+> - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested on 2026-12-17 and 2026-12-18 with lab builds of the server.
+> - The test writes four events to the Windows log itself, in the server's format: address banned (4015), FTPS and SFTP errors (6001, 6002) and admin changes (8001).
+> - Not tested: the Elastic Agent, Elastic Cloud and Logstash.
 
-Planned: an ingest pipeline for the server's JSON Lines log, with field names aligned to the Elastic Common Schema.
+| File | What it is |
+| --- | --- |
+| [`winlogbeat/winlogbeat.yml`](winlogbeat/winlogbeat.yml) | Winlogbeat settings: collect only this server's events, and give every value its name |
+| [`esql/searches.esql`](esql/searches.esql) | Searches for Kibana Discover |
+| [`esql/detections.esql`](esql/detections.esql) | The [Sigma rules](../sigma/) as ES\|QL |
+| [`dashboard/bpftpserver-siem-lab.ndjson`](dashboard/bpftpserver-siem-lab.ndjson) | A dashboard |
 
-## Golden path run
+Planned: an ingest pipeline for the server's JSON Lines log, with field names from the Elastic Common Schema.
 
-On 2026-12-17 a login, an upload, a download and a failed login over FTP, explicit FTPS and SFTP all reached Elasticsearch: 12 of 12 checks in [`check_elastic.py`](https://github.com/builtbp/bpftpserver/blob/master/tests/siem/check_elastic.py) passed (Winlogbeat and Elasticsearch 9.6.0, a lab build of server commit `0ed82a1d`). It passed 12 of 12 again on 2026-12-18 with a fresh build of master, commit `8f4be27e`. Both were built on a build machine; neither is the signed installer customers download. This checks that the events arrive with the right fields; it does not run the queries above. See [bpftpserver#1900](https://github.com/builtbp/bpftpserver/issues/1900).
+## Set it up
 
-## Lab dashboard
+### 1. Choose the events to write
 
-- [`dashboard/bpftpserver-siem-lab.ndjson`](dashboard/bpftpserver-siem-lab.ndjson): the dashboard from that run. In Kibana, create a data view for `winlogbeat-*`, then import the file under **Stack Management > Saved Objects**. Importing it into a clean Kibana has not been tried.
-- The **Bytes downloaded by account** panel adds up completed (3012) and aborted (3013) downloads on purpose. On transfer events `param6` is the byte count ([server event contract](https://github.com/builtbp/bpftpserver/blob/master/docs/event-log-ids.md#fields)); it is `Protocol` only on failed logins (2003).
-- [`screenshots/dashboard.png`](screenshots/dashboard.png): the dashboard with the synthetic test data.
+In BulletProof FTP Server open Settings, Logging, Events, and keep "Write to the Windows Event Log" checked. Connections and file activity are off by default. Turn on the rows you want searches for.
+
+### 2. Create an API key
+
+In Kibana open Dev Tools and run this request:
+
+```json
+POST /_security/api_key
+{
+  "name": "winlogbeat-bpftpserver",
+  "role_descriptors": {
+    "winlogbeat_bpftpserver": {
+      "cluster": ["monitor", "manage_index_templates", "manage_ilm", "manage_ingest_pipelines"],
+      "indices": [
+        { "names": ["winlogbeat-*"], "privileges": ["all"] }
+      ]
+    }
+  }
+}
+```
+
+The answer has an `id` and an `api_key`. Write them down as one value, `id` first, with a colon between them. Winlogbeat does not accept the `encoded` value.
+
+### 3. Install Winlogbeat on the FTP server
+
+Extract the [Winlogbeat ZIP for Windows](https://www.elastic.co/downloads/beats/winlogbeat) to `C:\Program Files\Winlogbeat`, and replace its `winlogbeat.yml` with [the one in this folder](winlogbeat/winlogbeat.yml).
+
+### 4. Store the address and the key
+
+In PowerShell as an administrator. Each `add` command asks for one value.
+
+```powershell
+cd "C:\Program Files\Winlogbeat"
+.\winlogbeat.exe keystore create
+.\winlogbeat.exe keystore add ES_HOST
+.\winlogbeat.exe keystore add ES_API_KEY
+.\winlogbeat.exe keystore add ES_CA_FINGERPRINT
+```
+
+- `ES_HOST`: the name or address of the Elasticsearch server, as its certificate has it, without `https://` and the port.
+- `ES_API_KEY`: the value from step 2.
+- `ES_CA_FINGERPRINT`: the SHA-256 fingerprint of the authority that signed the Elasticsearch certificate. On the Elasticsearch server this prints it:
+
+```bash
+sudo openssl x509 -in /etc/elasticsearch/certs/http_ca.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':'
+```
+
+### 5. Test the connection and start the service
+
+```powershell
+.\winlogbeat.exe test config
+.\winlogbeat.exe test output
+.\winlogbeat.exe setup --index-management
+powershell -ExecutionPolicy Bypass -File .\install-service-winlogbeat.ps1
+Start-Service winlogbeat
+Get-Service winlogbeat
+```
+
+### 6. Search
+
+Make a login with a wrong password. In Kibana open Discover, switch to ES|QL, and run the first search in [`esql/searches.esql`](esql/searches.esql).
+
+If a search answers `Unknown column`, no event with that value has arrived yet.
+
+## Value names
+
+Winlogbeat takes the names of an event's values from the first event of each kind that it reads. If that event has no names, for example because an earlier build wrote it, Winlogbeat numbers the values of every event of that kind: `param1`, `param2` and so on. The script in [`winlogbeat.yml`](winlogbeat/winlogbeat.yml) turns those numbers into names. The searches and the dashboard use only names: `winlog.event_data.User`, `winlog.event_data.ClientIP`. The names per event are in [`sigma/README.md`](../sigma/README.md#log-source-and-fields).
+
+## Dashboard
+
+In Kibana create a data view for `winlogbeat-*`, then import [`dashboard/bpftpserver-siem-lab.ndjson`](dashboard/bpftpserver-siem-lab.ndjson) under **Stack Management > Saved Objects**. **Bytes downloaded by account** adds up finished (3012) and aborted (3013) downloads. The [screenshot](screenshots/dashboard.png) shows synthetic test data.

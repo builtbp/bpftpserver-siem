@@ -1,0 +1,77 @@
+// Searches for Kibana Discover (ES|QL), for events collected with winlogbeat/winlogbeat.yml.
+// Set the time range first: a search covers only the selected range. The limits are starting points.
+// tests/recipe runs every search here and compares the rows with the Windows log.
+
+// Event IDs that have arrived
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server"
+| STATS events = COUNT(*) BY event.code
+| SORT event.code
+
+// Address added to the ban list (4015)
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "4015"
+| KEEP @timestamp, winlog.event_data.Detail
+| RENAME winlog.event_data.Detail AS detail
+| SORT @timestamp DESC
+
+// Repeated failed logins against one account (2003): 10 or more in 5 minutes from one address
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "2003"
+| EVAL period = DATE_TRUNC(5 minutes, @timestamp)
+| STATS attempts = COUNT(*) BY period, client_ip = winlog.event_data.ClientIP, user = winlog.event_data.User
+| WHERE attempts >= 10
+| SORT period DESC
+
+// Password spray (2003): 5 or more accounts in 10 minutes from one address
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "2003"
+| EVAL period = DATE_TRUNC(10 minutes, @timestamp)
+| STATS accounts = COUNT_DISTINCT(winlog.event_data.User) BY period, client_ip = winlog.event_data.ClientIP
+| WHERE accounts >= 5
+| SORT period DESC
+
+// Mass delete by one user (3021): 50 or more in 10 minutes
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "3021"
+| EVAL period = DATE_TRUNC(10 minutes, @timestamp)
+| STATS deletes = COUNT(*) BY period, user = winlog.event_data.User
+| WHERE deletes >= 50
+| SORT period DESC
+
+// Mass download by one user (3012): 100 or more in 10 minutes
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "3012"
+| EVAL period = DATE_TRUNC(10 minutes, @timestamp)
+| STATS downloads = COUNT(*) BY period, user = winlog.event_data.User
+| WHERE downloads >= 100
+| SORT period DESC
+
+// More than 1 GB downloaded by one user (3012, 3013)
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code IN ("3012", "3013")
+| EVAL bytes = TO_LONG(winlog.event_data.Bytes)
+| STATS total_bytes = SUM(bytes), downloads = COUNT(*) BY user = winlog.event_data.User
+| WHERE total_bytes > 1073741824
+| SORT total_bytes DESC
+
+// FTPS or SFTP error (6001, 6002)
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code IN ("6001", "6002")
+| KEEP @timestamp, event.code, winlog.event_data.ClientIP, winlog.event_data.Detail
+| RENAME winlog.event_data.ClientIP AS client_ip, winlog.event_data.Detail AS detail
+| SORT @timestamp DESC
+
+// Running in limited mode (5002)
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "5002"
+| KEEP @timestamp, winlog.event_data.Message
+| RENAME winlog.event_data.Message AS notice
+| SORT @timestamp DESC
+
+// Admin changes (8001)
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "8001"
+| KEEP @timestamp, winlog.event_data.User, winlog.event_data.Origin, winlog.event_data.Setting, winlog.event_data.Action, winlog.event_data.OldValue, winlog.event_data.NewValue
+| RENAME winlog.event_data.User AS user, winlog.event_data.Origin AS origin, winlog.event_data.Setting AS setting, winlog.event_data.Action AS action, winlog.event_data.OldValue AS old_value, winlog.event_data.NewValue AS new_value
+| SORT @timestamp DESC

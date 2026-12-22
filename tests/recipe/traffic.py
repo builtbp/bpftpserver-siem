@@ -3,8 +3,8 @@
     python traffic.py protocols   login, upload, download and a wrong password over each protocol
     python traffic.py limits      traffic above the limit of each search
 
-The account's password comes from RECIPE_PASSWORD and is never printed. Each run prints, as
-JSON, what it did.
+RECIPE_PROTOCOLS says which protocols the server has on. The account's password comes from
+RECIPE_PASSWORD and is never printed. Each run prints, as JSON, what it did.
 """
 import ftplib
 import io
@@ -19,6 +19,7 @@ import paramiko
 from recipe_settings import FTP_PORT, SFTP_PORT
 
 HOST, USER = "127.0.0.1", "recipe-user"
+PROTOCOLS = os.environ.get("RECIPE_PROTOCOLS", "FTP FTPS SFTP").split()
 WRONG = "not-the-password"
 MB = 1024 * 1024
 
@@ -87,33 +88,43 @@ def refused(login, *args):
     raise SystemExit("a login with a wrong password was accepted")
 
 
-def protocols(password):
-    data = os.urandom(4096)
-    for name in ("FTP", "FTPS"):
-        ftp, file = ftp_login(USER, password, name == "FTPS"), name.lower() + "-file.bin"
-        if name == "FTPS":
-            ftp.put(file, data)
-            back = ftp.get(file)
-        else:
-            ftp.storbinary("STOR " + file, io.BytesIO(data))
-            out = io.BytesIO()
-            ftp.retrbinary("RETR " + file, out.write)
-            back = out.getvalue()
-        assert back == data, name
-        ftp.close() if name == "FTPS" else ftp.quit()
-        refused(ftp_login, USER, WRONG, name == "FTPS")
-    client = sftp_login(USER, password)
+def ftp_round(password, data):
+    ftp, out = ftp_login(USER, password), io.BytesIO()
+    ftp.storbinary("STOR ftp-file.bin", io.BytesIO(data))
+    ftp.retrbinary("RETR ftp-file.bin", out.write)
+    ftp.quit()
+    refused(ftp_login, USER, WRONG)
+    return out.getvalue()
+
+
+def ftps_round(password, data):
+    ftp = ftp_login(USER, password, True)
+    ftp.put("ftps-file.bin", data)
+    back = ftp.get("ftps-file.bin")
+    ftp.close()
+    refused(ftp_login, USER, WRONG, True)
+    return back
+
+
+def sftp_round(password, data):
+    client, out = sftp_login(USER, password), io.BytesIO()
     sftp = client.open_sftp()
     sftp.putfo(io.BytesIO(data), "sftp-file.bin")
-    out = io.BytesIO()
     sftp.getfo("sftp-file.bin", out)
-    assert out.getvalue() == data, "SFTP"
     client.close()
     refused(sftp_login, USER, WRONG)
-    return {"protocols": ["FTP", "FTPS", "SFTP"], "bytes": len(data)}
+    return out.getvalue()
+
+
+def protocols(password):
+    data = os.urandom(4096)
+    for name in PROTOCOLS:
+        assert {"FTP": ftp_round, "FTPS": ftps_round, "SFTP": sftp_round}[name](password, data) == data, name
+    return {"protocols": PROTOCOLS, "bytes": len(data)}
 
 
 def garbage(port, first=None):
+    """Not a TLS or SSH handshake: the server logs an FTPS or SFTP error."""
     with socket.create_connection((HOST, port), 30) as sock:
         sock.recv(512)
         if first:
@@ -127,8 +138,10 @@ def garbage(port, first=None):
 
 
 def limits(password):
-    done = {"downloads": 120, "large_downloads": 11, "large_bytes": 100 * MB, "deletes": 60,
-            "failed_logins_one_account": 12, "accounts_tried": 7}
+    # The searches count in fixed periods, and a burst can fall across two of them. Twice the
+    # limit is always found.
+    done = {"downloads": 200, "large_downloads": 11, "large_bytes": 100 * MB, "deletes": 100,
+            "failed_logins_one_account": 20, "accounts_tried": 10}
     ftp = ftp_login(USER, password)
     ftp.storbinary("STOR small.bin", io.BytesIO(b"x" * 1024))
     for _ in range(done["downloads"]):
@@ -137,13 +150,15 @@ def limits(password):
     for _ in range(done["large_downloads"]):
         ftp.retrbinary("RETR large.bin", lambda block: None)
     for n in range(done["deletes"]):
-        ftp.storbinary("STOR delete-%02d.tmp" % n, io.BytesIO(b"y"))
+        ftp.storbinary("STOR delete-%03d.tmp" % n, io.BytesIO(b"y"))
     for n in range(done["deletes"]):
-        ftp.delete("delete-%02d.tmp" % n)
+        ftp.delete("delete-%03d.tmp" % n)
     ftp.quit()
-    garbage(FTP_PORT, b"AUTH TLS\r\n")
-    garbage(SFTP_PORT)
-    # Wrong passwords go last: the server stops an address after a few of them.
+    if "FTPS" in PROTOCOLS:
+        garbage(FTP_PORT, b"AUTH TLS\r\n")
+    if "SFTP" in PROTOCOLS:
+        garbage(SFTP_PORT)
+    # The server does not block its own machine, so it logs every one of these.
     for _ in range(done["failed_logins_one_account"]):
         refused(ftp_login, "recipe-victim", WRONG)
     for n in range(done["accounts_tried"]):

@@ -1,14 +1,15 @@
 name: Elastic recipe
 
-# Follows the Elastic recipe from start to finish on a clean Windows machine: installs the
-# BulletProof FTP Server build that customers can download, makes real FTP, FTPS and SFTP
-# traffic, collects the events with Winlogbeat, and runs every search. All of it, the server
-# included, is on one throwaway machine.
+# Follows elastic/README.md from start to finish on a clean Windows machine: installs the BulletProof
+# FTP Server build that customers can download, makes real traffic, collects the events with
+# Winlogbeat, and compares every search with the Windows log. All of it, the server and
+# Elasticsearch included, is on one throwaway machine.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - "elastic/**"
+      - "sigma/**"
       - "tests/recipe/**"
       - ".github/workflows/elastic-recipe.yml"
 
@@ -23,6 +24,9 @@ jobs:
   recipe:
     runs-on: windows-2022
     timeout-minutes: 45
+    env:
+      # The trial of this beta has FTPS and SFTP turned off. Use "FTP FTPS SFTP" with a build that has them on.
+      RECIPE_PROTOCOLS: FTP
     defaults:
       run:
         shell: pwsh
@@ -37,20 +41,65 @@ jobs:
           $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
           "::add-mask::$p"
           "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+
       - name: Install the BulletProof FTP Server build customers can download
         id: server
         run: tests/recipe/install_server.ps1
-      - name: Start it
+
+      # A copy in another folder writes its values without names, as an earlier build would.
+      - name: Events without names, before Winlogbeat is installed
+        timeout-minutes: 5
+        env:
+          BPFTP_SKIP_ELEVATION: "1"
+        run: |
+          Copy-Item '${{ steps.server.outputs.dir }}' C:\recipe\copy -Recurse
+          tests/recipe/start_server.ps1 -Dir C:\recipe\copy
+          python tests/recipe/traffic.py protocols
+          if ($LASTEXITCODE) { exit 1 }
+          Stop-Process -Name bpftpserver -Force
+
+      - name: Start Elasticsearch
+        timeout-minutes: 12
+        run: tests/recipe/install_elastic.ps1
+      - name: README steps 2 to 4, the API key, Winlogbeat and its keystore
+        timeout-minutes: 5
+        run: tests/recipe/install_winlogbeat.ps1
+      - name: README step 5, commands to run
+        run: python tests/recipe/elastic.py commands C:\recipe\step5.ps1
+      - name: README step 5, test the connection and start the service
+        timeout-minutes: 5
+        shell: powershell
+        working-directory: C:\Program Files\Winlogbeat
+        run: powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
+
+      - name: Start the installed server
         timeout-minutes: 5
         run: tests/recipe/start_server.ps1 -Dir '${{ steps.server.outputs.dir }}'
-      - name: FTP, FTPS and SFTP traffic
+      - name: Traffic, a little of everything
         timeout-minutes: 5
         run: python tests/recipe/traffic.py protocols
       - name: Traffic above the limits
         timeout-minutes: 10
         run: python tests/recipe/traffic.py limits
+      - name: Events this build cannot cause
+        run: tests/recipe/write_events.ps1
       - name: Events in the Windows log
         run: tests/recipe/list_events.ps1
+      - name: Compare Elasticsearch with the Windows log
+        timeout-minutes: 6
+        continue-on-error: true
+        run: python tests/recipe/elastic.py check C:\recipe
+
+      - name: Limited mode, after the end of the trial
+        timeout-minutes: 4
+        run: |
+          Stop-Process -Name bpftpserver -Force
+          tests/recipe/end_trial.ps1 -Dir '${{ steps.server.outputs.dir }}'
+          tests/recipe/list_events.ps1
+      - name: Compare again
+        timeout-minutes: 6
+        run: python tests/recipe/elastic.py check C:\recipe
+
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1
