@@ -5,10 +5,10 @@ The commands of the page [Audit logging for PCI DSS, HIPAA and SOC 2](https://bp
 | File | What it does |
 | --- | --- |
 | [`count-events.ps1`](count-events.ps1) | Counts the last day's events by Event ID, to check that the server writes them |
-| [`export-events.ps1`](export-events.ps1) | Saves 90 days of logins, failed logins, uploads, downloads, deletes, renames and new folders as a CSV file, with times in UTC |
+| [`export-events.ps1`](export-events.ps1) | Saves 90 days of logins, failed logins, file activity and refusals as a CSV file, with times in UTC |
 
 Run them in PowerShell on the server. They only read the Windows Event Log.
 
-> **Tested** for every change, on a new Windows Server 2022 machine, with BulletProof FTP Server 2027.0.0.1 BETA and real FTP traffic, in Windows PowerShell 5.1 and PowerShell 7 (the **Audit export** check). It compares every row of the CSV file with the event in the Windows log. The free trial of that build has FTPS and SFTP turned off, so the traffic is FTP.
+> **Tested** for every change, on a new Windows Server 2022 machine, with BulletProof FTP Server 2027.0.0.1 BETA and real FTP traffic, in Windows PowerShell 5.1 and PowerShell 7 (the **Audit export** check). The traffic includes stopped transfers, refused file actions and refused connections. The check compares every row of the CSV file with the event in the Windows log. The free trial of that build has FTPS and SFTP turned off, so the traffic is FTP.
 
 The CSV file holds only what is still in the Application log. User names and paths come from clients: import the file into a spreadsheet as text, and do not open it directly.

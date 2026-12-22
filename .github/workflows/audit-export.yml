@@ -2,7 +2,8 @@ name: Audit export
 
 # Follows the audit logging page of the documentation on a new Windows machine: installs the BulletProof
 # FTP Server build that customers can download, turns on the events that the page names, makes real FTP
-# traffic, runs the two scripts of audit/, and compares their output with the Windows log.
+# traffic and has some of it refused, runs the two scripts of audit/, and compares their output with the
+# Windows log.
 on:
   workflow_dispatch:
   pull_request:
@@ -24,7 +25,7 @@ concurrency:
 jobs:
   export:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       # The trial of this beta has FTPS and SFTP turned off.
       RECIPE_PROTOCOLS: FTP
@@ -53,12 +54,16 @@ jobs:
           tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR
           Stop-Process -Name bpftpserver -Force
           Start-Sleep 2
-          python tests/audit/new_folder_row.py C:\recipe\server\settings\bpftpserver.ini
+          python tests/audit/set_setting.py C:\recipe\server\settings\bpftpserver.ini LogEventLog MakeDir=1
           if ($LASTEXITCODE) { exit 1 }
           tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR
           python tests/audit/traffic.py
           if ($LASTEXITCODE) { exit 1 }
           Stop-Process -Name bpftpserver -Force
+
+      - name: Refused file actions, logins and connections
+        timeout-minutes: 8
+        run: tests/audit/refusals.ps1 -Dir $env:SERVER_DIR
 
       - name: Count and export, Windows PowerShell 5.1
         timeout-minutes: 3

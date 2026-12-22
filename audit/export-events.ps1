@@ -1,7 +1,7 @@
-# Saves 90 days of logins, failed logins, uploads, downloads, deletes, renames and new folders as
-# bpftpserver-events.csv in the current folder. Run it on the server. It only reads the Event Log.
-$ids = 2002, 2003, 2004, 3002, 3003, 3012, 3013, 3021, 3022, 3023
-Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'BulletProof FTP Server'; Id = $ids; StartTime = (Get-Date).AddDays(-90) } |
+# Saves 90 days of logins, failed logins, file activity and refusals as bpftpserver-events.csv in the
+# current folder. Run it on the server. It only reads the Event Log.
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'BulletProof FTP Server'; StartTime = (Get-Date).AddDays(-90) } |
+   Where-Object { $_.Id -ge 2002 -and $_.Id -le 4016 } |
    ForEach-Object {
       $v = @($_.Properties.Value)
       [pscustomobject]@{
