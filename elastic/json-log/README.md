@@ -6,8 +6,8 @@ Send BulletProof FTP Server's JSON Lines log to Elasticsearch with Filebeat. A p
 >
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 6 below. A script writes the log in the way the server does, renames included, while Filebeat reads it. The check compares every value and every search with the log. Filebeat and Elasticsearch are 9.6.0.
 >
-> - The lines in that check are [samples](../../samples/): made up, in the form of a log that a lab build of the server wrote. That log, 3,140 lines, went through the same settings and pipeline once, on 2026-12-21, and arrived without a wrong value.
-> - Not tested: a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
+> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs went through the same settings and pipeline too, and arrived without a wrong value: 3,140 lines on 2026-12-21, and 1,619 lines of a newer build on 2026-12-22, with admin changes (8001), limited mode (5002) and hidden values.
+> - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
 
 Use this log or the Windows events, not both: most events are in both, and a search over the two would count them twice.
 

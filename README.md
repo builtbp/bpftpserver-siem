@@ -2,13 +2,13 @@
 
 Configurations, searches and detection rules for collecting and analysing [BulletProof FTP Server](https://bpftpserver.com/) logs in Splunk, Microsoft Sentinel, Elastic and other SIEM tools.
 
-BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 BETA](https://bpftpserver.com/betas) on, it writes events to the Windows Event Log with stable event IDs and named values, so standard collectors (the Splunk Universal Forwarder, Winlogbeat, the Azure Monitor Agent) can pick them up without a custom parser. Builds after that beta can also write a JSON Lines log file; syslog output is planned. This repository holds the files you need on the SIEM side.
+BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 BETA](https://bpftpserver.com/betas) on, it writes events to the Windows Event Log with stable event IDs and named values, so standard collectors (the Splunk Universal Forwarder, Winlogbeat, the Azure Monitor Agent) can pick them up without a custom parser. Builds after that beta can also write a JSON Lines log file and send syslog; no recipe here uses syslog yet. This repository holds the files you need on the SIEM side.
 
 > **Status.** Each folder says what was tested, and with which versions.
 >
 > - **Elastic:** the [recipe](elastic/) is tested from start to finish with the server build you can download, for every change (the **Elastic recipe** check). The one for the [JSON Lines log](elastic/json-log/) is tested with a made-up log.
 > - **Splunk:** the [recipe](splunk/) is tested from start to finish with the server build you can download, for every change (the **Splunk recipe** check). The one for the [JSON Lines log](splunk/json-log/) is tested with a made-up log.
-> - **Microsoft Sentinel:** the install template, the parsers, the rules and the workbook's queries were tested in Microsoft Sentinel. No event has come through the Azure Monitor Agent yet. See [`sentinel/`](sentinel/).
+> - **Microsoft Sentinel:** the [template](sentinel/), with its parsers, rules and workbook, was tested with a real server and the Azure Monitor Agent, on 2026-12-22. The server was a test build, newer than the one you can download.
 > - **Sigma rules, samples and the add-on package:** checked for every change (the **Validate** check).
 
 ## What's here

@@ -21,7 +21,7 @@ Notes: |
   - The start of a transfer (3001, 3011) is not used, so that a transfer counts once. Folder changes (3024, 4006) are not used, because ASIM has no matching event type.
   - The server writes two 3003 events for an aborted upload. The second one only says what happened to the partial file ("INFO: upload aborted. Partial file of ..."), and the parser drops it.
   - The server writes event 4003 (delete denied) for a refused FTP upload too, with the file name and no folder. A refused delete always has the full path. So a 4003 event with only a file name is an upload here. EventOriginalType is still 4003. Event 4001 (upload denied) is mapped too, although the server does not write it at present.
-  - Removing a folder over FTP writes the same event as deleting a file (3021), so it is a FileDeleted event here.
+  - Removing a folder writes the same event as deleting a file (3021), but its path ends with a backslash. It is a FolderDeleted event here, and its path is given without that backslash. The server writes no event for a folder that is removed over SFTP.
   - The server writes Windows paths. The path type is set from each value.
   - TargetFileSize is the number of bytes sent or received. For an aborted or resumed transfer that is less than the size of the file.
   - For a refused rename the server may log only the old name. SrcFilePath and TargetFilePath are then the same.
@@ -105,9 +105,12 @@ ParserQuery: |
   | where not(EventID == 3003 and EventMessage startswith 'INFO: upload aborted. Partial file of')
   // -- A refused upload that the server wrote as a refused delete.
   | extend IsRefusedUpload = EventID == 4003 and isnotempty(Path) and Path != '<invalid path>' and not(Path matches regex @'[\\/]')
+  // -- The path of a removed folder ends with a backslash. The path of a file never does.
+  | extend IsFolder = EventID in (3021, 4003) and Path matches regex @'[^\\/][\\/]+$'
   | extend
-      EventType = iff(IsRefusedUpload, 'FileCreated', EventType),
-      EventSubType = iff(IsRefusedUpload, 'Upload', EventSubType)
+      EventType = case(IsRefusedUpload, 'FileCreated', IsFolder, 'FolderDeleted', EventType),
+      EventSubType = iff(IsRefusedUpload, 'Upload', EventSubType),
+      Path = iff(IsFolder, extract(@'^(.*?)[\\/]+$', 1, Path), Path)
   // -- A rename holds "old -> new". The old name exists on disk and Windows allows no ">" in a name, so the first
   // -- " -> " is the separator. A refused rename can hold the old name only.
   | extend IsRename = EventID in (3022, 4004)
@@ -155,7 +158,7 @@ ParserQuery: |
       FilePath = TargetFilePath,
       FileName = TargetFileName,
       Application = TargetAppName
-  | project-away Computer, EventID, Values, Path, Result, IsRefusedUpload, IsRename, Arrow
+  | project-away Computer, EventID, Values, Path, Result, IsRefusedUpload, IsFolder, IsRename, Arrow
   };
   parser(
     disabled=disabled,
