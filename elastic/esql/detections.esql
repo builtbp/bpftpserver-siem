@@ -6,10 +6,10 @@ from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof
 
 // BulletProof FTP Server Brute Force Against One Account; BulletProof FTP Server Password Spray (rules/bpftp_credential_attacks.yml)
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003"
-| eval timebucket=date_trunc(5minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.param2, winlog.event_data.param1
+| eval timebucket=date_trunc(5minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.ClientIP, winlog.event_data.User
 | where event_count >= 10
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003"
-| eval timebucket=date_trunc(10minutes, @timestamp) | stats value_count=count_distinct(winlog.event_data.param1) by timebucket, winlog.event_data.param2
+| eval timebucket=date_trunc(10minutes, @timestamp) | stats value_count=count_distinct(winlog.event_data.User) by timebucket, winlog.event_data.ClientIP
 | where value_count >= 5
 
 // BulletProof FTP Server Running in Limited Mode (rules/bpftp_license_limited_mode.yml)
@@ -17,12 +17,12 @@ from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof
 
 // BulletProof FTP Server Mass Delete by One User (rules/bpftp_mass_delete.yml)
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="3021"
-| eval timebucket=date_trunc(10minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.param1
+| eval timebucket=date_trunc(10minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.User
 | where event_count >= 50
 
 // BulletProof FTP Server Mass Download by One User (rules/bpftp_mass_download.yml)
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="3012"
-| eval timebucket=date_trunc(10minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.param1
+| eval timebucket=date_trunc(10minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.User
 | where event_count >= 100
 
 // BulletProof FTP Server FTPS or SFTP Error (rules/bpftp_secure_protocol_error.yml)
