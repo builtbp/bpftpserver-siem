@@ -47,7 +47,7 @@ RULES = {
         "every": "5m",
         "total": "FailedLogins",
         "add": {"Protocols": "make_set(Protocol, 10)"},
-        # Sentinel leaves out account entities with names such as "admin" and "root", so show the name here too.
+        # Sentinel can leave out account entities with names such as "admin" and "root", so show the name here too.
         "details": {"Account": "User", "FailedLogins": "FailedLogins", "Protocols": "Protocols", "Servers": "Servers"},
         # The client chooses the user name, so keep it out of the title.
         "title": "from {{ClientIP}}",

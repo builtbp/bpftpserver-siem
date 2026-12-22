@@ -1,0 +1,739 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "## BulletProof FTP Server\n\n**Draft. Not yet run in Microsoft Sentinel.**\n\nThis workbook reads the server's Windows Event Log events through the function `BPFTPEvents`.\n\nBy default the server logs failed logins, refused requests, errors and admin changes. To see successful logins, uploads, downloads and deletes here, turn them on in the server under **Settings > Logging > Events > Windows Event Log**."
+      },
+      "name": "introduction"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "2ab30f85-c031-5b6a-b835-4f4c562db80a",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 604800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 172800000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 1209600000
+                },
+                {
+                  "durationMs": 2592000000
+                },
+                {
+                  "durationMs": 7776000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "4745d96a-af9e-5179-8c2d-9db5041ae3fe",
+            "version": "KqlParameterItem/1.0",
+            "name": "Server",
+            "label": "Server",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "BPFTPEvents\n| summarize by Computer\n| order by Computer asc",
+            "value": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*"
+            },
+            "timeContext": {
+              "durationMs": 0
+            },
+            "timeContextFromParameter": "TimeRange",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "parameters"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "datatable(Position: int, Tile: string, Hint: string) [\n    1, 'Failed logins', '',\n    2, 'Successful logins', 'Off by default in the server',\n    3, 'Uploads', 'Off by default in the server',\n    4, 'Downloads', 'Off by default in the server',\n    5, 'Deletes', 'Off by default in the server',\n    6, 'Refused or denied', '',\n    7, 'Bans', '',\n    8, 'Errors and warnings', '',\n    9, 'Admin changes', ''\n]\n| lookup kind=leftouter (\n    BPFTPEvents\n    | where '*' in ({Server}) or Computer in ({Server})\n    | extend Tile = case(\n        EventID == 2003, 'Failed logins',\n        EventID == 2002, 'Successful logins',\n        EventID == 3002, 'Uploads',\n        EventID == 3012, 'Downloads',\n        EventID == 3021, 'Deletes',\n        EventID == 4015 and Detail !contains '[+', 'Bans',\n        EventID in (4001, 4002, 4003, 4004, 4005, 4006, 4010, 4011, 4012, 4013, 4014, 4016), 'Refused or denied',\n        EventID in (0, 1000, 5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 9001, 9002, 9003, 9004) and EventLevelName != 'Information', 'Errors and warnings',\n        EventID == 8001, 'Admin changes',\n        '')\n    | summarize Events = count() by Tile\n) on Tile\n| order by Position asc\n| project Tile, Events = coalesce(Events, 0), Hint = iff(isnull(Events), Hint, '')",
+        "size": 0,
+        "title": "Totals",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Tile",
+            "formatter": 1
+          },
+          "subtitleContent": {
+            "columnMatch": "Hint",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Events",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "maximumSignificantDigits": 3,
+                "maximumFractionDigits": 2
+              }
+            }
+          },
+          "showBorder": true
+        }
+      },
+      "name": "totals"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Logins"
+      },
+      "name": "logins"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID in (2002, 2003)\n| summarize Logins = count() by TimeGenerated = bin(TimeGenerated, {TimeRange:grain}), Activity",
+        "size": 0,
+        "title": "Logins over time",
+        "noDataMessage": "No failed or successful logins in this time range. The server does not log successful logins by default. Turn on User Logged In under Settings > Logging > Events > Windows Event Log.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "TimeGenerated",
+          "yAxis": [
+            "Logins"
+          ],
+          "group": "Activity",
+          "showLegend": true,
+          "seriesLabelSettings": [
+            {
+              "seriesName": "Login failed",
+              "label": "Failed",
+              "color": "orange"
+            },
+            {
+              "seriesName": "Login",
+              "label": "Successful",
+              "color": "blue"
+            }
+          ],
+          "ySettings": {
+            "numberFormatSettings": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "useGrouping": true
+              }
+            }
+          }
+        }
+      },
+      "name": "logins over time"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID == 2003\n| summarize Failed = count(), Protocols = make_set(Protocol, 5), arg_max(TimeGenerated, Detail) by ClientIP, User\n| top 100 by Failed desc\n| project ClientIP, User, Failed, Protocols = strcat_array(Protocols, ', '), Last = TimeGenerated, Detail",
+        "size": 0,
+        "title": "Failed logins by address and account",
+        "noDataMessage": "No failed logins in this time range.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Failed",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "orange"
+              }
+            }
+          ],
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "ClientIP",
+              "label": "Address"
+            },
+            {
+              "columnId": "User",
+              "label": "Account"
+            },
+            {
+              "columnId": "Failed",
+              "label": "Failed logins"
+            },
+            {
+              "columnId": "Last",
+              "label": "Last attempt"
+            },
+            {
+              "columnId": "Detail",
+              "label": "Last reason"
+            }
+          ]
+        }
+      },
+      "customWidth": "50",
+      "name": "failed logins"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID == 2002\n| summarize Logins = count(), Last = max(TimeGenerated) by User, ClientIP\n| top 100 by Last desc",
+        "size": 0,
+        "title": "Successful logins by account and address",
+        "noDataMessage": "No successful logins in this time range. The server does not log them by default. Turn on User Logged In under Settings > Logging > Events > Windows Event Log.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Logins",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "blue"
+              }
+            }
+          ],
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "User",
+              "label": "Account"
+            },
+            {
+              "columnId": "ClientIP",
+              "label": "Address"
+            },
+            {
+              "columnId": "Last",
+              "label": "Last login"
+            }
+          ]
+        }
+      },
+      "customWidth": "50",
+      "name": "successful logins"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Files"
+      },
+      "name": "files"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID in (3002, 3012)\n| summarize Files = count() by TimeGenerated = bin(TimeGenerated, {TimeRange:grain}), Activity",
+        "size": 0,
+        "title": "Uploads and downloads over time (files)",
+        "noDataMessage": "No finished uploads or downloads in this time range. The server does not log them by default. Turn on Finished Uploading a New File and Finished Downloading a File under Settings > Logging > Events > Windows Event Log.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "TimeGenerated",
+          "yAxis": [
+            "Files"
+          ],
+          "group": "Activity",
+          "showLegend": true,
+          "seriesLabelSettings": [
+            {
+              "seriesName": "Upload finished",
+              "label": "Uploads",
+              "color": "blue"
+            },
+            {
+              "seriesName": "Download finished",
+              "label": "Downloads",
+              "color": "orange"
+            }
+          ],
+          "ySettings": {
+            "numberFormatSettings": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "useGrouping": true
+              }
+            }
+          }
+        }
+      },
+      "customWidth": "50",
+      "name": "files over time"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID in (3002, 3012)\n| summarize Bytes = sum(Bytes) by TimeGenerated = bin(TimeGenerated, {TimeRange:grain}), Activity",
+        "size": 0,
+        "title": "Uploads and downloads over time (bytes)",
+        "noDataMessage": "No finished uploads or downloads in this time range. The server does not log them by default. Turn on Finished Uploading a New File and Finished Downloading a File under Settings > Logging > Events > Windows Event Log.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "TimeGenerated",
+          "yAxis": [
+            "Bytes"
+          ],
+          "group": "Activity",
+          "showLegend": true,
+          "seriesLabelSettings": [
+            {
+              "seriesName": "Upload finished",
+              "label": "Uploads",
+              "color": "blue"
+            },
+            {
+              "seriesName": "Download finished",
+              "label": "Downloads",
+              "color": "orange"
+            }
+          ],
+          "ySettings": {
+            "numberFormatSettings": {
+              "unit": 2,
+              "options": {
+                "style": "decimal",
+                "useGrouping": true
+              }
+            }
+          }
+        }
+      },
+      "customWidth": "50",
+      "name": "data over time"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID in (3002, 3012, 3021)\n| summarize\n    Uploads = countif(EventID == 3002),\n    Uploaded = sumif(Bytes, EventID == 3002),\n    Downloads = countif(EventID == 3012),\n    Downloaded = sumif(Bytes, EventID == 3012),\n    Deletes = countif(EventID == 3021),\n    Last = max(TimeGenerated)\n    by User\n| top 100 by Uploads + Downloads + Deletes desc",
+        "size": 0,
+        "title": "Uploads, downloads and deletes by account",
+        "noDataMessage": "No uploads, downloads or deletes in this time range. The server does not log them by default. Turn on Finished Uploading a New File, Finished Downloading a File, and Deleted or Renamed a File under Settings > Logging > Events > Windows Event Log.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Uploads",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "blue"
+              }
+            },
+            {
+              "columnMatch": "Uploaded",
+              "formatter": 0,
+              "numberFormat": {
+                "unit": 2,
+                "options": {
+                  "style": "decimal",
+                  "maximumFractionDigits": 1
+                }
+              }
+            },
+            {
+              "columnMatch": "Downloads",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "orange"
+              }
+            },
+            {
+              "columnMatch": "Downloaded",
+              "formatter": 0,
+              "numberFormat": {
+                "unit": 2,
+                "options": {
+                  "style": "decimal",
+                  "maximumFractionDigits": 1
+                }
+              }
+            },
+            {
+              "columnMatch": "Deletes",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "gray"
+              }
+            }
+          ],
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "User",
+              "label": "Account"
+            },
+            {
+              "columnId": "Uploaded",
+              "label": "Bytes uploaded"
+            },
+            {
+              "columnId": "Downloaded",
+              "label": "Bytes downloaded"
+            },
+            {
+              "columnId": "Last",
+              "label": "Last activity"
+            }
+          ]
+        }
+      },
+      "customWidth": "50",
+      "name": "files by account"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID == 3021\n| top 100 by TimeGenerated desc\n| project TimeGenerated, User, ClientIP, FilePath, Computer",
+        "size": 0,
+        "title": "Latest deletes",
+        "noDataMessage": "No deletes in this time range. The server does not log them by default. Turn on Deleted or Renamed a File under Settings > Logging > Events > Windows Event Log.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "TimeGenerated",
+              "label": "Time"
+            },
+            {
+              "columnId": "User",
+              "label": "Account"
+            },
+            {
+              "columnId": "ClientIP",
+              "label": "Address"
+            },
+            {
+              "columnId": "FilePath",
+              "label": "File"
+            },
+            {
+              "columnId": "Computer",
+              "label": "Server"
+            }
+          ]
+        }
+      },
+      "customWidth": "50",
+      "name": "latest deletes"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Refused and banned"
+      },
+      "name": "refused"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID in (4010, 4011, 4012, 4013, 4014, 4015, 4016)\n// Event 4015 is also written when an administrator allows an address. Those rules start with a plus sign.\n| where not(EventID == 4015 and Detail contains '[+')\n// Some refusals and bans name the address only in the text, or ban a range. Keep each text apart.\n| extend Who = iff(isempty(ClientIP), Detail, ClientIP)\n| summarize Events = count(), arg_max(TimeGenerated, ClientIP, Detail) by Activity, Who\n| top 100 by TimeGenerated desc\n| project ClientIP, Activity, Events, Last = TimeGenerated, Detail",
+        "size": 0,
+        "title": "Refused and banned addresses",
+        "noDataMessage": "No refused or banned addresses in this time range.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Events",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "orange"
+              }
+            }
+          ],
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "ClientIP",
+              "label": "Address"
+            },
+            {
+              "columnId": "Activity",
+              "label": "What happened"
+            },
+            {
+              "columnId": "Detail",
+              "label": "Last message"
+            }
+          ]
+        }
+      },
+      "customWidth": "50",
+      "name": "refused addresses"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID in (4001, 4002, 4003, 4004, 4005, 4006)\n| summarize Events = count(), arg_max(TimeGenerated, Detail) by User, ClientIP, Activity\n| top 100 by TimeGenerated desc\n| project User, ClientIP, Activity, Events, Last = TimeGenerated, Detail",
+        "size": 0,
+        "title": "Denied file requests",
+        "noDataMessage": "No denied file requests in this time range.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Events",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "orange"
+              }
+            }
+          ],
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "User",
+              "label": "Account"
+            },
+            {
+              "columnId": "ClientIP",
+              "label": "Address"
+            },
+            {
+              "columnId": "Activity",
+              "label": "What happened"
+            },
+            {
+              "columnId": "Detail",
+              "label": "Last message"
+            }
+          ]
+        }
+      },
+      "customWidth": "50",
+      "name": "denied requests"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Server"
+      },
+      "name": "server"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID in (0, 1000, 5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 9001, 9002, 9003, 9004) and EventLevelName != 'Information'\n| summarize Events = count(), arg_max(TimeGenerated, EventLevelName) by Computer, Activity, Detail\n| top 100 by TimeGenerated desc\n| project Computer, EventLevelName, Activity, Events, Last = TimeGenerated, Detail",
+        "size": 0,
+        "title": "Errors and warnings",
+        "noDataMessage": "No errors or warnings in this time range.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Events",
+              "formatter": 4,
+              "formatOptions": {
+                "min": 0,
+                "palette": "orange"
+              }
+            }
+          ],
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "Computer",
+              "label": "Server"
+            },
+            {
+              "columnId": "EventLevelName",
+              "label": "Level"
+            },
+            {
+              "columnId": "Activity",
+              "label": "What happened"
+            },
+            {
+              "columnId": "Detail",
+              "label": "Message"
+            }
+          ]
+        }
+      },
+      "name": "errors"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID == 8001\n| top 100 by TimeGenerated desc\n| project TimeGenerated, User, Page, Setting, Action, OldValue, NewValue, Machine, Computer",
+        "size": 0,
+        "title": "Latest admin changes",
+        "noDataMessage": "No admin changes in this time range. The server logs them in the Business and Enterprise editions and in the trial.",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "TimeGenerated",
+              "label": "Time"
+            },
+            {
+              "columnId": "User",
+              "label": "Changed by"
+            },
+            {
+              "columnId": "Action",
+              "label": "Change"
+            },
+            {
+              "columnId": "OldValue",
+              "label": "Old value"
+            },
+            {
+              "columnId": "NewValue",
+              "label": "New value"
+            },
+            {
+              "columnId": "Machine",
+              "label": "Changed from"
+            },
+            {
+              "columnId": "Computer",
+              "label": "Server"
+            }
+          ]
+        }
+      },
+      "name": "admin changes"
+    }
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

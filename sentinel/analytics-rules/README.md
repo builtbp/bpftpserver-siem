@@ -16,6 +16,8 @@ The files are generated from the [Sigma rules](../../sigma/) by [`build_analytic
 
 ## Install
 
+The [template](../DEPLOY.md) installs the rules, with the function and the workbook. To install them by hand:
+
 1. Install [`BPFTPEvents`](../parsers/README.md#install-bpftpevents) first. Every rule reads from it.
 2. In Microsoft Sentinel, open **Analytics**, choose **Create > Scheduled query rule** and copy the values from the file. The files use the format of [Microsoft's own rules](https://github.com/Azure/Azure-Sentinel), which the portal cannot import.
 3. The mass download and mass delete rules need events that are off by default in the server. Turn on file activity under **Settings > Logging > Events > Windows Event Log**.
@@ -37,8 +39,9 @@ What to know about this:
 - A long attack gives one alert for each window. Sentinel puts alerts with the same address and account in one incident for five hours. Alerts from the rules on single events share one incident a day.
 - Events that arrive more than a day late are not counted.
 - A burst that reaches the threshold while the rule is off does not give an alert later.
+- A change to a rule can restart its schedule. An alert from the minutes around the change can then come twice, or not at all.
 - The query needs to know the schedule. If you change how often a rule runs or how far it looks back, change `Frequency` or `LookBack` in its query too.
-- Sentinel does not keep account entities with names such as "admin" and "root". Alerts about failed logins, downloads and deletes show the name as the custom detail `Account` too.
+- Sentinel can leave out account entities with [names such as "admin" and "root"](https://learn.microsoft.com/azure/sentinel/entities-reference). Alerts about failed logins, downloads and deletes show the name as the custom detail `Account` too.
 
 ## What is checked
 
