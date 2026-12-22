@@ -15,7 +15,7 @@ import re
 import sys
 import unittest
 
-from test_elastic_json import sample
+from test_elastic_json import make_samples, sample
 from test_splunk_extractions import JSON_LOG, PROPS, events, load_extracts, settings
 from test_splunk_fields import add_on_fields, load_evals
 
@@ -91,6 +91,16 @@ class SplunkJson(unittest.TestCase):
         self.assertEqual({n: found[n] for n in ("bpftp_user", "user", "src", "bpftp_path", "file_path")}, {
             "bpftp_user": "hash:da881843ac447a1d1f61efda2637f345", "user": "hash:da881843ac447a1d1f61efda2637f345",
             "src": "hash:e92fa3675eab251ea92c1b32ccf7d4fe", "bpftp_path": old + " -> " + new, "file_path": new})
+
+    def test_the_page_says_what_becomes_of_every_name(self):
+        table = splunk_json.README.split("## Field names")[1]
+        self.assertEqual(re.findall(r"^\| `(\w+)` \|", table, re.M), list(make_samples.JSON_LINE))
+        for name in ONLY_IN_THE_LOG:
+            self.assertIn("`%s`" % name, table)
+
+    def test_the_page_says_how_to_keep_the_commands(self):
+        rule = conf("TA-bpftpserver/default/props.conf")[JSON_LOG]["TRANSFORMS-bpftp_protocol"]
+        self.assertIn("[%s]\n  FORMAT = indexQueue\n" % rule, splunk_json.README)
 
     def test_only_the_commands_are_left_out(self):
         props, transforms = conf("TA-bpftpserver/default/props.conf")[JSON_LOG], conf("TA-bpftpserver/default/transforms.conf")

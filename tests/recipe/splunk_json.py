@@ -16,6 +16,7 @@ from elastic import Event
 from elastic_json import moment
 
 LINES = "index=bpftpserver sourcetype=bpftpserver:json "
+README = (splunk.REPO / "splunk/json-log/README.md").read_text(encoding="utf-8")
 COMMAND = re.compile(r'\{"time":"[^"]*","action":"FTPClient_Protocol_')  # the add-on leaves these out
 NO_NUMBER = 1  # for lines without an Event ID: no event has this one
 # Fields that the Windows events do not have, or have for some events only, and the name in the log.
@@ -90,11 +91,19 @@ def check(folder):
             events[text] = event(text, rows[0]["host"])
         except (ValueError, KeyError, TypeError):  # not a line of the log, or only a part of one
             broken.add(text)
-    unread = {row["_raw"] for row in splunk.run(LINES + "NOT bpftp_log_action=* | table _raw")[1]}
-    report.check("a line that is not complete is no event", bool(broken) and unread == broken
-                 and not any("bpftp_event_id" in found.get(text, {}) for text in broken), "%d lines" % len(unread))
+    report.check("a line that is not complete is no event", bool(broken)
+                 and not any("bpftp_event_id" in found.get(text, {}) for text in broken), "%d lines" % len(broken))
     report.values(found, {text: (line.time, fields) for text, (line, fields) in events.items()})
-    report.searches([line for line, _ in events.values() if line.id != NO_NUMBER])
+    lines = [events[text][0] for text in sent if text in events]  # the log can have the same line twice
+    report.searches([line for line in lines if line.id != NO_NUMBER])
+
+    # The three searches on the page itself.
+    actions, no_number, not_complete = re.findall("`(%s[^`]*)`" % re.escape(LINES), README)
+    report.rows("json-log/README.md, step 5", splunk.table(actions),
+                [(name, str(count)) for name, count in collections.Counter(json.loads(line.record)["action"] for line in lines).items()])
+    report.rows("json-log/README.md, events without an Event ID", splunk.table(no_number + " | table _raw"),
+                [(line.record,) for line in lines if line.id == NO_NUMBER])
+    report.rows("json-log/README.md, lines that are not complete", splunk.table(not_complete + " | table _raw"), [(text,) for text in broken])
     return report.end()
 
 
