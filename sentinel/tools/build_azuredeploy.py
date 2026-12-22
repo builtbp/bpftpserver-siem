@@ -27,6 +27,18 @@ WORKSPACE = "resourceId('%s', parameters('workspace'))" % WORKSPACE_TYPE
 XPATH = "Application!*[System[Provider[@Name='BulletProof FTP Server']]]"
 SCHEMA = "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#"
 DURATIONS = {"m": "PT%sM", "h": "PT%sH", "d": "P%sD"}
+# This rule needs the customer's working hours: the first lines of its query. The template fills them in.
+HOURS_RULE = "fa8d8845-70bd-4a6e-94ad-b6289288b6ac"
+HOURS_LINES = """// Your working hours. The time zone is a name from the IANA list, for example 'America/New_York' or 'Europe/Berlin'.
+let TimeZone = 'Etc/UTC';
+let Start = time(08:00);
+let End = time(18:00);
+// 0 is Sunday, 1 is Monday, 6 is Saturday.
+let Days = dynamic([1, 2, 3, 4, 5]);
+"""
+# No quotes, no spaces around it, and no backslash: that would end the text in the query in the wrong place.
+TIME_ZONE = r"[trim(replace(replace(parameters('workingTimeZone'), '''', ''), '\', '/'))]"
+DAYS = {"Monday to Friday": "1, 2, 3, 4, 5", "Monday to Saturday": "1, 2, 3, 4, 5, 6", "Sunday to Thursday": "0, 1, 2, 3, 4", "Every day": "0, 1, 2, 3, 4, 5, 6"}
 SAME_NAME = ("description", "severity", "query", "triggerThreshold", "tactics", "entityMappings", "customDetails",
              "alertDetailsOverride", "eventGroupingSettings", "incidentConfiguration")
 OTHER_NAME = {"id", "name", "queryFrequency", "queryPeriod", "triggerOperator", "relevantTechniques", "kind"}
@@ -60,6 +72,23 @@ def function(name, query, parameters=()):
             "version": 2,
         },
     }
+
+
+def with_working_hours(resource):
+    """Installs the rule only if there is a time zone, because nobody can guess the working hours of a customer.
+
+    Without one, a later deployment leaves the customer's rule as it is. Switched off by default, it would switch that rule off.
+    """
+    query = resource["properties"]["query"]
+    if not query.startswith(HOURS_LINES):
+        raise SystemExit("the first lines of the rule about working hours are not the ones that this script replaces")
+    parts = HOURS_LINES.replace("'", "''")
+    for old, new in (("Etc/UTC", "variables('timeZone')"), ("08:00", "parameters('workingHoursStart')"),
+                     ("18:00", "parameters('workingHoursEnd')"), ("1, 2, 3, 4, 5", "variables('dayNumbers')[parameters('workingDays')]")):
+        parts = parts.replace(old, "', %s, '" % new)
+    resource["properties"]["query"] = "[concat('%s', variables('restOfTheHoursQuery'))]" % parts
+    resource["condition"] = "[not(empty(variables('timeZone')))]"
+    return query[len(HOURS_LINES):]
 
 
 def rule(content, depends_on):
@@ -163,7 +192,9 @@ def outputs():
     after_functions = ["[resourceId('%s/savedSearches', parameters('workspace'), '%s')]" % (WORKSPACE_TYPE, name) for name in names]
     rules = [rule(yaml.safe_load(path.read_text(encoding="utf-8")), after_functions)
              for path in sorted((SENTINEL / "analytics-rules").glob("*.yaml"))]
+    rest = with_working_hours(next(r for r in rules if r["name"] == HOURS_RULE))
     book = json.loads((SENTINEL / "workbooks" / "BulletProofFTPServer.json").read_text(encoding="utf-8"))
+    times = ["%02d:%02d" % (hour, minute) for hour in range(24) for minute in (0, 30)]
     template = {
         "$schema": SCHEMA,
         "contentVersion": VERSION,
@@ -177,7 +208,17 @@ def outputs():
                 "description": "The name of an existing Log Analytics workspace that has Microsoft Sentinel. It must be in the resource group you deploy to."}},
             "enableRules": {"type": "bool", "defaultValue": True, "metadata": {
                 "description": "Switch the analytics rules on. With false they are installed but do not run."}},
+            "workingTimeZone": {"type": "string", "defaultValue": "", "metadata": {
+                "description": "For the rule about admin changes outside your working hours: the IANA name of your time zone, for example America/New_York. "
+                               "Leave it empty if you do not want this rule."}},
+            "workingHoursStart": {"type": "string", "defaultValue": "08:00", "allowedValues": times, "metadata": {
+                "description": "When your working hours start. Only used with a time zone."}},
+            "workingHoursEnd": {"type": "string", "defaultValue": "18:00", "allowedValues": times, "metadata": {
+                "description": "When they end. An end before the start is on the next day. The same time as the start means the whole day."}},
+            "workingDays": {"type": "string", "defaultValue": next(iter(DAYS)), "allowedValues": list(DAYS), "metadata": {
+                "description": "The days on which your working hours start."}},
         },
+        "variables": {"timeZone": TIME_ZONE, "dayNumbers": DAYS, "restOfTheHoursQuery": rest},
         "resources": functions + rules + [in_the_region_of_the_workspace([workbook(book), collection_rule()])],
     }
     return {OUTPUT: json.dumps(template, indent=2) + "\n"}

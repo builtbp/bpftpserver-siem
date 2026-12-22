@@ -1,0 +1,81 @@
+# Written by hand. The other rules come from sigma/rules, but Sigma cannot compare a login with the ones before it.
+# README.md in this folder says what was tested.
+id: 5f7e2c94-3b1d-4a68-9c0e-6d2a8b4f7e13
+name: BulletProof FTP Server login from a new country
+description: Identifies accounts that logged in from a country where they did not log in during the last 14 days. A person who travels, or uses a VPN, does that too.
+severity: Medium
+status: Available
+requiredDataConnectors: []
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - InitialAccess
+relevantTechniques:
+  - T1078
+query: |
+  // BPFTPEvents is a function. Install it from sentinel/parsers first.
+  // Frequency and LookBack must match the rule's schedule. If you change one, change the other.
+  let Frequency = 1h;
+  let LookBack = 14d;
+  // Accounts that many people use, from anywhere. Write the names in lower case.
+  let Shared = dynamic(['anonymous', 'ftp']);
+  let Countries = BPFTPEvents
+      | where TimeGenerated >= ago(LookBack) and EventID == 2002
+      // KnownTime is when a run of this rule can first see the event.
+      | extend KnownTime = max_of(IngestionTime, TimeGenerated)
+      | where KnownTime <= now()
+      | extend Account = tolower(User)
+      | where isnotempty(Account) and Account !in (Shared)
+      // Microsoft knows no country for a private address, or for one that the server hides.
+      | extend Country = tostring(geo_info_from_ip_address(ClientIP).country)
+      | where isnotempty(Country)
+      | summarize
+          Logins = count(),
+          StartTime = min(TimeGenerated),
+          EndTime = max(TimeGenerated),
+          arg_min(KnownTime, User, ClientIP)
+          by Computer, Account, Country;
+  // An account without earlier logins raises no alert.
+  let Before = Countries
+      | where KnownTime <= ago(Frequency)
+      | summarize KnownCountries = make_set(Country, 20) by Computer, Account;
+  Countries
+  | where KnownTime > ago(Frequency)
+  | join kind=inner Before on Computer, Account
+  | project Computer, User, ClientIP, Country, KnownCountries = strcat_array(array_sort_asc(KnownCountries), ', '), Logins, StartTime, EndTime
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: User
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ClientIP
+  - entityType: Host
+    fieldMappings:
+      - identifier: FullName
+        columnName: Computer
+customDetails:
+  Account: User
+  Country: Country
+  KnownCountries: KnownCountries
+  Logins: Logins
+  FirstEvent: StartTime
+  LastEvent: EndTime
+  Servers: Computer
+alertDetailsOverride:
+  alertDisplayNameFormat: BulletProof FTP Server login from a new country ({{Country}})
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+version: 0.1.0
+kind: Scheduled
