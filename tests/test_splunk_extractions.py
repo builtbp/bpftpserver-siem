@@ -1,9 +1,9 @@
-"""Check the Splunk add-on's EXTRACT patterns against the synthetic samples.
+"""Check the Splunk add-on's EXTRACT patterns against the synthetic samples of Windows events.
 
 This runs the regular expressions from splunk/TA-bpftpserver/default/props.conf
 with Python's re module (Splunk uses PCRE; the patterns avoid features where
-the two differ). test_splunk_fields.py works out the EVAL lines. Neither runs
-Splunk itself: splunk/README.md says what ran there.
+the two differ). test_splunk_fields.py works out the EVAL lines, and test_splunk_json.py
+does both for the JSON Lines log. None of them runs Splunk: splunk/README.md says what ran there.
 
 Run: python3 -m unittest discover -s tests
 """
@@ -16,16 +16,18 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROPS = ROOT / "splunk" / "TA-bpftpserver" / "default" / "props.conf"
 SAMPLES = ROOT / "samples" / "eventlog"
 DIRECT = {"0", "1000", "5002", "6010", "6011"}
+WINDOWS, JSON_LOG = "source::*WinEventLog:Application", "bpftpserver:json"
 
 
-def load_extracts():
-    pats = {}
-    for line in PROPS.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^EXTRACT-(\S+)\s*=\s*(.+)$", line)
-        if m:
-            # PCRE named groups (?<name>...) -> Python (?P<name>...)
-            pats[m.group(1)] = re.compile(re.sub(r"\(\?<([A-Za-z_]\w*)>", r"(?P<\1>", m.group(2)))
-    return pats
+def settings(kind, stanza=WINDOWS):
+    """{name: value} of the EXTRACT or EVAL lines in a stanza of props.conf."""
+    text = re.search(r"^\[%s\]$(.*?)(?=^\[|\Z)" % re.escape(stanza), PROPS.read_text(encoding="utf-8"), re.M | re.S).group(1)
+    return dict(re.findall(r"^%s-(\S+)\s*=\s*(.+)$" % kind, text, re.M))
+
+
+def load_extracts(stanza=WINDOWS):
+    # PCRE named groups (?<name>...) -> Python (?P<name>...)
+    return {name: re.compile(re.sub(r"\(\?<([A-Za-z_]\w*)>", r"(?P<\1>", text)) for name, text in settings("EXTRACT", stanza).items()}
 
 
 def fields(pats, event):
@@ -128,19 +130,16 @@ class SplunkEvalRules(unittest.TestCase):
     """Splunk computes props.conf EVALs independently: one can't read another's result."""
 
     def test_no_eval_reads_another_evals_field(self):
-        evals = {}
-        for line in PROPS.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"^EVAL-(\S+)\s*=\s*(.+)$", line)
-            if m:
-                evals[m.group(1)] = m.group(2)
-        self.assertGreater(len(evals), 20)
-        for name, expr in evals.items():
-            code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', expr)  # drop string literals
-            for other in evals:
-                if other == name:
-                    continue  # a CIM EVAL may fall back to its own field's existing value
-                self.assertIsNone(re.search(r"\b%s\b" % re.escape(other), code),
-                                  "EVAL-%s reads EVAL-%s" % (name, other))
+        for stanza in WINDOWS, JSON_LOG:
+            evals = settings("EVAL", stanza)
+            self.assertGreater(len(evals), 20)
+            for name, expr in evals.items():
+                code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', expr)  # drop string literals
+                for other in evals:
+                    if other == name:
+                        continue  # a CIM EVAL may fall back to its own field's existing value
+                    self.assertIsNone(re.search(r"\b%s\b" % re.escape(other), code),
+                                      "EVAL-%s reads EVAL-%s in %s" % (name, other, stanza))
 
     def test_filesystem_cim_fields(self):
         """Endpoint.Filesystem wants the operation in action, and file_path/file_name."""

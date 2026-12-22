@@ -1,4 +1,4 @@
-"""Check the fields the Splunk add-on gives to the synthetic samples, without Splunk.
+"""Check the fields the Splunk add-on gives to the synthetic samples of Windows events, without Splunk.
 
 Runs the EXTRACT patterns, then works out every EVAL line of props.conf with spl_eval.py.
 Splunk itself is still the real test: splunk/README.md says what ran there.
@@ -10,11 +10,14 @@ import re
 import unittest
 
 import spl_eval
-from test_splunk_extractions import PROPS, events, fields, load_extracts
+from test_splunk_extractions import WINDOWS, events, fields, load_extracts, settings
 
-EXTRACTS = load_extracts()
-EVALS = {m.group(1): spl_eval.Parser(m.group(2)).tree
-         for m in re.finditer(r"^EVAL-(\S+)\s*=\s*(.+)$", PROPS.read_text(encoding="utf-8"), re.M)}
+
+def load_evals(stanza):
+    return {name: spl_eval.Parser(text).tree for name, text in settings("EVAL", stanza).items()}
+
+
+EXTRACTS, EVALS = load_extracts(), load_evals(WINDOWS)
 
 ALICE = {"bpftp_user": "alice", "user": "alice", "bpftp_client_ip": "198.51.100.23", "src": "198.51.100.23",
          "bpftp_session": "[000006]", "session_id": "[000006]", "severity": "informational"}
@@ -90,10 +93,10 @@ EXPECTED = {
 }
 
 
-def add_on_fields(event, others=()):
+def add_on_fields(event, others=(), extracts=EXTRACTS, evals=EVALS):
     """Every field of an event but the bpftp_p1 to bpftp_p10 helpers. "others" are fields it has from elsewhere."""
-    found = {**dict(others), **fields(EXTRACTS, event)}
-    result = {**found, **{name: spl_eval.evaluate(tree, found) for name, tree in EVALS.items()}}
+    found = {**dict(others), **fields(extracts, event)}
+    result = {**found, **{name: spl_eval.evaluate(tree, found) for name, tree in evals.items()}}
     return {k: v for k, v in result.items() if v is not None and not re.fullmatch(r"bpftp_p\d+", k)}
 
 
