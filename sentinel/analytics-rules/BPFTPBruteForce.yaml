@@ -42,6 +42,8 @@ query: |
   // One alert for each window: in the run where the count reaches the threshold.
   | where FailedLogins >= Threshold and SeenBefore < Threshold
   | project-away SeenBefore
+  // Sentinel drops a detail that does not fit into 2 KB, and a client can send very long names. So cut them.
+  | extend Account = substring(User, 0, 100)
 entityMappings:
   - entityType: Account
     fieldMappings:
@@ -52,7 +54,7 @@ entityMappings:
       - identifier: Address
         columnName: ClientIP
 customDetails:
-  Account: User
+  Account: Account
   FailedLogins: FailedLogins
   Protocols: Protocols
   Servers: Servers

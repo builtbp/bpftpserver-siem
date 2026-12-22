@@ -43,7 +43,7 @@ What to know about this:
 - A change to a rule can restart its schedule. An alert from the minutes around the change can then come twice, or not at all.
 - The query needs to know the schedule. If you change how often a rule runs or how far it looks back, change `Frequency` or `LookBack` in its query too.
 - Sentinel leaves out account entities with [names that many computers share](https://learn.microsoft.com/azure/sentinel/entities-reference), such as "admin" and "root". Alerts about failed logins, downloads and deletes show the name as the custom detail `Account` too. Sentinel's [health table](https://learn.microsoft.com/azure/sentinel/health-audit) then calls the run a partial success.
-- An alert names at most 20 accounts, addresses and servers, and five messages, because Sentinel [drops details](https://learn.microsoft.com/azure/sentinel/surface-custom-details-in-alerts) beyond 2 KB. The counts are complete.
+- An alert shows at most 20 accounts, addresses and servers, and five messages, and cuts long names and messages. Sentinel [drops a detail](https://learn.microsoft.com/azure/sentinel/surface-custom-details-in-alerts) that does not fit into 2 KB, and a client can send very long names. The counts are complete.
 
 ## Check the rules in your workspace
 

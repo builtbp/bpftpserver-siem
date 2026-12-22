@@ -20,17 +20,20 @@ query: |
   // Frequency and LookBack must match the rule's schedule. If you change one, change the other.
   let Frequency = 5m;
   let LookBack = 1d;
-  BPFTPEvents
-  | where TimeGenerated >= ago(LookBack) and EventID == 4015 and Detail !contains '[+'
-  // An event belongs to one run only: the first run that can see it.
-  | extend KnownTime = max_of(IngestionTime, TimeGenerated)
-  | where KnownTime > ago(Frequency) and KnownTime <= now()
+  let NewEvents = BPFTPEvents
+      | where TimeGenerated >= ago(LookBack) and EventID == 4015 and Detail !contains '[+'
+      // An event belongs to one run only: the first run that can see it.
+      | extend KnownTime = max_of(IngestionTime, TimeGenerated)
+      | where KnownTime > ago(Frequency) and KnownTime <= now();
+  // One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So show a few messages, and cut them.
+  let Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));
+  NewEvents
   | summarize
       Events = count(),
       StartTime = min(TimeGenerated),
-      EndTime = max(TimeGenerated),
-      Details = make_set(Detail, 5)
+      EndTime = max(TimeGenerated)
       by Computer, ClientIP
+  | extend Details = substring(strcat_array(Messages, ' | '), 0, 600)
 entityMappings:
   - entityType: IP
     fieldMappings:
@@ -41,8 +44,8 @@ entityMappings:
       - identifier: FullName
         columnName: Computer
 customDetails:
-  Servers: Computer
   Details: Details
+  Servers: Computer
 eventGroupingSettings:
   aggregationKind: SingleAlert
 incidentConfiguration:

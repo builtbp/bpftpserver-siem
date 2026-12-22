@@ -117,6 +117,7 @@ class Interpreter(unittest.TestCase):
             "has_any_ipv4_prefix('05:04:54 192.0.2.1 GET', dynamic(['192.0.', '198.51.']))": True,
             "has_any_ipv4_prefix('05:04:54 192.0.2.1 GET', dynamic(['192.0']))": False,
             "long(null) == 1 or true": True, "isempty(extract(@'x(y)', 1, 'z'))": True,
+            "toscalar(T | summarize N = count(), M = max(A))": 1, "toscalar(T | where A == 7)": None,
         }.items():
             with self.subTest(expression):
                 self.assertEqual(self.value(expression), expected)

@@ -256,6 +256,10 @@ class Parser:
             return node
         if name == "datetime":
             return ("literal", self.datetime_value())
+        if name == "toscalar":
+            node = self.expression()
+            self.take(")")
+            return ("toscalar", node)
         args = []
         while not self.skip(")"):
             label = None
@@ -499,6 +503,9 @@ class Workspace:
             for step in node[2]:
                 table = getattr(self, "do_" + step[0])(table, env, *step[1:])
             return table
+        if kind == "toscalar":
+            table = self.run(node[1], env, None)
+            return table.rows[0][table.columns[0]] if table.rows else None
         if kind in ("and", "or"):
             left = self.run(node[1], env, row)
             if left is (kind == "or"):
