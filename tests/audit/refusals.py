@@ -1,6 +1,7 @@
 """What the server refuses over FTP, for the audit export test. refusals.ps1 sets the server up for each group.
 
-    python refusals.py files         file actions that the account has no right to
+    python refusals.py changes       changes by an account that may only read
+    python refusals.py reads         a download and a folder change by an account that may do neither
     python refusals.py connections   connections from an address that is banned, blocked or already connected,
                                      and a login when the server is full
     python refusals.py closed        a connection while the server is closed to new ones
@@ -39,7 +40,7 @@ def refused(what, action, *args):
         sys.exit("the server allowed this: " + what)
 
 
-def files():
+def changes():
     ftp = login("recipe-user")
     ftp.storbinary("STOR refusals.txt", io.BytesIO(b"x" * 100))
     ftp.mkd("inner")
@@ -50,7 +51,10 @@ def files():
     refused("rename without the right", ftp.rename, "refusals.txt", "other.txt")
     refused("new folder without the right", ftp.mkd, "new-folder")
     ftp.quit()
-    ftp = login("recipe-drop")
+
+
+def reads():
+    ftp = login("recipe-reader")
     refused("download without the read right", ftp.retrbinary, "RETR refusals.txt", lambda block: None)
     refused("folder outside the account's access", ftp.cwd, "inner")
     ftp.quit()
@@ -73,4 +77,4 @@ def closed():
     refused("connection to a closed server", connect)
 
 
-{"files": files, "connections": connections, "closed": closed}[sys.argv[1]]()
+{"changes": changes, "reads": reads, "connections": connections, "closed": closed}[sys.argv[1]]()
