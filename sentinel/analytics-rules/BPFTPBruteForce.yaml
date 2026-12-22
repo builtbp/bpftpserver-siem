@@ -57,6 +57,8 @@ customDetails:
   Account: Account
   FailedLogins: FailedLogins
   Protocols: Protocols
+  FirstEvent: StartTime
+  LastEvent: EndTime
   Servers: Servers
 alertDetailsOverride:
   alertDisplayNameFormat: BulletProof FTP Server brute force against one account from {{ClientIP}}

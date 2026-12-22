@@ -58,6 +58,8 @@ customDetails:
   Downloads: Downloads
   TotalBytes: TotalBytes
   Addresses: Addresses
+  FirstEvent: StartTime
+  LastEvent: EndTime
   Servers: Servers
 alertDetailsOverride:
   alertDisplayNameFormat: BulletProof FTP Server mass download by one user ({{User}})

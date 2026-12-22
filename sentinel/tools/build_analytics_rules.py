@@ -31,7 +31,7 @@ OUTPUT = ROOT / "sentinel" / "analytics-rules"
 #   add          for a rule that counts: more columns
 #   title        for a rule that counts: what follows the rule's name in the title of an alert
 #   cut          for a rule that counts: names that clients send, made short enough for the details
-#   details      shown in the alert: name -> column
+#   details      shown in the alert: name -> column. The times of its events and the servers follow in every alert
 # Sentinel takes the details of an alert in this order, up to 2 KB, and drops each one that does not fit as a whole.
 # A text of 600 characters fits in any alphabet: with quotes or in Chinese it takes at most 1.8 KB.
 RULES = {
@@ -41,7 +41,7 @@ RULES = {
                        "A user who mistyped a password can be banned too. Bans that an administrator adds also count.",
         "every": "5m",
         "by": ["Computer", "ClientIP"],
-        "details": {"Details": "Details", "Servers": "Computer"},
+        "details": {"Details": "Details"},
     },
     "1226f6bc-7957-4d92-bc35-db8645454a23": {
         "file": "BPFTPBruteForce",
@@ -52,7 +52,7 @@ RULES = {
         "add": {"Protocols": "make_set(Protocol, 10)"},
         "cut": {"Account": "substring(User, 0, 100)"},
         # Sentinel leaves out account entities with names such as "admin" and "root", so show the name here too.
-        "details": {"Account": "Account", "FailedLogins": "FailedLogins", "Protocols": "Protocols", "Servers": "Servers"},
+        "details": {"Account": "Account", "FailedLogins": "FailedLogins", "Protocols": "Protocols"},
         # The client chooses the user name, so keep it out of the title.
         "title": "from {{ClientIP}}",
     },
@@ -64,7 +64,7 @@ RULES = {
         "total": "AccountCount",
         "add": {"FailedLogins": "count()", "Accounts": "make_set(substring(User, 0, 100), 20)"},
         "cut": {"Accounts": "substring(strcat_array(Accounts, ', '), 0, 600)"},
-        "details": {"Accounts": "Accounts", "AccountCount": "AccountCount", "FailedLogins": "FailedLogins", "Servers": "Servers"},
+        "details": {"Accounts": "Accounts", "AccountCount": "AccountCount", "FailedLogins": "FailedLogins"},
         "title": "from {{ClientIP}}",
     },
     "0e2c6fcd-21ed-4272-8a4a-498b6262767a": {
@@ -72,7 +72,7 @@ RULES = {
         "description": "Identifies a server that runs in limited mode because its license expired. File transfers can stop working.",
         "every": "5m",
         "by": ["Computer"],
-        "details": {"Details": "Details", "Servers": "Computer"},
+        "details": {"Details": "Details"},
     },
     "244e2c60-86fe-48cc-8e2b-d679c2e17754": {
         "file": "BPFTPMassDelete",
@@ -82,7 +82,7 @@ RULES = {
         "every": "5m",
         "total": "DeletedFiles",
         "add": {"ClientIP": "take_any(ClientIP)", "Addresses": "make_set(ClientIP, 20)"},
-        "details": {"Account": "User", "DeletedFiles": "DeletedFiles", "Addresses": "Addresses", "Servers": "Servers"},
+        "details": {"Account": "User", "DeletedFiles": "DeletedFiles", "Addresses": "Addresses"},
         "title": "({{User}})",
     },
     "5c10032e-bdd4-484d-b207-31d48645efbe": {
@@ -93,7 +93,7 @@ RULES = {
         "every": "5m",
         "total": "Downloads",
         "add": {"TotalBytes": "sum(Bytes)", "ClientIP": "take_any(ClientIP)", "Addresses": "make_set(ClientIP, 20)"},
-        "details": {"Account": "User", "Downloads": "Downloads", "TotalBytes": "TotalBytes", "Addresses": "Addresses", "Servers": "Servers"},
+        "details": {"Account": "User", "Downloads": "Downloads", "TotalBytes": "TotalBytes", "Addresses": "Addresses"},
         "title": "({{User}})",
     },
     "c2763f1d-6c05-4bee-946b-6d8a8d0f6645": {
@@ -102,7 +102,7 @@ RULES = {
                        "Many errors can mean a scan, an old client or a wrong setting.",
         "every": "1h",
         "by": ["Computer", "ClientIP", "Activity"],
-        "details": {"Details": "Details", "Events": "Events", "Servers": "Computer"},
+        "details": {"Details": "Details", "Events": "Events"},
     },
 }
 
@@ -129,13 +129,15 @@ let NewEvents = BPFTPEvents
     // An event belongs to one run only: the first run that can see it.
     | extend KnownTime = max_of(IngestionTime, TimeGenerated)
     | where KnownTime > ago(Frequency) and KnownTime <= now();
-// One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So show a few messages, and cut them.
+// One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So all results share these details.
 let Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));
+let First = toscalar(NewEvents | summarize Time = min(TimeGenerated));
+let Last = toscalar(NewEvents | summarize Time = max(TimeGenerated));
 NewEvents
 | summarize
     {columns}
     by {by}
-| extend Details = substring(strcat_array(Messages, ' | '), 0, 600)
+| extend Details = substring(strcat_array(Messages, ' | '), 0, 600), FirstEvent = First, LastEvent = Last
 """
 
 # A rule that counts events in a window.
@@ -210,7 +212,7 @@ def single_query(rule, settings):
     columns = {"Events": "count()", "StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)"}
     query = SINGLE_QUERY.format(every=settings["every"], look_back=LOOK_BACK, events=events_filter(rule),
                                 columns=as_list(columns), by=", ".join(settings["by"]))
-    return query, [*settings["by"], *columns, "Details"]
+    return query, [*settings["by"], *columns, "Details", "FirstEvent", "LastEvent"]
 
 
 def count_query(rule, settings, named):
@@ -249,6 +251,9 @@ def convert(rule, settings, named):
         fill = {"threshold": correlation["condition"]["gte"], "window": window[:-1] + {"m": "-minute", "h": "-hour"}[window[-1]]}
     else:
         query, columns = single_query(rule, settings)
+    # The start and end time that Sentinel gives an alert are those of the look-back.
+    more = {"FirstEvent": "StartTime", "LastEvent": "EndTime", "Servers": "Servers"} if correlation else \
+        {"FirstEvent": "FirstEvent", "LastEvent": "LastEvent", "Servers": "Computer"}
     name = " ".join(word if word in PROPER_NAMES else word.lower() for word in rule["title"].split())
     tags = [tag.split(".", 1)[1] for tag in rule.get("tags", [])]
     result = {
@@ -267,7 +272,7 @@ def convert(rule, settings, named):
         "query": query,
         "entityMappings": [{"entityType": entity, "fieldMappings": [{"identifier": identifier, "columnName": column}]}
                            for entity, identifier, column in ENTITIES if column in columns],
-        "customDetails": settings["details"],
+        "customDetails": {**settings["details"], **more},
     }
     if correlation:
         result["alertDetailsOverride"] = {"alertDisplayNameFormat": "%s %s" % (name, settings["title"])}
