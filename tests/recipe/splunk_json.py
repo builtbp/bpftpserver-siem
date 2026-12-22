@@ -77,8 +77,8 @@ def compare(page, source, readme, texts, command, event):
     splunk.arrived(len(sent), source)
     rows = splunk.run(source + "| table " + splunk.COLUMNS)[1]
     left, right = collections.Counter(sent), collections.Counter(row["_raw"] for row in rows)
-    report.check("Splunk has every line once, without the commands", left == right,
-                 "%d lines in the log, %d without the commands, %d in Splunk" % (len(texts), len(sent), len(rows)))
+    report("Splunk has every line once, without the commands", left == right,
+           "%d lines in the log, %d without the commands, %d in Splunk" % (len(texts), len(sent), len(rows)))
     for name, texts in ("not in Splunk", left - right), ("not in the log", right - left):
         for text in list(texts.elements())[:3]:
             print("      %s: %s" % (name, text[:300]))
@@ -90,11 +90,11 @@ def compare(page, source, readme, texts, command, event):
             events[text] = event(text, rows[0]["host"])
         except (ValueError, KeyError, TypeError):  # not a line of the log, or only a part of one
             broken.add(text)
-    report.check("a line that cannot be read is no event", bool(broken)
-                 and not any("bpftp_event_id" in found.get(text, {}) for text in broken), "%d lines" % len(broken))
+    report("a line that cannot be read is no event", bool(broken)
+           and not any("bpftp_event_id" in found.get(text, {}) for text in broken), "%d lines" % len(broken))
     report.values(found, {text: (line.time, fields) for text, (line, fields) in events.items()})
     wrong = {(row["host"], events[text][0].computer) for text, row in found.items() if text in events and row["host"] != events[text][0].computer}
-    report.check("every event has its host", not wrong, str(wrong or ""))
+    report("every event has its host", not wrong, str(wrong or ""))
     lines = [events[text][0] for text in sent if text in events]  # the log can have the same line twice
     report.searches([line for line in lines if line.id != NO_NUMBER])
 

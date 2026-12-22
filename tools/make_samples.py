@@ -199,22 +199,24 @@ ACTION = {
     2001: "FTPClient_IPConnected", 2002: "FTPClient_LoggedIn", 2003: "FTPClient_LoginFailed", 2004: "FTPClient_Disconnected",
     3001: "UL_Start", 3002: "UL_Done", 3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow",
     3022: "RenameDst_Allow", 3023: "MKDIR_Allow", 3024: "CHDIR_Allow", 4003: "Delete_Deny", 4011: "FTPClient_BannedIP",
-    4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error",
+    4015: "BANIP_AddedToList", 6001: "FTPS_HandshakeFailed", 6002: "SFTP_Error",
     8002: "LOG_OUTPUT_FAILED", 8003: "LOG_OUTPUT_RECOVERED", 8004: "LOG_HEARTBEAT",
 }
 CATEGORY = {2: "session", 3: "file", 4: "access", 6: "secure"}
 LEVEL = {2: "error", 3: "warning", 4: "info"}
 PROTOCOL = {"[000006]": "FTPS", "[000009]": "FTP", "[000010]": "FTPS", "[000200]": "FTP", "[000201]": "SFTP"}
 GROUP = {"alice": "Sales", "svc-export": "Services"}
-# Control characters, those that change the direction of text, and half of a pair: the server writes them as \uXXXX.
+# Control characters, and those that change the direction of text: the server writes them as \uXXXX.
 ESCAPED = re.compile("[%s]" % "".join("%c-%c" % ends for ends in (
-    (0x7F, 0x9F), (0x200E, 0x200F), (0x2028, 0x202E), (0x2066, 0x2069), (0xD800, 0xDFFF))))
+    (0x7F, 0x9F), (0x200E, 0x200F), (0x2028, 0x202E), (0x2066, 0x2069))))
+# Half of a pair, which the name of a file can have: the server writes the replacement character.
+HALF = re.compile("[\ud800-\udfff]")
 
 
 def json_line(when, **values):
     line = {**JSON_LINE, "time": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z", **values}
     text = json.dumps(line, ensure_ascii=False, separators=(",", ":"))
-    return ESCAPED.sub(lambda found: "\\u%04x" % ord(found.group()), text)
+    return ESCAPED.sub(lambda found: "\\u%04x" % ord(found.group()), HALF.sub("\ufffd", text))
 
 
 def json_event(when, event_id, values):
@@ -349,6 +351,10 @@ def odd_values():
         {**login, "user": "u" * 4096 + note},
         {**login, "user": "zone", "client_ip": "fe80::1%12"},
         {**login, "user": "no address", "client_ip": "unknown"},
+        {**login, "user": " admin "},
+        {"action": "SFTP_HandshakeFailed", "event_id": 6002, "category": "secure", "level": "error", "result": "failure", "protocol": "SFTP",
+         "client_ip": "203.0.113.92",
+         "message": "SFTP-ERROR: Server-Error::[Error: ERROR_SSH_INVALID_IDENTIFICATION_STRING [1]]. IP:[203.0.113.92] Port:[50092]"},
         {**sent, "user": "guest", "anonymous": True, "path": "/pub/welcome.txt"},
         # The Enterprise edition can hide who it was. "data" then has a hash, or nothing.
         {**login, "client_ip": "", "reason": "was DENIED: unknown account or wrong password.",
@@ -386,8 +392,8 @@ def cut(text, limit):
 
 
 def syslog_text(text):
-    """Control characters become spaces, and half of a pair becomes the replacement character."""
-    return re.sub("[\ud800-\udfff]", "\ufffd", re.sub("[\x00-\x1f\x7f]", " ", text))
+    """Control characters become spaces."""
+    return re.sub("[\x00-\x1f\x7f]", " ", text)
 
 
 def syslog_value(text, limit=None):
