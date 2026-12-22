@@ -320,6 +320,8 @@ class Parser:
         node = self.scalar()
         if node[0] == "name":
             return (node[1], node)
+        if node[:2] == ("call", "arg_max"):
+            return ("", node)  # Its columns keep their own names.
         raise KqlError("give this expression a name: %r" % (node,))
 
     def ordering(self):
@@ -650,7 +652,7 @@ class Workspace:
         if len(rows) != len(right.rows):
             raise KqlError("lookup: the key is not unique, so it would add rows")
         added = [c for c in right.columns if c != key]
-        blank = {c: "" if isinstance(right.rows[0][c], str) else None for c in added}
+        blank = {c: "" if right.rows and isinstance(right.rows[0][c], str) else None for c in added}
         return Table([c for c in table.columns if c not in added] + added,
                      [{**r, **{c: rows.get(r[key], blank)[c] for c in added}} for r in table.rows])
 
@@ -682,9 +684,21 @@ class Workspace:
             groups.setdefault(tuple(text_of(v) for v in values.values()), (values, []))[1].append(r)
         if not by and not groups:
             groups[()] = ({}, [])
-        rows = [{**values, **{name: self.aggregate(node, env, members) for name, node in aggregates}}
-                for values, members in groups.values()]
-        return Table([name for name, _ in by] + [name for name, _ in aggregates], rows)
+        columns = [name for name, _ in by]
+        for name, node in aggregates:
+            columns += [name] if name else [argument[1] for _, argument in node[2]]
+        rows = []
+        for values, members in groups.values():
+            for name, node in aggregates:
+                if name:
+                    values[name] = self.aggregate(node, env, members)
+                else:
+                    keys = [argument[1] for _, argument in node[2]]
+                    self.need(table, keys)
+                    last = max(members, key=lambda r: r[keys[0]])
+                    values.update({key: last[key] for key in keys})
+            rows.append(values)
+        return Table(columns, rows)
 
     def aggregate(self, node, env, rows):
         if node[0] != "call" or node[1] not in AGGREGATES:

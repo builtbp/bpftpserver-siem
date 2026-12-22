@@ -14,7 +14,7 @@ The `vim` parsers take filter parameters and the `ASim` parsers do not. ASIM nee
 
 ## Before you start
 
-1. The events must arrive in the `Event` table. Install the Azure Monitor Agent on the FTP server; a server outside Azure must be connected to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview) first. Then create a data collection rule with a **Windows Event Logs** data source. Choose **Custom** and enter:
+1. The events must arrive in the `Event` table. Install the Azure Monitor Agent on the FTP server; a server outside Azure must be connected to [Azure Arc](https://learn.microsoft.com/azure/azure-arc/servers/overview) first. Then add the server to the data collection rule that the [template](../DEPLOY.md#collect-the-events-of-your-servers) creates. Or create a rule of your own, with a **Windows Event Logs** data source. Choose **Custom** and enter:
 
    ````
    Application!*[System[Provider[@Name='BulletProof FTP Server']]]
@@ -23,6 +23,8 @@ The `vim` parsers take filter parameters and the `ASim` parsers do not. ASIM nee
 2. Failed logins, refused requests and errors are on by default in the server. Logins, logoffs and file activity are off. Turn on the ones you want under **Settings > Logging > Events > Windows Event Log**.
 
 ## Install BPFTPEvents
+
+The [template](../DEPLOY.md) installs all the parsers, with the rules and the workbook. The steps here do it by hand. Do not do both: with two functions of the same name, every query that uses the name fails.
 
 In the workspace, open **Logs**, paste the contents of [`BPFTPEvents.kql`](BPFTPEvents.kql) and choose **Save > Save as function**. The name is `BPFTPEvents` and it has no parameters. Then try it. If the name is not known yet, wait a minute:
 
@@ -81,7 +83,7 @@ Event
 
 In a Microsoft Sentinel workspace, on 2026-12-21:
 
-- `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote (FTP logins, failed logins, uploads, downloads, deletes and refused requests), and with made-up events of every kind, with and without value names.
+- `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote for FTP clients, with 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and with made-up events of every kind, with and without value names. The real events are logins, failed logins, refused SSH keys, uploads, downloads, renames, deletes, refused requests, a ban, FTPS and SFTP errors, and limited mode.
 - The four ASIM parsers have no errors in Microsoft's [ASIM tests](https://aka.ms/ASimTestingTools) for the schema and the data.
 - Each filter parameter returns the same events as a filter on the full result.
 - `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.
@@ -89,6 +91,5 @@ In a Microsoft Sentinel workspace, on 2026-12-21:
 Not tested yet:
 
 - Events that the Azure Monitor Agent collected. For the tests above, the events were written into the functions as a table.
-- Real events of FTPS and SFTP clients. The free trial of 2027.0.0.1 BETA has both turned off.
 
 For every change, [`tests/test_sentinel_parsers.py`](../../tests/test_sentinel_parsers.py) also runs the published queries on the [samples](../../samples/) and on made-up events. It uses [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.
