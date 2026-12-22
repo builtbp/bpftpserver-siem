@@ -99,7 +99,8 @@ FROM logs-bpftpserver.log-*::failures
 ## Good to know
 
 - **Commands are left out.** `filebeat.yml` does not send the commands of the clients and the answers of the server, which are most of the log. To send them too, remove its `exclude_lines` line.
-- **No line counts twice.** Filebeat can send a line again, for example after a power failure. The pipeline gives a line the same document ID each time, so Elasticsearch keeps one.
+- **A line that Filebeat sends again is stored once**, for example after a power failure. The pipeline gives it the same document ID, so Elasticsearch keeps one. This works within one index of the data stream, and Elasticsearch starts a new index after 30 days or 50 GB.
+- **Keep the folder `C:\Program Files\Filebeat-Data`** if you install Filebeat again. It has Filebeat's place in the log. Without it Filebeat sends the whole log again, and the lines from an earlier index are stored twice.
 - **A line that the pipeline cannot read is kept** in `message`, with `event.kind` set to `pipeline_error`. The last search finds these lines.
 - **Limited mode.** The log has a line about it if the license ends while the server runs. A server that starts in limited mode says so only in the Windows Event Log (event 5002).
 - **Old logs.** Filebeat also sends what is in the log when it starts, and in old log files that are not compressed. Each event keeps its own time.
