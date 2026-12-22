@@ -53,6 +53,11 @@ def failed_login(user, address, reason, minutes=0, protocol="FTP", server="ftp01
     return {**row, "Computer": server}
 
 
+def log_output(event_id, output, state="working", dropped=0, waiting=0, detail="text", minutes=0, server="ftp01.example.com"):
+    values = [detail, output, state, "482", str(waiting), str(dropped), "", "", "", "2027.0.0.1" if event_id == 8004 else ""]
+    return {**event(event_id, values, START + minutes * MINUTE, level=3 if event_id == 8002 else 4), "Computer": server}
+
+
 class Layout(unittest.TestCase):
     def test_pickers(self):
         time, server = PICKERS["TimeRange"], PICKERS["Server"]
@@ -116,11 +121,12 @@ class Content(unittest.TestCase):
                 for n in (2001, 2002, 2003, 2003, 2004, 3001, 3002, 3003, 3011, 3012, 3012, 3012, 3021, 3022, 4003, 4011, 4015, 5001, 6002, 9001)]
         rows.append(event(8001, ["EXAMPLE\\admin", "PC1", "local", "console", "Logging", "Log/Level", "changed", "1", "2"]))
         rows.append(event(1000, ["The service started."]))  # Not a warning, so not counted.
+        rows += [log_output(8002, "json", "failed"), log_output(8003, "json"), log_output(8004, "eventlog")]  # Only the first is a warning.
         rows.append(activity(4015, detail="BAN-IP: [+192.0.2.10] was added to the ban-ip-list."))  # An address that is allowed, so not a ban.
         shown = show("totals", rows).rows
         self.assertEqual([(row["Tile"], row["Events"]) for row in shown], [
             ("Failed logins", 2), ("Successful logins", 1), ("Uploads", 1), ("Downloads", 3), ("Deletes", 1), ("Refused or denied", 2),
-            ("Bans", 1), ("Errors and warnings", 3), ("Admin changes", 1)])
+            ("Bans", 1), ("Errors and warnings", 4), ("Admin changes", 1)])
         self.assertEqual({row["Hint"] for row in shown}, {""})
 
     def test_a_table_shows_whatever_a_total_counts(self):
@@ -175,9 +181,24 @@ class Content(unittest.TestCase):
     def test_errors(self):
         rows = [activity(6002, detail="SFTP error A", minutes=n, level=2) for n in range(3)] + [activity(9001, detail="Server error B", minutes=9, level=2)]
         rows += [event(6010, ["Renewal failed."], START, level=3), event(6011, ["Reload done."], START), activity(4003, level=3)]
+        rows += [log_output(8002, "json", "failed", detail="JSON log stopped.", minutes=5), log_output(8003, "json"), log_output(8004, "eventlog")]
         shown = [(row["EventLevelName"], row["Activity"], row["Events"], row["Detail"]) for row in show("errors", rows).rows]
-        self.assertEqual(shown, [("Error", "Server error", 1, "Server error B"), ("Error", "SFTP error", 3, "SFTP error A"),
-                                 ("Warning", "Certificate renewal failed", 1, "Renewal failed.")])
+        self.assertEqual(shown, [("Error", "Server error", 1, "Server error B"), ("Warning", "Log output stopped", 1, "JSON log stopped."),
+                                 ("Error", "SFTP error", 3, "SFTP error A"), ("Warning", "Certificate renewal failed", 1, "Renewal failed.")])
+
+    def test_log_outputs(self):
+        """The latest report about each output, the failed ones first."""
+        rows = [log_output(8004, "eventlog", minutes=n) for n in (0, 5, 10)] + [log_output(8004, "eventlog", server="ftp02.example.com", minutes=8)]
+        rows += [log_output(8002, "syslog", "failed", waiting=12, minutes=6), log_output(8003, "syslog", dropped=7, detail="Syslog works again.", minutes=9)]
+        rows += [log_output(8003, "json", minutes=1), log_output(8002, "json", "failed", dropped=3, detail="JSON log stopped.", minutes=7)]
+        rows += [log_output(8002, "later", "failed", minutes=2), activity(9001, detail="Server error B", minutes=11, level=2)]
+        shown = [[row[c] for c in ("Computer", "Output", "Last", "State", "Dropped", "Waiting", "Detail")] for row in show("log outputs", rows).rows]
+        self.assertEqual(shown, [
+            ["ftp01.example.com", "JSON log", START + 7 * MINUTE, "failed", 3, 0, "JSON log stopped."],
+            ["ftp01.example.com", "later", START + 2 * MINUTE, "failed", 0, 0, "text"],
+            ["ftp01.example.com", "Windows Event Log", START + 10 * MINUTE, "working", 0, 0, "text"],
+            ["ftp01.example.com", "Syslog", START + 9 * MINUTE, "working", 7, 0, "Syslog works again."],
+            ["ftp02.example.com", "Windows Event Log", START + 8 * MINUTE, "working", 0, 0, "text"]])
 
     def test_admin_changes(self):
         values = ["EXAMPLE\\admin", "PC1", "local", "console", "Logging", "Log/Level", "changed", "1", "2"]
@@ -188,7 +209,7 @@ class Content(unittest.TestCase):
     def test_server_picker(self):
         servers = ("ftp01.example.com", "ftp02.example.com", "ftp03.example.com")
         rows = [{**activity(n, "alice", "198.51.100.23", detail="text", level=2), "Computer": server}
-                for server in servers for n in (2002, 2003, 3002, 3012, 3021, 4003, 4011, 6002, 8001)]
+                for server in servers for n in (2002, 2003, 3002, 3012, 3021, 4003, 4011, 6002, 8001, 8002)]
         self.assertEqual(sum(totals(rows).values()), len(rows))
         self.assertEqual(totals(rows, servers[:1])["Failed logins"], 1)
         self.assertEqual(totals(rows, servers[1:])["Failed logins"], 2)
@@ -202,7 +223,9 @@ class Content(unittest.TestCase):
         rows = [activity(n, "user%03d" % i, "2001:db8::%x" % i, "D:\\FTP\\%d.txt" % i, "text %d" % i, "1", minutes=i, level=2)
                 for i in range(130) for n in (2002, 3021, 4003, 4011, 6002, 8001)]
         rows += [failed_login("user%03d" % i, "2001:db8::%x" % i, "text", minutes=i) for i in range(130) for _ in range(2 if i < 60 else 1)]
-        for name in ("failed logins", "successful logins", "files by account", "latest deletes", "refused addresses", "denied requests", "errors", "admin changes"):
+        rows += [log_output(8004, "eventlog", server="ftp%03d.example.com" % i) for i in range(130)]
+        for name in ("failed logins", "successful logins", "files by account", "latest deletes", "refused addresses", "denied requests", "errors",
+                     "log outputs", "admin changes"):
             self.assertEqual(len(show(name, rows).rows), 100, name)
         self.assertEqual([row["Failed"] for row in show("failed logins", rows).rows], [2] * 60 + [1] * 40)
         self.assertEqual(show("latest deletes", rows).rows[0]["User"], "user129")
