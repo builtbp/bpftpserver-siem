@@ -56,6 +56,8 @@ sudo systemctl restart rsyslog
 systemctl status rsyslog --no-pager
 ```
 
+It warns that a CA certificate is not set. That is right: the FTP server does not show a certificate, so there is none to check.
+
 rsyslog writes one file for each day to `/var/log/bpftpserver`, and does not delete any. This deletes those older than a week, every day:
 
 ```bash
