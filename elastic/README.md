@@ -19,6 +19,8 @@ Builds later than 2027.0.0.1 BETA can also write a JSON Lines log. To collect th
 
 ## Set it up
 
+[The Elastic page](https://bpftpserver.com/docs/siem/elastic) on our site has the same steps, and a list of all events and values.
+
 ### 1. Choose the events to write
 
 In BulletProof FTP Server open Settings, Logging, Events, and keep "Write to the Windows Event Log" checked. Connections and file activity are off by default. Turn on the rows you want searches for.

@@ -111,7 +111,7 @@ FROM logs-bpftpserver.log-*::failures
 | --- | --- |
 | `time` | `@timestamp` |
 | `action` | `event.action` |
-| `event_id` | `event.code`, as text. The numbers are those of the [Windows events](https://bpftpserver.com/docs/siem/splunk#field-reference). Nothing if the event has no number |
+| `event_id` | `event.code`, as text. The numbers are those of the [Windows events](https://bpftpserver.com/docs/siem/elastic#field-reference). Nothing if the event has no number |
 | `category` | `bpftpserver.category`. `event.category` and `event.type` have the words of the schema |
 | `level` | `log.level` |
 | `result` | `bpftpserver.result`, and `event.outcome`: `success`, or `failure` for anything else |
