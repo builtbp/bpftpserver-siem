@@ -55,7 +55,7 @@ You can deploy again at any time, for example to get a newer version of these fi
 
 - It replaces the functions, the rules, the workbook and the data collection rule. If you want to change something for yourself, change a copy with another name.
 - It switches all seven rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
-- It can restart the schedule of the rules. An alert from the minutes around the deployment can then come twice, or not at all.
+- It restarts the schedule of all rules, also of those that did not change. An alert from the minutes around the deployment can then come twice, or not at all.
 - Do not delete a rule that you do not want. Switch it off. Microsoft Sentinel can [refuse the ID of a deleted rule](https://techcommunity.microsoft.com/discussions/microsoftsentinel/issue-while-deploying-sentienl-rules/4278369) for days or longer, and then the next deployment fails.
 
 ## What was tested
