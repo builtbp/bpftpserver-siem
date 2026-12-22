@@ -46,6 +46,9 @@ let ActivityNames = datatable(EventID: int, Activity: string) [
     7002, 'HTTP action failed',
     7003, 'Program action failed',
     8001, 'Admin change',
+    8002, 'Log output stopped',
+    8003, 'Log output works again',
+    8004, 'Heartbeat',
     9001, 'Server error',
     9002, 'Unexpected exception',
     9003, 'Windows error',
@@ -62,18 +65,19 @@ Event
 | where EventLog == 'Application' and Source == 'BulletProof FTP Server'
 | extend IngestionTime = ingestion_time()
 | extend Values = extract_all(@'<Data(?:\s[^>]*?)?(?:/>\s*|>)([^<]*)', EventData)
-// Three layouts: one message, an admin change (8001), and every other event.
+// Four layouts: one message, an admin change (8001), the state of a log output (8002 to 8004), and every other event.
 | extend Layout = case(
     EventID in (0, 1000, 5002, 6010, 6011) or array_length(Values) == 1, 'message',
     EventID == 8001, 'admin',
+    EventID in (8002, 8003, 8004), 'output',
     'activity')
 | extend
-    User = iff(Layout == 'message', '', Field(Values, 1)),
+    User = iff(Layout in ('activity', 'admin'), Field(Values, 1), ''),
     ClientIP = iff(Layout == 'activity', Field(Values, 2), ''),
     SessionID = iff(Layout == 'activity', Field(Values, 3), ''),
     FilePath = iff(Layout == 'activity', Field(Values, 4), ''),
     Detail = case(
-        Layout == 'message', Field(Values, 1),
+        Layout in ('message', 'output'), Field(Values, 1),
         Layout == 'activity', Field(Values, 5),
         ''),
     Bytes = iff(Layout == 'activity' and EventID != 2003, tolong(Field(Values, 6)), long(null)),
@@ -90,7 +94,16 @@ Event
     Setting = iff(Layout == 'admin', Field(Values, 6), ''),
     Action = iff(Layout == 'admin', Field(Values, 7), ''),
     OldValue = iff(Layout == 'admin', Field(Values, 8), ''),
-    NewValue = iff(Layout == 'admin', Field(Values, 9), '')
+    NewValue = iff(Layout == 'admin', Field(Values, 9), ''),
+    Output = iff(Layout == 'output', Field(Values, 2), ''),
+    State = iff(Layout == 'output', Field(Values, 3), ''),
+    Written = iff(Layout == 'output', tolong(Field(Values, 4)), long(null)),
+    Waiting = iff(Layout == 'output', tolong(Field(Values, 5)), long(null)),
+    Dropped = iff(Layout == 'output', tolong(Field(Values, 6)), long(null)),
+    Lost = iff(Layout == 'output', tolong(Field(Values, 7)), long(null)),
+    DurationSeconds = iff(Layout == 'output', tolong(Field(Values, 8)), long(null)),
+    Reason = iff(Layout == 'output', Field(Values, 9), ''),
+    Version = iff(Layout == 'output', Field(Values, 10), '')
 // Events 4011 and 4015 can name the address only in the text, for example "[-203.0.113.9] was added to the ban-ip-list."
 // Rules for a range or a host name, and rules that allow an address (+), are left alone.
 | extend ClientIP = iff(
@@ -122,6 +135,15 @@ Event
     Action,
     OldValue,
     NewValue,
+    Output,
+    State,
+    Written,
+    Waiting,
+    Dropped,
+    Lost,
+    DurationSeconds,
+    Reason,
+    Version,
     RenderedDescription,
     IngestionTime,
     _ResourceId

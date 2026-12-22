@@ -31,13 +31,14 @@ MESSAGE = ("Message",)
 ACTIVITY = ("User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result")
 LOGIN_FAILED = ("User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result")
 ADMIN_CHANGE = ("User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue")
+LOG_OUTPUT = ("Detail", "Output", "State", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Reason", "Version")
 MESSAGE_IDS = (0, 1000, 5002, 6010, 6011)
 LEVELS = {2: "Error", 3: "Warning", 4: "Information"}
 
 
 def names_for(event_id):
     return MESSAGE if event_id in MESSAGE_IDS else \
-        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE}.get(event_id, ACTIVITY)
+        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, 8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT}.get(event_id, ACTIVITY)
 
 
 def event_data(event_id, values, named=True, quote='"', closed=False, gap="", wrapper=("<EventData>", "</EventData>"),
