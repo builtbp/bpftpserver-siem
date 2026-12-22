@@ -4,7 +4,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 
 > **Tested from start to finish.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 4 below, makes FTP traffic, and runs every search on this page, in the dashboard and in [`searches/detections.spl`](searches/detections.spl). It compares each value and each search result with the Windows log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
-> - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5.
+> - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5. On 2026-12-22 version 0.4.0 of the add-on gave the right fields and search results for 898 events of a lab server with FTPS, SFTP and admin changes. They were loaded into Splunk 10.6.2.5 without a forwarder.
 > - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8004). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - Not tested: Splunk Cloud Platform, and the Common Information Model fields and tags against a data model.
 
@@ -117,7 +117,7 @@ index=bpftpserver eventtype=bpftp_admin_change
 index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (8002, 8003)
 | table _time, dest, bpftp_event_id, bpftp_output, bpftp_lost, bpftp_detail
 
-``` Servers without a heartbeat for 15 minutes. There is one every 5 minutes. Search a day or more ```
+``` Servers without a heartbeat for 15 minutes. Normally there is one every 5 minutes. Search a day or more ```
 index=bpftpserver eventtype=bpftp_events bpftp_event_id=8004
 | stats latest(_time) as last_heartbeat by dest
 | where last_heartbeat < now() - 900
@@ -125,6 +125,8 @@ index=bpftpserver eventtype=bpftp_events bpftp_event_id=8004
 ````
 
 Connection numbers start again when the server restarts, so search for one within a short time range.
+
+Events 8001 to 8004 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**.
 
 ## Package checks
 

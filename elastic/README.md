@@ -121,6 +121,8 @@ Make a login with a wrong password. In Kibana open Discover, and select **Query 
 
 If a search answers `Unknown column`, no event with that value has arrived yet.
 
+Events 8001 to 8004 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**.
+
 ## Value names
 
 Winlogbeat takes the names of an event's values from the first event of each kind that it reads. If that event has no names, for example because an earlier build wrote it, Winlogbeat numbers the values of every event of that kind: `param1`, `param2` and so on. It counts from `param0` if Windows has no description of the event. The script in [`winlogbeat.yml`](winlogbeat/winlogbeat.yml) turns those numbers into names. An event that the script does not know, from a later build, keeps its numbers. The searches and the dashboard use only names: `winlog.event_data.User`, `winlog.event_data.ClientIP`. The names per event are in [`sigma/README.md`](../sigma/README.md#log-source-and-fields).

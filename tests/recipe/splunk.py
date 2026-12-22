@@ -175,10 +175,13 @@ def wanted_rows(events):
 # The comparison ----------------------------------------------------------------------------------
 
 def arrived(wanted, events=EVENTS):
-    """Waits until this many events have arrived, or for 4 minutes. Gives the number that did."""
+    """Waits until a search can read this many events, or for 4 minutes. Gives the number of them.
+
+    count(_raw) reads every event. A plain count can have the newest events half a minute before a search can read them.
+    """
     end = time.monotonic() + 240
     while True:
-        count = int(table(events + "| stats count")[0][0])
+        count = int(table(events + "| stats count(_raw)")[0][0])
         if count >= wanted or time.monotonic() > end:
             return count
         time.sleep(5)
