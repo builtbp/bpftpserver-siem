@@ -2,9 +2,8 @@
 
 This runs the regular expressions from splunk/TA-bpftpserver/default/props.conf
 with Python's re module (Splunk uses PCRE; the patterns avoid features where
-the two differ). It does not run Splunk itself, so it cannot check what the
-EVAL lines or the CIM mapping return. The header of props.conf says which of
-those have run on a live Splunk.
+the two differ). test_splunk_fields.py works out the EVAL lines. Neither runs
+Splunk itself: splunk/README.md says what ran there.
 
 Run: python3 -m unittest discover -s tests
 """
@@ -51,65 +50,60 @@ class SplunkExtractions(unittest.TestCase):
         self.assertEqual(set(self.pats), {"bpftp_event_id", "bpftp_computer", "bpftp_params"})
 
     def test_every_sample_gets_id_computer_and_params(self):
-        for name in ("basic-events.xml", "detection-traffic.xml"):
+        for name in ("basic-events.xml", "basic-events-without-names.xml", "detection-traffic.xml"):
             for ev in events(name):
                 f = fields(self.pats, ev)
                 self.assertIn("bpftp_event_id", f, ev[:120])
                 self.assertEqual(f.get("bpftp_computer"), "ftp01.example.com")
-                expected = 1 if f["bpftp_event_id"] in DIRECT else (7 if f["bpftp_event_id"] == "2003" else 5)
-                data_count = ev.count("<Data")
-                self.assertEqual(data_count, expected, ev[:120])
-                # Every Data element is captured, empty ones as "".
-                captured = [f.get("bpftp_p%d" % i) for i in range(1, expected + 1)]
-                self.assertTrue(all(c is not None for c in captured), (f["bpftp_event_id"], captured))
+                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9}.get(f["bpftp_event_id"], 7)
+                self.assertEqual(ev.count("<Data"), expected, ev[:120])
+                # Every value is captured, empty ones as "", and nothing after the last one.
+                captured = [i for i in range(1, 10) if "bpftp_p%d" % i in f]
+                self.assertEqual(captured, list(range(1, expected + 1)), f["bpftp_event_id"])
+
+    def test_events_with_and_without_names_give_the_same_values(self):
+        named = [fields(self.pats, e) for e in events("basic-events.xml")]
+        self.assertEqual([fields(self.pats, e) for e in events("basic-events-without-names.xml")][:len(named)], named)
+
+    def one(self, event_id):
+        return fields(self.pats, next(e for e in events("basic-events.xml") if ">%s</EventID>" % event_id in e))
+
+    def values(self, f):
+        return [f[k] for k in sorted(f) if re.fullmatch(r"bpftp_p\d", k)]
 
     def test_login_failed_positions(self):
-        ev = [e for e in events("basic-events.xml") if ">2003<" in e][0]
-        f = fields(self.pats, ev)
-        self.assertEqual(f["bpftp_p1"], "bob")
-        self.assertEqual(f["bpftp_p2"], "203.0.113.77")
-        self.assertEqual(f["bpftp_p4"], "")
-        self.assertEqual(f["bpftp_p5"], "Wrong password")
-        self.assertEqual(f["bpftp_p6"], "SFTP")
-        self.assertEqual(f["bpftp_p7"], "password")
+        self.assertEqual(self.values(self.one(2003)), [
+            "bob", "203.0.113.77", "[000007]", "", "User:[bob] was DENIED: unknown account or wrong password.",
+            "FTPS", "password", "failure"])
 
     def test_activity_positions_and_rename(self):
-        ev = [e for e in events("basic-events.xml") if ">3022<" in e][0]
-        f = fields(self.pats, ev)
-        self.assertEqual(f["bpftp_p1"], "alice")
-        self.assertEqual(f["bpftp_p4"], "/inbound/orders.xml -&gt; /inbound/archive/orders.xml")
-        self.assertNotIn("bpftp_p6", f)
+        self.assertEqual(self.values(self.one(3012))[5:], ["90412", "success"])
+        self.assertEqual(self.one(3022)["bpftp_p4"],
+                         r"C:\ftp\alice\inbound\orders &amp; prices.xml -&gt; C:\ftp\alice\inbound\archive\orders.xml")
 
-    def test_direct_write_has_only_message(self):
-        ev = [e for e in events("basic-events.xml") if ">5002<" in e][0]
-        f = fields(self.pats, ev)
-        self.assertTrue(f["bpftp_p1"].startswith("The license has expired"))
-        self.assertNotIn("bpftp_p2", f)
+    def test_admin_change_positions(self):
+        self.assertEqual(self.values(self.one(8001)), [
+            r"EXAMPLE\administrator", "FTP01", "local console", "console", "Connections", "FtpServer/Port", "changed", '"21"', '"2121"'])
+
+    def test_message_has_one_value(self):
+        self.assertEqual(self.values(self.one(5002)), [
+            "BulletProof FTP Server is running in limited mode because the license subscription has expired. Logins are refused."])
 
     def test_ignores_other_providers(self):
-        other = (events("basic-events.xml")[0]
-                 .replace("BulletProof FTP Server", "Some Other App"))
-        self.assertEqual(fields(self.pats, other), {})
+        self.assertEqual(fields(self.pats, events("basic-events.xml")[0].replace("BulletProof FTP Server", "Some Other App")), {})
 
-    def test_manifest_provider_with_guid_still_matches(self):
-        # When named fields ship, the provider element gains a Guid attribute.
-        ev = events("basic-events.xml")[1].replace(
-            "<Provider Name='BulletProof FTP Server'/>",
-            "<Provider Name='BulletProof FTP Server' Guid='{E71C4E37-E0CD-40F1-8725-EA358D116367}'/>")
-        f = fields(self.pats, ev)
-        self.assertEqual(f["bpftp_event_id"], "2002")
-        self.assertEqual(f["bpftp_p1"], "alice")
+    def test_provider_without_a_guid(self):
+        # Windows writes it so when the server's events are not registered on the machine.
+        ev = events("basic-events-without-names.xml")[2]
+        plain = re.sub(r"(<Provider Name='BulletProof FTP Server')[^>]*/>", r"\1/>", ev)
+        self.assertNotEqual(plain, ev)
+        self.assertEqual(fields(self.pats, plain), fields(self.pats, ev))
 
-    def test_double_quotes_and_data_attributes(self):
-        # Other renderers quote attributes with " and named fields add Name='...'.
-        ev = events("basic-events.xml")[1].replace("'", '"')
-        ev = re.sub(r"<Data>", lambda m, n=iter(range(1, 9)): "<Data Name='param%d'>" % next(n), ev)
-        ev = ev.replace("</Data><Data", "</Data>\n  <Data")
-        f = fields(self.pats, ev)
-        self.assertEqual(f["bpftp_event_id"], "2002")
-        self.assertEqual(f["bpftp_p1"], "alice")
-        self.assertEqual(f["bpftp_p2"], "198.51.100.23")
-        self.assertEqual(f["bpftp_computer"], "ftp01.example.com")
+    def test_double_quotes_and_line_breaks(self):
+        # Other programs that render the XML put attributes in " and each value on its own line.
+        ev = events("basic-events.xml")[2]
+        other = ev.replace("'", '"').replace("</Data><Data", "</Data>\n  <Data")
+        self.assertEqual(fields(self.pats, other), fields(self.pats, ev))
 
     def test_forwarder_whitelist_matches_both_quote_styles(self):
         conf = (ROOT / "splunk" / "forwarder" / "inputs.conf").read_text(encoding="utf-8")
@@ -121,10 +115,10 @@ class SplunkExtractions(unittest.TestCase):
         self.assertNotRegex(ev.replace("'BulletProof FTP Server'", "'xBulletProof FTP Serverx'"), rx)
 
     def test_self_closing_empty_data(self):
-        ev = events("basic-events.xml")[0].replace("<Data></Data>", "<Data/>")
+        ev = events("basic-events.xml")[1].replace("<Data Name='User'></Data>", "<Data Name='User'/>")
         f = fields(self.pats, ev)
         self.assertEqual(f["bpftp_p2"], "198.51.100.23")
-        self.assertNotIn("bpftp_p1", f)  # <Data/> captures nothing; the EVALs treat it as empty
+        self.assertNotIn("bpftp_p1", f)  # captures nothing; the EVALs treat it as empty
 
 
 class SplunkEvalRules(unittest.TestCase):
@@ -145,7 +139,6 @@ class SplunkEvalRules(unittest.TestCase):
                 self.assertIsNone(re.search(r"\b%s\b" % re.escape(other), code),
                                   "EVAL-%s reads EVAL-%s" % (name, other))
 
-
     def test_filesystem_cim_fields(self):
         """Endpoint.Filesystem wants the operation in action, and file_path/file_name."""
         text = PROPS.read_text(encoding="utf-8")
@@ -157,16 +150,14 @@ class SplunkEvalRules(unittest.TestCase):
             self.assertRegex(text, r"(?m)^EVAL-%s\s*=" % name)
 
 
-
 class SplunkConfFiles(unittest.TestCase):
     def test_base_eventtype_requires_the_provider_extraction(self):
         conf = (ROOT / "splunk" / "TA-bpftpserver" / "default" / "eventtypes.conf").read_text(encoding="utf-8")
         base = re.search(r"^\[bpftp_events\]\n(?:#.*\n)*search = (.+)$", conf, re.M).group(1)
         self.assertIn("bpftp_event_id=*", base)
         # An event from another provider that mentions the name gets no event ID.
-        other = events("basic-events.xml")[0].replace(
-            "<Provider Name='BulletProof FTP Server'/>", "<Provider Name='Some Other App'/>").replace(
-            "Connected", "BulletProof FTP Server is installed")
+        other = events("basic-events.xml")[-1].replace("<Provider Name='BulletProof FTP Server'", "<Provider Name='Some Other App'")
+        self.assertIn("BulletProof FTP Server", other)
         self.assertNotIn("bpftp_event_id", fields(load_extracts(), other))
 
     def test_markdown_code_fences_do_not_close_early(self):

@@ -1,0 +1,126 @@
+"""Check the fields the Splunk add-on gives to the synthetic samples, without Splunk.
+
+Runs the EXTRACT patterns, then works out every EVAL line of props.conf with spl_eval.py.
+Splunk itself is still the real test: splunk/README.md says what ran there.
+
+Run: python3 -m unittest discover -s tests
+"""
+
+import re
+import unittest
+
+import spl_eval
+from test_splunk_extractions import PROPS, events, fields, load_extracts
+
+EXTRACTS = load_extracts()
+EVALS = {m.group(1): spl_eval.Parser(m.group(2)).tree
+         for m in re.finditer(r"^EVAL-(\S+)\s*=\s*(.+)$", PROPS.read_text(encoding="utf-8"), re.M)}
+
+ALICE = {"bpftp_user": "alice", "user": "alice", "bpftp_client_ip": "198.51.100.23", "src": "198.51.100.23",
+         "bpftp_session": "[000006]", "session_id": "[000006]", "severity": "informational"}
+ADMIN = {"bpftp_admin_user": r"EXAMPLE\administrator", "user": r"EXAMPLE\administrator", "bpftp_machine": "FTP01",
+         "bpftp_program": "console", "change_type": "configuration", "status": "success", "severity": "informational"}
+DENIED = "User:[bob] was DENIED: unknown account or wrong password."
+OUTBOUND = "C:\\ftp\\alice\\outbound\\"
+INBOUND = "C:\\ftp\\alice\\inbound\\"
+
+# Event ID and the number of that sample in the file -> every field, apart from the five in COMMON.
+EXPECTED = {
+    (2002, 0): {**ALICE, "bpftp_detail": "INFO: logged in.", "bpftp_result": "success", "action": "success"},
+    (2003, 0): {
+        "bpftp_user": "bob", "user": "bob", "bpftp_client_ip": "203.0.113.77", "src": "203.0.113.77",
+        "bpftp_session": "[000007]", "session_id": "[000007]", "bpftp_detail": DENIED, "bpftp_reason": DENIED,
+        "reason": DENIED, "bpftp_protocol": "FTPS", "bpftp_auth_method": "password", "authentication_method": "password",
+        "bpftp_result": "failure", "action": "failure", "severity": "medium"},
+    (2004, 0): {**ALICE, "bpftp_detail": "INFO: user disconnected gracefully.", "action": "unknown"},
+    (3002, 0): {
+        **ALICE, "bpftp_path": OUTBOUND + "invoices-2026-11.csv", "object_path": OUTBOUND + "invoices-2026-11.csv",
+        "file_path": OUTBOUND + "invoices-2026-11.csv", "file_name": "invoices-2026-11.csv",
+        "bpftp_detail": "INFO: upload finished of 'invoices-2026-11.csv' into '" + OUTBOUND
+                        + "'. Stats: (00:00:01 - 470.813 KB - 470.813 KBytes/s).",
+        "bpftp_bytes": 482113, "bytes": 482113, "bpftp_result": "success", "action": "created", "status": "success",
+        "change_type": "filesystem", "object_category": "file"},
+    (3013, 0): {
+        **ALICE, "bpftp_path": OUTBOUND + "backup.zip", "object_path": OUTBOUND + "backup.zip",
+        "bpftp_detail": "INFO: download aborted of '" + OUTBOUND + "backup.zip'. Stats: (00:00:01 - 64.000 KB - 64.000 KBytes/s)",
+        "bpftp_bytes": 65536, "bytes": 65536, "bpftp_result": "aborted", "action": "failure", "severity": "medium"},
+    (3022, 0): {
+        **ALICE, "bpftp_path": INBOUND + "orders & prices.xml -> " + INBOUND + "archive\\orders.xml",
+        "object_path": INBOUND + "orders & prices.xml -> " + INBOUND + "archive\\orders.xml",
+        "bpftp_path_from": INBOUND + "orders & prices.xml", "bpftp_path_to": INBOUND + "archive\\orders.xml",
+        "file_path": INBOUND + "archive\\orders.xml", "file_name": "orders.xml",
+        "bpftp_detail": "INFO: request ALLOWED to rename file from '" + INBOUND + "orders & prices.xml' to '"
+                        + INBOUND + "archive\\orders.xml'.",
+        "bpftp_result": "success", "action": "modified", "status": "success", "change_type": "filesystem",
+        "object_category": "file"},
+    (4003, 0): {
+        **ALICE, "bpftp_path": "C:\\ftp\\readonly\\terms.pdf", "object_path": "C:\\ftp\\readonly\\terms.pdf",
+        "bpftp_detail": "INFO: request DENIED to delete the file 'C:\\ftp\\readonly\\terms.pdf'.",
+        "bpftp_result": "denied", "action": "blocked", "severity": "medium"},
+    (4015, 0): {"bpftp_detail": "BAN-IP: [-192.0.2.200] was added to the ban-ip-list.", "action": "blocked",
+                "severity": "medium"},
+    (5002, 0): {
+        "bpftp_message": "BulletProof FTP Server is running in limited mode because the license subscription has "
+                         "expired. Logins are refused.", "action": "unknown", "severity": "high"},
+    (6002, 0): {"bpftp_client_ip": "203.0.113.91", "src": "203.0.113.91", "bpftp_detail": "SFTP-ERROR: the key exchange failed",
+                "bpftp_result": "failure", "action": "failure", "severity": "high"},
+    (8001, 0): {
+        **ADMIN, "bpftp_origin": "local console", "bpftp_page": "Connections", "bpftp_setting": "FtpServer/Port",
+        "bpftp_change_action": "changed", "bpftp_old_value": '"21"', "bpftp_new_value": '"2121"', "action": "modified",
+        "object": "FtpServer", "object_attrs": 'Port="2121"', "object_category": "setting"},
+    (8001, 1): {
+        **ADMIN, "bpftp_origin": "remote desktop from ADMIN-PC 198.51.100.7", "bpftp_page": "User accounts",
+        "bpftp_setting": "alice/Pass", "bpftp_change_action": "changed", "bpftp_old_value": "(hidden)",
+        "bpftp_new_value": "(hidden)", "action": "modified", "object": "alice", "object_attrs": "Pass=(hidden)",
+        "object_category": "user"},
+    (8001, 2): {
+        **ADMIN, "bpftp_origin": "local console", "bpftp_page": "Groups", "bpftp_setting": "R&D/HomeDir",
+        "bpftp_change_action": "added", "bpftp_old_value": "(none)", "bpftp_new_value": '"C:\\ftp\\r&d"',
+        "action": "created", "object": "R&D", "object_attrs": 'HomeDir="C:\\ftp\\r&d"', "object_category": "group"},
+}
+
+
+def add_on_fields(event, others=()):
+    """Every field of an event but the bpftp_p1 to bpftp_p9 helpers. "others" are fields it has from elsewhere."""
+    found = {**dict(others), **fields(EXTRACTS, event)}
+    result = {**found, **{name: spl_eval.evaluate(tree, found) for name, tree in EVALS.items()}}
+    return {k: v for k, v in result.items() if v is not None and not re.fullmatch(r"bpftp_p\d", k)}
+
+
+class SplunkFields(unittest.TestCase):
+    maxDiff = None
+
+    def test_every_field_of_the_samples(self):
+        seen = {}
+        for event in events("basic-events.xml"):
+            f = add_on_fields(event)
+            event_id = f.pop("bpftp_event_id")
+            common = {k: f.pop(k) for k in ("app", "vendor_product", "signature_id", "dest", "bpftp_computer")}
+            self.assertEqual(common, {
+                "app": "bpftpserver", "vendor_product": "BulletProof FTP Server", "signature_id": event_id,
+                "dest": "ftp01.example.com", "bpftp_computer": "ftp01.example.com"})
+            key = int(event_id), seen.get(event_id, 0)
+            seen[event_id] = key[1] + 1
+            if key in EXPECTED:
+                with self.subTest(key):
+                    self.assertEqual(f, EXPECTED[key])
+        self.assertEqual([k for k in EXPECTED if seen.get(str(k[0]), 0) <= k[1]], [])
+
+    def test_events_with_and_without_names_give_the_same_fields(self):
+        named = [add_on_fields(e) for e in events("basic-events.xml")]
+        self.assertEqual([add_on_fields(e) for e in events("basic-events-without-names.xml")][:len(named)], named)
+
+    def test_file_name_of_a_path_with_forward_slashes(self):
+        event = next(e for e in events("basic-events.xml") if ">3002</EventID>" in e)
+        path = fields(EXTRACTS, event)["bpftp_p4"]
+        self.assertEqual(add_on_fields(event.replace(path, "/alice/outbound/a.csv"))["file_name"], "a.csv")
+
+    def test_events_of_other_programs_keep_their_fields(self):
+        event = events("basic-events.xml")[2].replace("BulletProof FTP Server", "Some Other App")
+        others = {name: "theirs" for name in EVALS if not name.startswith("bpftp_")}
+        self.assertGreater(len(others), 15)
+        self.assertEqual(add_on_fields(event, others), others)
+
+
+if __name__ == "__main__":
+    unittest.main()

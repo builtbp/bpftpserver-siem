@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Generate synthetic BulletProof FTP Server Windows Event Log samples.
+"""Generate made-up BulletProof FTP Server events in the form the server writes them.
 
-Every user name, address, host name and path here is made up. The layout
-follows the Windows Event Log XML that a forwarder sends with XML rendering
-turned on (one event per line), and the event IDs and positional insertion
-strings follow the server's published event contract:
+Every user name, address, host name and path is made up. The layout, the number of
+values, their names and the texts follow real events of 2027.0.0.1 BETA, as Windows
+and a Splunk forwarder (renderXml = true) render them, one event per line. The values:
 
   Activity, access-control and error events:
-    1 User, 2 Client address, 3 Session, 4 Path, 5 Detail
-  Login failed (2003): 1-5 as above (4 empty, 5 is the reason),
-    6 Protocol (FTP, FTPS, SFTP), 7 Method (password, keyboard-interactive, publickey)
-  Direct writes (0, 1000, 5002, 6010, 6011): 1 Message
+    User, ClientIP, SessionID, Path, Detail, Bytes, Result
+  Login failed (2003):
+    User, ClientIP, SessionID, Path (empty), Detail (the reason), Protocol, Method, Result
+  Admin change (8001, in builds later than that beta):
+    User, Machine, Origin, Program, Page, Setting, Action, OldValue, NewValue
+  Messages (0, 1000, 5002, 6010, 6011):
+    Message
+
+An event that an earlier build wrote has the same values in the same order, but no names.
 
 Usage:
   python3 tools/make_samples.py            # rewrite samples/eventlog/*.xml
@@ -26,129 +30,131 @@ from xml.sax.saxutils import escape
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "samples" / "eventlog"
 
-PROVIDER = "BulletProof FTP Server"
+GUID = "{e71c4e37-e0cd-40f1-8725-ea358d116367}"
 COMPUTER = "ftp01.example.com"
-
-# Event ID -> (level, task/category). Levels: 2 error, 3 warning, 4 information.
-EVENTS = {
-    0: (3, 0),  # legacy general message: written by releases before structured logging, no category
-    1000: (3, 1),
-    2001: (4, 2), 2002: (4, 2), 2003: (3, 2), 2004: (4, 2),
-    3001: (4, 3), 3002: (4, 3), 3003: (3, 3),
-    3011: (4, 3), 3012: (4, 3), 3013: (3, 3),
-    3021: (4, 3), 3022: (4, 3), 3023: (4, 3), 3024: (4, 3),
-    4001: (3, 4), 4002: (3, 4), 4003: (3, 4), 4004: (3, 4), 4005: (3, 4), 4006: (3, 4),
-    4010: (3, 4), 4011: (3, 4), 4012: (3, 4), 4013: (3, 4), 4014: (3, 4), 4015: (3, 4), 4016: (3, 4),
-    5001: (2, 5), 5002: (2, 5),
-    6001: (2, 6), 6002: (2, 6), 6010: (3, 6), 6011: (3, 6),
-    7001: (2, 7), 7002: (2, 7), 7003: (2, 7),
-    9001: (2, 8), 9002: (2, 8), 9003: (2, 8), 9004: (2, 8),
-}
-
 START = dt.datetime(2026, 11, 29, 14, 0, 0, tzinfo=dt.timezone.utc)
 
+ACTIVITY = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"]
+LOGIN_FAILED = ["User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result"]
+ADMIN_CHANGE = ["User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"]
+MESSAGE = ["Message"]
+NAMES = {0: MESSAGE, 1000: MESSAGE, 5002: MESSAGE, 6010: MESSAGE, 6011: MESSAGE, 2003: LOGIN_FAILED, 8001: ADMIN_CHANGE}
 
-def data_xml(values):
-    parts = []
-    for v in values:
-        parts.append("<Data></Data>" if v == "" else "<Data>%s</Data>" % escape(v))
-    return "".join(parts)
+# Event ID -> level (2 error, 3 warning, 4 information), category, version. The rest follow from the ID.
+KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (3, 3, 0), 8001: (4, 9, 0)}
+KIND_BY_THOUSAND = {2: (4, 2, 0), 3: (4, 3, 0), 4: (3, 4, 0), 5: (2, 5, 0), 6: (2, 6, 0)}
 
 
-def event_xml(record_id, when, event_id, values):
-    level, task = EVENTS[event_id]
-    ts = when.strftime("%Y-%m-%dT%H:%M:%S.") + "%07dZ" % (when.microsecond * 10)
+def event_xml(record_id, when, event_id, values, named=True):
+    names = NAMES.get(event_id, ACTIVITY)
+    assert len(values) == len(names), event_id
+    level, task, version = KIND.get(event_id) or KIND_BY_THOUSAND[event_id // 1000]
+    provider = "<Provider Name='BulletProof FTP Server' Guid='%s'" % GUID
+    if named:
+        head = "%s/><EventID>%d</EventID><Version>%d</Version>" % (provider, event_id, version)
+        keywords, execution, security = "0x8000000000000000", "ProcessID='4120' ThreadID='4308'", "<Security UserID='S-1-5-18'/>"
+        data = "".join("<Data Name='%s'>%s</Data>" % (n, escape(v)) for n, v in zip(names, values))
+    else:
+        head = "%s EventSourceName='BulletProof FTP Server'/><EventID Qualifiers='0'>%d</EventID><Version>0</Version>" % (provider, event_id)
+        keywords, execution, security = "0x80000000000000", "ProcessID='0' ThreadID='0'", "<Security/>"
+        data = "".join("<Data>%s</Data>" % escape(v) for v in values)
     return (
-        "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'>"
-        "<System><Provider Name='%s'/>"
-        "<EventID Qualifiers='0'>%d</EventID><Version>0</Version><Level>%d</Level>"
-        "<Task>%d</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords>"
-        "<TimeCreated SystemTime='%s'/><EventRecordID>%d</EventRecordID>"
-        "<Correlation/><Execution ProcessID='0' ThreadID='0'/><Channel>Application</Channel>"
-        "<Computer>%s</Computer><Security/></System>"
-        "<EventData>%s</EventData></Event>"
-        % (PROVIDER, event_id, level, task, ts, record_id, COMPUTER, data_xml(values))
+        "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System>%s<Level>%d</Level><Task>%d</Task>"
+        "<Opcode>0</Opcode><Keywords>%s</Keywords><TimeCreated SystemTime='%s0Z'/><EventRecordID>%d</EventRecordID><Correlation/>"
+        "<Execution %s/><Channel>Application</Channel><Computer>%s</Computer>%s</System><EventData>%s</EventData></Event>"
+        % (head, level, task, keywords, when.strftime("%Y-%m-%dT%H:%M:%S.%f"), record_id, execution, COMPUTER, security, data)
     )
 
 
-def activity(user, ip, session, path, detail):
-    return [user, ip, session, path, detail]
+def stats(size):
+    return "Stats: (00:00:01 - %.3f KB - %.3f KBytes/s)" % (size / 1024, size / 1024)
 
 
-def login_failed(user, ip, session, reason, protocol, method):
-    return [user, ip, session, "", reason, protocol, method]
+def upload(user, ip, session, folder, name, size):
+    path = folder + "\\" + name
+    return [(3001, [user, ip, session, path, "INFO: upload started of '%s' into '%s\\'." % (name, folder), "", ""]),
+            (3002, [user, ip, session, path, "INFO: upload finished of '%s' into '%s\\'. %s." % (name, folder, stats(size)), str(size), "success"])]
 
 
-def basic_set():
-    """One example of each common event, in a plausible order."""
-    t = START
-    s = "1042"
-    ip = "198.51.100.23"
-    rows = [
-        (2001, activity("", ip, s, "", "Connected")),
-        (2002, activity("alice", ip, s, "", "User alice logged in")),
-        (3024, activity("alice", ip, s, "/outbound", "Changed folder to /outbound")),
-        (3001, activity("alice", ip, s, "/outbound/invoices-2026-11.csv", "Started upload of /outbound/invoices-2026-11.csv")),
-        (3002, activity("alice", ip, s, "/outbound/invoices-2026-11.csv", "Finished upload of /outbound/invoices-2026-11.csv (482113 bytes)")),
-        (3011, activity("alice", ip, s, "/inbound/orders.xml", "Started download of /inbound/orders.xml")),
-        (3012, activity("alice", ip, s, "/inbound/orders.xml", "Finished download of /inbound/orders.xml (90412 bytes)")),
-        (3022, activity("alice", ip, s, "/inbound/orders.xml -> /inbound/archive/orders.xml", "Renamed /inbound/orders.xml to /inbound/archive/orders.xml")),
-        (3021, activity("alice", ip, s, "/outbound/old.tmp", "Deleted /outbound/old.tmp")),
-        (4003, activity("alice", ip, s, "/readonly/terms.pdf", "Delete denied: /readonly/terms.pdf")),
-        (2004, activity("alice", ip, s, "", "User alice logged off")),
-        (2003, login_failed("bob", "203.0.113.77", "1043", "Wrong password", "SFTP", "password")),
-        (2003, login_failed("carol", "203.0.113.78", "1044", "Unknown public key", "SFTP", "publickey")),
-        (4015, activity("", "192.0.2.200", "1045", "", "Address 192.0.2.200 added to the ban list after 5 failed logins")),
-        (4011, activity("", "192.0.2.200", "1046", "", "Connection refused: address banned")),
-        (6001, activity("", "198.51.100.90", "1047", "", "FTPS error: TLS handshake failed (no shared cipher)")),
-        (1000, ["Service started"]),
-        (5002, ["The license has expired. The server is running in limited mode."]),
-        (6002, activity("", "203.0.113.91", "1048", "", "SFTP error: key exchange failed (no matching algorithm)")),
-        (0, ["Legacy message from a release before structured logging"]),
+def download(user, ip, session, path, size):
+    return [(3011, [user, ip, session, path, "INFO: download started of '%s'." % path, "", ""]),
+            (3012, [user, ip, session, path, "INFO: download finished of '%s'. %s" % (path, stats(size)), str(size), "success"])]
+
+
+def delete(user, ip, session, path):
+    return (3021, [user, ip, session, path, "INFO: request ALLOWED to delete the file '%s'." % path, "", "success"])
+
+
+def login_failed(user, ip, session, protocol, method="password"):
+    return (2003, [user, ip, session, "", "User:[%s] was DENIED: unknown account or wrong password." % user, protocol, method, "failure"])
+
+
+def basic_rows():
+    """One or more of each common event, in a plausible order."""
+    who = ["alice", "198.51.100.23", "[000006]"]
+    home = "C:\\ftp\\alice"
+    old, new = home + "\\inbound\\orders & prices.xml", home + "\\inbound\\archive\\orders.xml"
+    return [
+        (1000, ["License watch timer started. A registration code entered while the program is running is picked up without a restart; "
+                "a code for another edition needs a restart for the features that edition adds."]),
+        (2001, ["", "198.51.100.23", "[000006]", "", "INFO: ftp-client connection made from IP:198.51.100.23", "", ""]),
+        (2002, who + ["", "INFO: logged in.", "", "success"]),
+        (3024, who + [home + "\\outbound", "INFO: request ALLOWED to access the folder '%s -> %s\\outbound'." % (home, home), "", "success"]),
+        *upload(*who, home + "\\outbound", "invoices-2026-11.csv", 482113),
+        *download(*who, old, 90412),
+        (3013, who + [home + "\\outbound\\backup.zip", "INFO: download aborted of '%s\\outbound\\backup.zip'. %s" % (home, stats(65536)), "65536", "aborted"]),
+        (3022, who + ["%s -> %s" % (old, new), "INFO: request ALLOWED to rename file from '%s' to '%s'." % (old, new), "", "success"]),
+        (3023, who + [home + "\\outbound\\2026-12", "INFO: request ALLOWED to create folder '%s\\outbound\\2026-12'." % home, "", "success"]),
+        delete(*who, home + "\\outbound\\old.tmp"),
+        (4003, who + ["C:\\ftp\\readonly\\terms.pdf", "INFO: request DENIED to delete the file 'C:\\ftp\\readonly\\terms.pdf'.", "", "denied"]),
+        (2004, who + ["", "INFO: user disconnected gracefully.", "", ""]),
+        login_failed("bob", "203.0.113.77", "[000007]", "FTPS"),
+        login_failed("carol", "203.0.113.78", "", "SFTP", "publickey"),
+        (4015, ["", "", "", "", "BAN-IP: [-192.0.2.200] was added to the ban-ip-list.", "", ""]),
+        (4011, ["", "192.0.2.200", "[000009]", "", "INFO: ftp-client connection failed. IP:[192.0.2.200] is BANNED from the BulletProof FTP Server.", "", "denied"]),
+        (6001, ["", "198.51.100.90", "[000010]", "", "FTPS-ERROR: the TLS handshake failed", "", "failure"]),
+        (6002, ["", "203.0.113.91", "", "", "SFTP-ERROR: the key exchange failed", "", "failure"]),
+        (8001, ["EXAMPLE\\administrator", "FTP01", "local console", "console", "Connections", "FtpServer/Port", "changed", '"21"', '"2121"']),
+        (8001, ["EXAMPLE\\administrator", "FTP01", "remote desktop from ADMIN-PC 198.51.100.7", "console", "User accounts", "alice/Pass", "changed", "(hidden)", "(hidden)"]),
+        (8001, ["EXAMPLE\\administrator", "FTP01", "local console", "console", "Groups", "R&D/HomeDir", "added", "(none)", '"C:\\ftp\\r&d"']),
+        (5002, ["BulletProof FTP Server is running in limited mode because the license subscription has expired. Logins are refused."]),
     ]
-    out = []
-    for i, (eid, vals) in enumerate(rows):
-        out.append(event_xml(100000 + i, t + dt.timedelta(seconds=7 * i), eid, vals))
-    return out
+
+
+def basic_set(named=True):
+    rows = basic_rows() + ([] if named else [(0, ["A general message of a release before these events"])])
+    return [event_xml(100000 + i, START + dt.timedelta(seconds=7 * i), event_id, values, named)
+            for i, (event_id, values) in enumerate(rows)]
 
 
 def attack_set():
-    """Traffic that the detection rules should fire on, plus normal traffic they should ignore."""
-    t = START + dt.timedelta(hours=1)
-    out = []
-    rid = 200000
+    """Traffic that the detection rules should fire on, and normal traffic that they should ignore."""
+    rows = []
+
+    def add(minutes, seconds, event):
+        rows.append((START + dt.timedelta(hours=1, minutes=minutes, seconds=seconds),) + event)
+
     # Brute force: 12 failed logins for one account from one address in 2 minutes.
     for i in range(12):
-        out.append(event_xml(rid, t + dt.timedelta(seconds=10 * i), 2003,
-                             login_failed("admin", "203.0.113.50", str(2000 + i), "Wrong password", "FTP", "password")))
-        rid += 1
-    # Password spray: one address tries 8 different accounts in 4 minutes.
+        add(0, 10 * i, login_failed("admin", "203.0.113.50", "[%06d]" % (100 + i), "FTP"))
+    # Password spray: one address tries 8 accounts in 4 minutes.
     for i, user in enumerate(["dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory"]):
-        out.append(event_xml(rid, t + dt.timedelta(minutes=5, seconds=30 * i), 2003,
-                             login_failed(user, "203.0.113.51", str(2100 + i), "Unknown user", "SFTP", "password")))
-        rid += 1
-    # Mass download: 120 completed downloads by one user in 6 minutes.
+        add(5, 30 * i, login_failed(user, "203.0.113.51", "", "SFTP"))
+    # Mass download: 120 finished downloads by one user in 6 minutes.
     for i in range(120):
-        p = "/archive/2026/file-%03d.pdf" % i
-        out.append(event_xml(rid, t + dt.timedelta(minutes=12, seconds=3 * i), 3012,
-                             activity("svc-export", "198.51.100.60", "2200", p, "Finished download of %s (24576 bytes)" % p)))
-        rid += 1
+        add(12, 3 * i, download("svc-export", "198.51.100.60", "[000200]", "C:\\ftp\\archive\\file-%03d.pdf" % i, 24576)[1])
     # Mass delete: 60 deletes by one user in 3 minutes.
     for i in range(60):
-        p = "/shared/projects/doc-%03d.docx" % i
-        out.append(event_xml(rid, t + dt.timedelta(minutes=20, seconds=3 * i), 3021,
-                             activity("temp-contractor", "198.51.100.61", "2300", p, "Deleted %s" % p)))
-        rid += 1
-    # Normal traffic: 3 failed logins spread over 30 minutes from different addresses.
+        add(20, 3 * i, delete("temp-contractor", "198.51.100.61", "[000201]", "C:\\ftp\\projects\\doc-%03d.docx" % i))
+    # Normal: 3 failed logins from different addresses, 10 minutes apart.
     for i in range(3):
-        out.append(event_xml(rid, t + dt.timedelta(minutes=30 + 10 * i), 2003,
-                             login_failed("alice", "198.51.100.%d" % (30 + i), str(2400 + i), "Wrong password", "FTPS", "password")))
-        rid += 1
-    return out
+        add(30 + 10 * i, 0, login_failed("alice", "198.51.100.%d" % (30 + i), "[%06d]" % (300 + i), "FTPS"))
+    return [event_xml(200000 + i, when, event_id, values) for i, (when, event_id, values) in enumerate(rows)]
 
 
 FILES = {
     "basic-events.xml": basic_set,
+    "basic-events-without-names.xml": lambda: basic_set(named=False),
     "detection-traffic.xml": attack_set,
 }
 
