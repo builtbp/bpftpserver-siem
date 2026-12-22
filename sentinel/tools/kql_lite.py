@@ -15,9 +15,11 @@ error once "project" or "summarize" has dropped it: in Kusto the function then r
 
 import datetime as dt
 import json
+import math
 import re
 
 INGESTED = "$ingested"
+PREVIOUS = "$previous"
 UTC = dt.timezone.utc
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -27,8 +29,8 @@ class KqlError(Exception):
 
 
 class Table:
-    def __init__(self, columns, rows):
-        self.columns, self.rows = list(columns), list(rows)
+    def __init__(self, columns, rows, ordered=False):
+        self.columns, self.rows, self.ordered = list(columns), list(rows), ordered
 
     def column(self, name):
         if name not in self.columns:
@@ -59,7 +61,7 @@ UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds", "ms": "milli
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
 COMPARISONS = ("==", "!=", "<", ">", "<=", ">=", "=~", "!~")
 TEXT_OPERATORS = ("has", "contains", "startswith", "endswith")
-AGGREGATES = ("count", "countif", "count_distinct", "count_distinctif", "sum", "sumif", "min", "max", "make_set", "take_any")
+AGGREGATES = ("count", "countif", "count_distinct", "count_distinctif", "sum", "sumif", "min", "max", "make_set", "take_any", "percentile")
 
 
 def unescape(body):
@@ -453,6 +455,7 @@ SCALARS = {
     "isnull": lambda v: v is None,
     "long": whole_number,
     "max_of": lambda *a: max((v for v in a if v is not None), default=None),
+    "min_of": lambda *a: min((v for v in a if v is not None), default=None),
     "not": lambda v: None if v is None else not v,
     "replace_strings": replace_strings,
     "split": lambda text, delimiter: text.split(delimiter),
@@ -556,7 +559,12 @@ class Workspace:
             if row is None or INGESTED not in row:
                 raise KqlError("ingestion_time() is used after the table's own rows are gone")
             return row[INGESTED]
-        if name in ("long", "int") and args == [(None, ("name", "null"))]:
+        if name == "prev":
+            if not env or PREVIOUS not in env[0]:
+                raise KqlError("prev() is supported in an extend that follows order by, and nowhere else")
+            before, column = env[0][PREVIOUS], args[0][1][1]
+            return before[column] if before else "" if isinstance(row[column], str) else None
+        if name in ("long", "int", "timespan") and args == [(None, ("name", "null"))]:
             return None
         values = [(label, self.run(node, env, row)) for label, node in args]
         if name in ("now", "ago"):
@@ -627,7 +635,11 @@ class Workspace:
 
     def do_extend(self, table, env, items):
         columns = table.columns + [name for name, _ in items if name not in table.columns]
-        return Table(columns, [{**r, **{name: self.run(node, env, r) for name, node in items}} for r in table.rows])
+        rows = []
+        for r, before in zip(table.rows, [None] + table.rows):
+            scope = [{PREVIOUS: before}] + env if table.ordered else env
+            rows.append({**r, **{name: self.run(node, scope, r) for name, node in items}})
+        return Table(columns, rows, ordered=table.ordered)
 
     def do_project(self, table, env, items):
         self.need(table, [node[1] for _, node in items if node[0] == "name"])
@@ -672,7 +684,7 @@ class Workspace:
                 value = self.run(node, env, row)
                 return (value is not None, value if value is not None else 0)
             rows.sort(key=key, reverse=descending)
-        return Table(table.columns, rows)
+        return Table(table.columns, rows, ordered=True)
 
     def do_top(self, table, env, limit, key):
         return self.do_take(self.do_sort(table, env, [key]), env, limit)
@@ -715,6 +727,8 @@ class Workspace:
             return len(set(values))
         if name == "sum":
             return sum(values)
+        if name == "percentile":  # The nearest rank, as in Kusto.
+            return sorted(values)[max(math.ceil(self.run(args[1], env, None) / 100 * len(values)), 1) - 1] if values else None
         if name == "make_set":
             return list(dict.fromkeys(values))[:self.run(args[1], env, None) if len(args) > 1 else None]
         return {"min": min, "max": max, "take_any": lambda v: v[0]}[name](values) if values else None

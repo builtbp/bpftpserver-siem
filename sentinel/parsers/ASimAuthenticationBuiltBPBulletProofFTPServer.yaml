@@ -3,7 +3,7 @@
 Parser:
   Title: Authentication ASIM parser for BuiltBP BulletProof FTP Server
   Version: '0.1.0'
-  LastUpdated: Dec 21, 2026
+  LastUpdated: Dec 22, 2026
 Product:
   Name: BulletProof FTP Server
 Normalization:
@@ -23,6 +23,7 @@ Notes: |
   - The server writes the reason for a failed login as a sentence. It is kept in EventOriginalResultDetails and mapped to EventResultDetails. A reason that fits no ASIM value is "Other".
   - The server says "unknown account or wrong password" for FTP and FTPS, and "Invalid Password" for an unknown name too on SFTP, so both are "No such user or password".
   - Only a failed login carries the protocol and the login method, so LogonProtocol and LogonMethod are empty for other events.
+  - The server can be set to write a hash in place of user names and addresses, or nothing. The hash of an address is in SrcDvcId, with the type "Other", and SrcIpAddr is empty. The reason of a failed login is then shorter, but it gives the same EventResultDetails.
 ParserName: ASimAuthenticationBuiltBPBulletProofFTPServer
 EquivalentBuiltInParser: _ASim_Authentication_BuiltBPBulletProofFTPServer
 ParserParams:
@@ -46,6 +47,10 @@ ParserQuery: |
           dynamic(['&lt;', '&gt;', '&quot;', '&apos;', '&amp;']),
           dynamic(['<', '>', '"', "'", '&']))
   };
+  // -- The server can be set to hide names, addresses and paths. It then writes "hash:" and 32 digits, or nothing.
+  let IsHash = (Value: string) {
+      Value matches regex '^hash:[0-9a-f]{32}$'
+  };
   Event
   | where not(disabled)
   | where EventLog == 'Application' and Source == 'BulletProof FTP Server' and EventID in (2002, 2003, 2004)
@@ -65,26 +70,32 @@ ParserQuery: |
       _SubscriptionId
   | extend
       TargetUsername = Field(Values, 1),
-      // -- An IPv6 address can end in a zone, such as "% 5". ASIM wants the address only.
-      SrcIpAddr = tostring(split(Field(Values, 2), '%')[0]),
+      ClientIP = Field(Values, 2),
       TargetSessionId = Field(Values, 3),
       EventMessage = Field(Values, 5),
       LogonProtocol = iff(EventID == 2003, Field(Values, 6), ''),
       Method = iff(EventID == 2003, Field(Values, 7), ''),
       Result = iff(EventID == 2003, Field(Values, 8), Field(Values, 7))
+  | extend
+      // -- ASIM wants an address or nothing in SrcIpAddr. An IPv6 address can end in a zone, such as "% 5".
+      SrcIpAddr = iff(IsHash(ClientIP), '', tostring(split(ClientIP, '%')[0])),
+      // -- The same address has the same hash, so it still tells the clients of one server apart.
+      SrcDvcId = iff(IsHash(ClientIP), ClientIP, ''),
+      SrcDvcIdType = iff(IsHash(ClientIP), 'Other', '')
   // -- An FTP client that left without logging in is not a logoff.
   | where not(EventID == 2004 and EventMessage endswith 'disconnected gracefully.')
   | extend EventOriginalResultDetails = iff(EventID == 2003, EventMessage, '')
   // -- Most reasons read "User:[name] was DENIED: reason". The client chooses the name, so take the last match.
-  | extend Reason = extract(@'^User:\[.*\]\s+was DENIED: (.*)$', 1, EventOriginalResultDetails)
+  // -- When the server hides names or addresses, "User:[name]" is not there, and the text ends before the next value in brackets.
+  | extend Reason = extract(@'^(?:User:\[.*\]\s+)?was DENIED: (.*)$', 1, EventOriginalResultDetails)
   | extend EventResultDetails = case(
       EventID != 2003, '',
       // -- Reasons with their own wording.
-      EventOriginalResultDetails startswith 'Invalid Password submitted for user:', 'No such user or password',
-      EventOriginalResultDetails startswith 'Invalid Public-Key submitted for user:', 'Incorrect key',
-      EventOriginalResultDetails startswith 'SFTP is not enabled for user:', 'Logon violates policy',
+      EventOriginalResultDetails startswith 'Invalid Password submitted for', 'No such user or password',
+      EventOriginalResultDetails startswith 'Invalid Public-Key submitted for', 'Incorrect key',
+      EventOriginalResultDetails startswith 'SFTP is not enabled for', 'Logon violates policy',
       EventOriginalResultDetails startswith 'SFTP client was DENIED access due to IP Access-Control List.', 'Logon violates policy',
-      EventOriginalResultDetails matches regex @'^DEFEND-ATTACKS: IP:\[[^\]]*\] has surpassed max number of login attempts', 'Logon violates policy',
+      EventOriginalResultDetails matches regex @'^DEFEND-ATTACKS:(?: IP:\[[^\]]*\] has surpassed max number of login attempts|$)', 'Logon violates policy',
       // -- Reasons that follow "was DENIED: ".
       Reason startswith 'unknown account or wrong password.', 'No such user or password',
       Reason startswith 'Invalid Account.', 'No such user',
@@ -92,17 +103,17 @@ ParserQuery: |
       Reason startswith 'the account or its group is disabled.', 'User disabled',
       Reason startswith 'the account has expired.', 'Account expired',
       Reason startswith 'the client address is not allowed for this account.', 'Logon violates policy',
-      Reason startswith 'home IP does not match IP:', 'Logon violates policy',
+      Reason startswith 'home IP does not match', 'Logon violates policy',
       Reason startswith 'the account has too many connections.', 'Logon violates policy',
       Reason startswith 'connection limit reached.', 'Logon violates policy',
-      Reason startswith 'too many sessions from IP:', 'Logon violates policy',
+      Reason startswith 'too many sessions from', 'Logon violates policy',
       Reason startswith 'the account is already connected from another address.', 'Logon violates policy',
       Reason startswith 'this protocol is not allowed for the account.', 'Logon violates policy',
       Reason startswith 'SFTP is not enabled for this account.', 'Logon violates policy',
       Reason startswith 'SFTP is not one of the allowed protocols.', 'Logon violates policy',
       Reason startswith 'connected, but the account is restricted to only specific protocols', 'Logon violates policy',
       Reason startswith 'requested authentication method is not authorized.', 'Logon violates policy',
-      Reason startswith 'Requested Authentication:[Public-Key], but not an authorized method', 'Logon violates policy',
+      Reason startswith 'Requested Authentication:[Public-Key], but not an authorized method' or Reason == 'Requested', 'Logon violates policy',
       'Other')
   | extend
       LogonMethod = case(
@@ -145,12 +156,12 @@ ParserQuery: |
       // -- Aliases
       Dvc = coalesce(DvcFQDN, DvcHostname),
       Dst = coalesce(DvcFQDN, DvcHostname),
-      Src = SrcIpAddr,
+      Src = coalesce(SrcIpAddr, SrcDvcId),
       IpAddr = SrcIpAddr,
       User = TargetUsername,
       Application = TargetAppName,
       LogonTarget = TargetAppName
-  | project-away Computer, EventID, Values, Reason, Method, Result
+  | project-away Computer, EventID, Values, ClientIP, Reason, Method, Result
   };
   parser(
     disabled=disabled,

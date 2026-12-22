@@ -74,6 +74,14 @@ RULES = {
         "by": ["Computer"],
         "details": {"Details": "Details", "Events": "AllEvents"},
     },
+    "7b0f5a52-3c1e-4d1b-9a53-8f2f6d3c9e10": {
+        "file": "BPFTPLogOutputStopped",
+        "description": "Identifies a server that could not write one of its logs (text, JSON, Windows events or syslog), or lost lines of it. "
+                       "What happened in that time can be missing there.",
+        "every": "5m",
+        "by": ["Computer", "Output"],
+        "details": {"Details": "Details", "Events": "AllEvents"},
+    },
     "244e2c60-86fe-48cc-8e2b-d679c2e17754": {
         "file": "BPFTPMassDelete",
         "description": "Identifies an account that deleted {threshold} or more files in a {window} window. "
