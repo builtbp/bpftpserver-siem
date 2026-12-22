@@ -179,9 +179,11 @@ def events_filter(rule):
     ids = selection["EventID"]
     parts = ["EventID in (%s)" % ", ".join(map(str, ids)) if isinstance(ids, list) else "EventID == %d" % ids]
     for name, part in exceptions.items():
-        (field, _, modifier), value = next(iter(part)).partition("|"), next(iter(part.values()))
-        if len(part) != 1 or modifier not in UNLIKE or not re.fullmatch(r"[^'*?\\]+", str(value)):
-            stop(rule, "this script can convert an exception with one plain value only: " + name)
+        key, value = next(iter(part.items())) if isinstance(part, dict) and len(part) == 1 else ("", None)
+        field, _, modifier = key.partition("|")
+        # Other values need other KQL. An empty one, for example, means that the field is empty.
+        if modifier not in UNLIKE or not isinstance(value, str) or not re.fullmatch(r"[^'*?\\]+", value):
+            stop(rule, "this script can convert an exception with one plain text only: " + name)
         parts.append("%s %s '%s'" % (COLUMNS.get(field, field), UNLIKE[modifier], value))
     return " and ".join(parts)
 

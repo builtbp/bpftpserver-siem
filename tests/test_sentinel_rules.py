@@ -108,7 +108,8 @@ class RuleFiles(unittest.TestCase):
         self.assertEqual(convert(good), "EventID == 4015 and Detail !contains '[+'")
         for change in ({"condition": "selection"}, {"condition": "selection or filter_x"}, {"selection": {"EventID": 4015, "User": "admin"}},
                        {"filter_x": {"Detail|endswith": "x"}}, {"filter_x": {"Detail": "a*"}}, {"filter_x": {"Detail": ["a", "b"]}},
-                       {"filter_x": {"Detail": "a", "User": "b"}}):
+                       {"filter_x": {"Detail": "a", "User": "b"}}, {"filter_x": {"Detail": None}}, {"filter_x": {"Detail": ""}},
+                       {"filter_x": {"Detail": 21}}, {"filter_x": {"Detail": [21, 22]}}, {"filter_x": [{"Detail": "a"}]}, {"filter_x": {}}):
             with self.subTest(change), self.assertRaises(SystemExit):
                 convert({**good, **change})
 
