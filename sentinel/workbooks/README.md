@@ -1,6 +1,6 @@
 # Workbook
 
-> **Not yet run in Microsoft Sentinel.** This is a draft, checked offline only. [What is checked](#what-is-checked) says what that covers, and [Check in a live workspace](#check-in-a-live-workspace) says what is left.
+> **Partly tested in Microsoft Sentinel, on 2026-12-21.** Every query gives the right numbers there. Nobody has looked at the workbook in the portal yet. See [What was tested](#what-was-tested).
 
 [`BulletProofFTPServer.json`](BulletProofFTPServer.json) shows what happened on your FTP servers. Pick a time range at the top, and one server, several or all.
 
@@ -26,25 +26,16 @@ The [template](../DEPLOY.md) installs the workbook, with the function and rules.
 2. In Microsoft Sentinel, open **Threat management > Workbooks**, choose **Add workbook** and then **Edit**.
 3. Open the **Advanced Editor** (`</>`), replace the text on the **Gallery Template** tab with the contents of the file, choose **Apply** and save the workbook.
 
-## What is checked
+## What was tested
 
-[`tests/test_sentinel_workbook.py`](../../tests/test_sentinel_workbook.py) runs every query offline: without events, with a few, with more than a table can show, and on the [samples](../../samples/). It also checks that every part follows the time range and the server picker, that tables and charts name columns that their query returns, and that an empty part says why it is empty.
+In a Microsoft Sentinel workspace, on 2026-12-21:
 
-The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests. It is not a Kusto engine. The queries were also checked with Microsoft's KQL language service (`@kusto/language-service-next` 12.4.1), which found no errors, and the file with Microsoft's [workbook schema](https://github.com/microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json).
+- The queries of all 12 tiles, tables and charts gave the right numbers, for all servers, for one, for two, and for a server without events. They ran on 857 events that 2027.0.0.1 BETA wrote and on a few made-up ones. Each result was compared with a separate count of the same events.
+- The [template](../DEPLOY.md) installs the workbook.
 
-## Check in a live workspace
+Not tested yet:
 
-These points cannot be proved offline.
+- The workbook in the portal: how it looks in the light and the dark theme, and the pickers.
+- Events that the Azure Monitor Agent collected. For the test above, the events were written into `BPFTPEvents` as a table.
 
-1. **Every part loads.** Open the workbook for the last 24 hours. Each part should show data or its own message about missing events, and no part should show an error.
-2. **The numbers are right.** Compare the totals with this query:
-
-   ````kusto
-   BPFTPEvents
-   | where TimeGenerated > ago(24h)
-   | summarize Events = count() by EventID, Activity
-   | order by EventID asc
-   ````
-
-3. **The pickers work.** Choose one server, then two, then all, and a time range of one hour and of 30 days.
-4. **It is easy to read.** Look at the charts in the light and the dark theme. Failed logins and downloads should be orange, successful logins and uploads blue.
+For every change, [`tests/test_sentinel_workbook.py`](../../tests/test_sentinel_workbook.py) runs every query offline: without events, with a few, with more than a table can show, and on the [samples](../../samples/). It also checks that every part follows the time range and the server picker, that tables and charts name columns that their query returns, and that an empty part says why it is empty. The queries run in [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.
