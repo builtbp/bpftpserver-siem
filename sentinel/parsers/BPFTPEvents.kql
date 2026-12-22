@@ -1,5 +1,5 @@
 // BPFTPEvents: BulletProof FTP Server events from the Windows Application log, one column per value.
-// NOT YET RUN IN MICROSOFT SENTINEL. Checked offline only: see README.md in this folder.
+// README.md in this folder says what was tested.
 //
 // Save this query as a function named BPFTPEvents. It takes no parameters.
 // The analytics rules and the workbook read the events only through this function.

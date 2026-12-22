@@ -1,8 +1,8 @@
 """Run the Microsoft Sentinel parsers offline, on the samples and on hand-written events.
 
 sentinel/tools/kql_lite.py runs the published KQL itself, so these tests check the text that gets
-deployed. It is not a Kusto engine: sentinel/parsers/README.md lists what only a live workspace
-can prove.
+deployed. It is not a Kusto engine: sentinel/parsers/README.md says what was tested in Microsoft
+Sentinel itself.
 
 Needs PyYAML. Run: python3 -m unittest discover -s tests
 """
@@ -313,7 +313,6 @@ class AsimText(unittest.TestCase):
                 self.assertEqual(parser["ParserName"], prefix + suffix)
                 self.assertEqual(parser["EquivalentBuiltInParser"], built_in + schema + "_BuiltBPBulletProofFTPServer")
                 self.assertEqual(parser["Normalization"], {"Schema": schema, "Version": "1.0.0"})
-                self.assertIn("Not yet run in Microsoft Sentinel", parser["Notes"])
 
     def test_one_record_in_gives_at_most_one_record_out(self):
         banned = r"\b(mv-\w+|join|summarize|distinct|arg_min|arg_max|externaldata|union|materialize|toscalar|_GetWatchlist|workspace)\b"
