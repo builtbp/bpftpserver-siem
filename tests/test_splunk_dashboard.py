@@ -10,6 +10,8 @@ import re
 import unittest
 import xml.etree.ElementTree as ET
 
+import spl_eval
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT = ROOT / "splunk" / "TA-bpftpserver" / "default"
 
@@ -50,6 +52,18 @@ class DashboardTest(unittest.TestCase):
         for panel in tiles:
             self.assertIn("seriesByName('%s')" % panel["title"], panel["options"]["majorValue"])
             self.assertIn('as "%s"' % panel["title"], self.query(panel))
+
+    def test_only_a_refused_ssh_key_is_no_failed_login(self):
+        searches = [self.queries["ds_" + name] for name in ("tiles", "logins", "addresses", "spray")]
+        for query in searches[:2]:
+            condition = re.search(r'count\(eval\(((?:(?!eval).)*)\)\) as "Failed logins"', query).group(1)
+            tree = spl_eval.Parser(condition).tree
+            for event_id, method, counts in ("2003", "password", True), ("2003", None, True), ("2003", "publickey", False), ("2002", None, False):
+                self.assertEqual(spl_eval.evaluate(tree, {"bpftp_event_id": event_id, "bpftp_auth_method": method}), counts, query)
+        for query in searches[2:]:
+            self.assertRegex(query, r'^eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method="publickey" \|')
+        # What the chart leaves out before it counts would be missing from the logins too.
+        self.assertRegex(searches[1], r"^eventtype=bpftp_events bpftp_event_id IN \(2002, 2003\) \|")
 
     def test_tables_fill_their_panel(self):
         # Splunk stretches the columns over the whole panel only when exactly one of them has no width.

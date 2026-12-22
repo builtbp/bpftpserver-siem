@@ -262,14 +262,14 @@
       "type": "ds.search",
       "name": "tiles",
       "options": {
-        "query": "eventtype=bpftp_events | stats count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND bpftp_auth_method!=\"publickey\")) as \"Failed logins\" count(eval(bpftp_event_id==\"3002\")) as \"Uploads\" count(eval(bpftp_event_id==\"3012\")) as \"Downloads\" count(eval(match(bpftp_event_id, \"^40(0[1-6]|1[0-46])$\"))) as \"Refused or blocked\""
+        "query": "eventtype=bpftp_events | stats count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\" count(eval(bpftp_event_id==\"3002\")) as \"Uploads\" count(eval(bpftp_event_id==\"3012\")) as \"Downloads\" count(eval(match(bpftp_event_id, \"^40(0[1-6]|1[0-46])$\"))) as \"Refused or blocked\""
       }
     },
     "ds_logins": {
       "type": "ds.search",
       "name": "logins",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id IN (2002, 2003) NOT bpftp_auth_method=\"publickey\" | timechart count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\")) as \"Failed logins\""
+        "query": "eventtype=bpftp_events bpftp_event_id IN (2002, 2003) | timechart count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\""
       }
     },
     "ds_addresses": {
