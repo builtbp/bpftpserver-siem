@@ -11,6 +11,8 @@ and a Splunk forwarder (renderXml = true) render them, one event per line. The v
     User, ClientIP, SessionID, Path (empty), Detail (the reason), Protocol, Method, Result
   Admin change (8001, in builds later than that beta):
     User, Machine, Origin, Program, Page, Setting, Action, OldValue, NewValue
+  Log outputs (8002, 8003, 8004, in builds later than that beta):
+    Detail, Output, State, Written, Waiting, Dropped, Lost, DurationSeconds, Reason, Version
   Messages (0, 1000, 5002, 6010, 6011):
     Message
 
@@ -43,11 +45,14 @@ START = dt.datetime(2026, 11, 29, 14, 0, 0, tzinfo=dt.timezone.utc)
 ACTIVITY = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"]
 LOGIN_FAILED = ["User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result"]
 ADMIN_CHANGE = ["User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"]
+LOG_OUTPUT = ["Detail", "Output", "State", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Reason", "Version"]
 MESSAGE = ["Message"]
-NAMES = {0: MESSAGE, 1000: MESSAGE, 5002: MESSAGE, 6010: MESSAGE, 6011: MESSAGE, 2003: LOGIN_FAILED, 8001: ADMIN_CHANGE}
+NAMES = {0: MESSAGE, 1000: MESSAGE, 5002: MESSAGE, 6010: MESSAGE, 6011: MESSAGE, 2003: LOGIN_FAILED, 8001: ADMIN_CHANGE,
+         8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT}
 
 # Event ID -> level (2 error, 3 warning, 4 information), category, version. The rest follow from the ID.
-KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (3, 3, 0), 8001: (4, 9, 0)}
+KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (3, 3, 0), 8001: (4, 9, 0),
+        8002: (3, 8, 0), 8003: (4, 8, 0), 8004: (4, 8, 0)}
 KIND_BY_THOUSAND = {2: (4, 2, 0), 3: (4, 3, 0), 4: (3, 4, 0), 5: (2, 5, 0), 6: (2, 6, 0)}
 
 
@@ -128,6 +133,12 @@ def basic_rows():
         (8001, ["EXAMPLE\\administrator", "FTP01", "remote desktop from ADMIN-PC 198.51.100.7", "console", "User accounts", "alice/Pass", "changed", "(hidden)", "(hidden)"]),
         (8001, ["EXAMPLE\\administrator", "FTP01", "local console", "console", "Groups", "R&D/HomeDir", "added", "(none)", '"C:\\ftp\\r&d"']),
         (5002, ["BulletProof FTP Server is running in limited mode because the license subscription has expired. Logins are refused."]),
+        (8002, ["Syslog stopped working at 2026-11-29 09:02:11 (connection refused). 12 records are waiting.",
+                "syslog", "failed", "8230", "12", "0", "0", "64", "connection refused", ""]),
+        (8003, ["Syslog works again. It had stopped at 2026-11-29 09:02:11 for 1 minute (connection refused). No record was lost.",
+                "syslog", "working", "8245", "0", "0", "0", "71", "connection refused", ""]),
+        (8004, ["Heartbeat: Windows Event Log is working. Since the server started: 1234 written, 0 waiting, 0 lost. Version 2027.0.0.1.",
+                "eventlog", "working", "1234", "0", "0", "", "", "", "2027.0.0.1"]),
     ]
 
 
@@ -263,6 +274,8 @@ def basic_lines():
     }
     lines = []
     for i, (event_id, values) in enumerate(basic_rows()):
+        if event_id > 8001:
+            continue  # this log has their values in a form that is not in these samples yet
         when, others = START + dt.timedelta(seconds=7 * i), before.pop(event_id, [])
         lines += [json_line(when - dt.timedelta(milliseconds=15 * (len(others) - n)), **line) for n, line in enumerate(others)]
         lines.append(json_event(when, event_id, values))

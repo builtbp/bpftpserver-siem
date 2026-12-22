@@ -77,3 +77,17 @@ FROM winlogbeat-*
 | KEEP @timestamp, winlog.event_data.User, winlog.event_data.Origin, winlog.event_data.Setting, winlog.event_data.Action, winlog.event_data.OldValue, winlog.event_data.NewValue
 | RENAME winlog.event_data.User AS user, winlog.event_data.Origin AS origin, winlog.event_data.Setting AS setting, winlog.event_data.Action AS action, winlog.event_data.OldValue AS old_value, winlog.event_data.NewValue AS new_value
 | SORT @timestamp DESC
+
+// A log output stopped or lost lines, or works again (8002, 8003)
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code IN ("8002", "8003")
+| KEEP @timestamp, event.code, winlog.event_data.Output, winlog.event_data.Lost, winlog.event_data.Detail
+| RENAME winlog.event_data.Output AS output, winlog.event_data.Lost AS lost, winlog.event_data.Detail AS detail
+| SORT @timestamp DESC
+
+// Servers without a heartbeat for 15 minutes (8004). Normally there is one every 5 minutes. Use a range of a day or more
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "8004"
+| STATS last_heartbeat = MAX(@timestamp) BY winlog.computer_name
+| WHERE last_heartbeat < NOW() - 15 minutes
+| SORT last_heartbeat
