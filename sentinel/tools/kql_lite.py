@@ -14,9 +14,11 @@ error once "project" or "summarize" has dropped it: in Kusto the function then r
 """
 
 import datetime as dt
+import functools
 import json
 import math
 import re
+import zoneinfo
 
 INGESTED = "$ingested"
 PREVIOUS = "$previous"
@@ -231,9 +233,13 @@ class Parser:
         if self.skip("-"):
             return ("math", "-", ("literal", 0), self.unary())
         node = self.primary()
-        while self.skip("["):
-            node = ("index", node, self.scalar())
-            self.take("]")
+        while self.sees("[") or self.sees("."):
+            if self.skip("."):
+                node = ("index", node, ("literal", self.take_kind("name")))
+            else:
+                self.take("[")
+                node = ("index", node, self.scalar())
+                self.take("]")
         return node
 
     def primary(self):
@@ -258,6 +264,14 @@ class Parser:
             return node
         if name == "datetime":
             return ("literal", self.datetime_value())
+        if name == "time":
+            hours = self.take_kind("literal")
+            self.take(":")
+            minutes = self.take_kind("literal")
+            self.take(")")
+            if not (0 <= hours < 24 and 0 <= minutes < 60):
+                raise KqlError("time(%s:%s) is not a time of day" % (hours, minutes))
+            return ("literal", dt.timedelta(hours=hours, minutes=minutes))
         if name == "toscalar":
             node = self.expression()
             self.take(")")
@@ -322,7 +336,7 @@ class Parser:
         node = self.scalar()
         if node[0] == "name":
             return (node[1], node)
-        if node[:2] == ("call", "arg_max"):
+        if node[:2] in (("call", "arg_max"), ("call", "arg_min")):
             return ("", node)  # Its columns keep their own names.
         raise KqlError("give this expression a name: %r" % (node,))
 
@@ -350,6 +364,13 @@ class Parser:
             right = self.primary()
             self.take("on")
             return ("lookup", right, self.take_kind("name"))
+        if word == "join":
+            self.take("kind")
+            self.take("=")
+            self.take("inner")
+            right = self.primary()
+            self.take("on")
+            return ("join", right, self.list_of(lambda: self.take_kind("name")))
         if word == "invoke":
             return ("invoke", self.primary())
         if word == "summarize":
@@ -434,6 +455,25 @@ def replace_strings(text, lookups, rewrites):
     return re.sub("|".join(re.escape(k) for k in lookups), lambda match: table[match.group()], text)
 
 
+@functools.lru_cache(maxsize=None)
+def time_zone(name):
+    return zoneinfo.ZoneInfo(name) if name in zoneinfo.available_timezones() else None
+
+
+def datetime_utc_to_local(when, name):
+    """The time on the clock there. Like every time in Kusto, the result does not say which time zone it is in."""
+    if when is None or time_zone(name) is None:
+        return None
+    return when.astimezone(time_zone(name)).replace(tzinfo=UTC)
+
+
+def format_datetime(when, form):
+    if when is None:
+        return ""
+    codes = {"yyyy": "%Y", "MM": "%m", "dd": "%d", "HH": "%H", "mm": "%M", "ss": "%S"}
+    return when.strftime(re.sub("[A-Za-z]+", lambda match: codes[match.group()], form))
+
+
 def floor(value, step):
     if value is None:
         return None
@@ -442,11 +482,15 @@ def floor(value, step):
 
 SCALARS = {
     "array_length": lambda v: len(v) if isinstance(v, list) else None,
+    "array_sort_asc": sorted,
     "bag_pack": lambda *a: dict(zip(a[0::2], a[1::2])),
     "bin": floor,
     "coalesce": lambda *a: next((v for v in a if v is not None and v != ""), a[-1]),
+    "datetime_utc_to_local": datetime_utc_to_local,
+    "dayofweek": lambda v: None if v is None else dt.timedelta(days=v.isoweekday() % 7),  # The time since Sunday.
     "extract": extract,
     "extract_all": extract_all,
+    "format_datetime": format_datetime,
     "has_any_ipv4_prefix": has_any_ipv4_prefix,
     "indexof": lambda text, term: text.find(term),
     "int": whole_number,
@@ -459,10 +503,13 @@ SCALARS = {
     "not": lambda v: None if v is None else not v,
     "replace_strings": replace_strings,
     "split": lambda text, delimiter: text.split(delimiter),
+    "startofday": lambda v: None if v is None else v.replace(hour=0, minute=0, second=0, microsecond=0),
     "strcat": lambda *a: "".join(text_of(v) for v in a),
     "strcat_array": lambda v, delimiter: delimiter.join(text_of(i) for i in v),
     "substring": lambda text, start, length=None: text[start:] if length is None else text[start:start + length],
+    "toint": whole_number,
     "tolong": whole_number,
+    "tolower": lambda text: text.lower(),
     "tostring": text_of,
 }
 
@@ -534,6 +581,8 @@ class Workspace:
             return self.math(node[1], self.run(node[2], env, row), self.run(node[3], env, row))
         if kind == "index":
             value, key = self.run(node[1], env, row), self.run(node[2], env, row)
+            if isinstance(key, str):
+                return value.get(key) if isinstance(value, dict) else None
             return value[key] if isinstance(value, list) and -len(value) <= key < len(value) else None
         raise KqlError("cannot run " + kind)
 
@@ -668,6 +717,16 @@ class Workspace:
         return Table([c for c in table.columns if c not in added] + added,
                      [{**r, **{c: rows.get(r[key], blank)[c] for c in added}} for r in table.rows])
 
+    def do_join(self, table, env, right, keys):
+        right = self.run(right, env, None)
+        for side in (table, right):
+            self.need(side, keys)
+        # A column that both sides have gets a 1 on the right side, the keys too.
+        new = {c: c + "1" if c in table.columns else c for c in right.columns}
+        rows = [{**{c: a[c] for c in table.columns}, **{new[c]: b[c] for c in right.columns}}
+                for a in table.rows for b in right.rows if all(a[k] == b[k] for k in keys)]
+        return Table(table.columns + list(new.values()), rows)
+
     def do_invoke(self, table, env, call):
         function = self.globals.get(call[1])
         if not callable(function):
@@ -707,8 +766,8 @@ class Workspace:
                 else:
                     keys = [argument[1] for _, argument in node[2]]
                     self.need(table, keys)
-                    last = max(members, key=lambda r: r[keys[0]])
-                    values.update({key: last[key] for key in keys})
+                    found = (max if node[1] == "arg_max" else min)(members, key=lambda r: r[keys[0]])
+                    values.update({key: found[key] for key in keys})
             rows.append(values)
         return Table(columns, rows)
 

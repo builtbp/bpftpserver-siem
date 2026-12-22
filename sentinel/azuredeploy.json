@@ -18,7 +18,150 @@
       "metadata": {
         "description": "Switch the analytics rules on. With false they are installed but do not run."
       }
+    },
+    "workingTimeZone": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "For the rule about admin changes outside your working hours: the IANA name of your time zone, for example America/New_York. Leave it empty if you do not want this rule."
+      }
+    },
+    "workingHoursStart": {
+      "type": "string",
+      "defaultValue": "08:00",
+      "allowedValues": [
+        "00:00",
+        "00:30",
+        "01:00",
+        "01:30",
+        "02:00",
+        "02:30",
+        "03:00",
+        "03:30",
+        "04:00",
+        "04:30",
+        "05:00",
+        "05:30",
+        "06:00",
+        "06:30",
+        "07:00",
+        "07:30",
+        "08:00",
+        "08:30",
+        "09:00",
+        "09:30",
+        "10:00",
+        "10:30",
+        "11:00",
+        "11:30",
+        "12:00",
+        "12:30",
+        "13:00",
+        "13:30",
+        "14:00",
+        "14:30",
+        "15:00",
+        "15:30",
+        "16:00",
+        "16:30",
+        "17:00",
+        "17:30",
+        "18:00",
+        "18:30",
+        "19:00",
+        "19:30",
+        "20:00",
+        "20:30",
+        "21:00",
+        "21:30",
+        "22:00",
+        "22:30",
+        "23:00",
+        "23:30"
+      ],
+      "metadata": {
+        "description": "When your working hours start. Only used with a time zone."
+      }
+    },
+    "workingHoursEnd": {
+      "type": "string",
+      "defaultValue": "18:00",
+      "allowedValues": [
+        "00:00",
+        "00:30",
+        "01:00",
+        "01:30",
+        "02:00",
+        "02:30",
+        "03:00",
+        "03:30",
+        "04:00",
+        "04:30",
+        "05:00",
+        "05:30",
+        "06:00",
+        "06:30",
+        "07:00",
+        "07:30",
+        "08:00",
+        "08:30",
+        "09:00",
+        "09:30",
+        "10:00",
+        "10:30",
+        "11:00",
+        "11:30",
+        "12:00",
+        "12:30",
+        "13:00",
+        "13:30",
+        "14:00",
+        "14:30",
+        "15:00",
+        "15:30",
+        "16:00",
+        "16:30",
+        "17:00",
+        "17:30",
+        "18:00",
+        "18:30",
+        "19:00",
+        "19:30",
+        "20:00",
+        "20:30",
+        "21:00",
+        "21:30",
+        "22:00",
+        "22:30",
+        "23:00",
+        "23:30"
+      ],
+      "metadata": {
+        "description": "When they end. An end before the start is on the next day. The same time as the start means the whole day."
+      }
+    },
+    "workingDays": {
+      "type": "string",
+      "defaultValue": "Monday to Friday",
+      "allowedValues": [
+        "Monday to Friday",
+        "Monday to Saturday",
+        "Sunday to Thursday",
+        "Every day"
+      ],
+      "metadata": {
+        "description": "The days on which your working hours start."
+      }
     }
+  },
+  "variables": {
+    "dayNumbers": {
+      "Monday to Friday": "1, 2, 3, 4, 5",
+      "Monday to Saturday": "1, 2, 3, 4, 5, 6",
+      "Sunday to Thursday": "0, 1, 2, 3, 4",
+      "Every day": "0, 1, 2, 3, 4, 5, 6"
+    },
+    "restOfTheHoursQuery": "// BPFTPEvents is a function. Install it from sentinel/parsers first.\n// Frequency and LookBack must match the rule's schedule. If you change one, change the other.\nlet Frequency = 5m;\nlet LookBack = 1d;\n// Hours that end before they start go on after midnight, and belong to the day on which they started. Equal hours are the whole day.\nlet Length = iff(Start == End, 1d, (End - Start) % 1d);\nBPFTPEvents\n| where TimeGenerated >= ago(LookBack) and EventID == 8001\n// An event belongs to one run only: the first run that can see it.\n| extend KnownTime = max_of(IngestionTime, TimeGenerated)\n| where KnownTime > ago(Frequency) and KnownTime <= now()\n| extend LocalTime = datetime_utc_to_local(TimeGenerated, TimeZone)\n| extend Shifted = LocalTime - Start\n// Without a valid time zone every change raises an alert, so that somebody notices.\n| where isnull(LocalTime) or Shifted - startofday(Shifted) >= Length or toint(dayofweek(Shifted) / 1d) !in (Days)\n| summarize\n    Changes = count(),\n    StartTime = min(TimeGenerated),\n    EndTime = max(TimeGenerated),\n    LocalTime = min(LocalTime),\n    Pages = make_set(substring(Page, 0, 100), 5),\n    Texts = make_set(substring(strcat(Setting, ' ', Action, ': ', OldValue, ' -> ', NewValue), 0, 200), 5),\n    Machines = make_set(Machine, 5),\n    Programs = make_set(Program, 5)\n    by Computer, User\n| project\n    Computer,\n    User,\n    Changes,\n    LocalTime = iff(isnull(LocalTime), strcat('unknown time zone ', TimeZone), format_datetime(LocalTime, 'yyyy-MM-dd HH:mm')),\n    // Sentinel drops a detail that does not fit into 2 KB. So cut them.\n    Pages = substring(strcat_array(Pages, ', '), 0, 100),\n    Details = substring(strcat_array(Texts, ' | '), 0, 300),\n    Machines = strcat_array(Machines, ', '),\n    Programs = strcat_array(Programs, ', '),\n    StartTime,\n    EndTime\n"
   },
   "resources": [
     {
@@ -162,6 +305,89 @@
           }
         }
       }
+    },
+    {
+      "type": "Microsoft.SecurityInsights/alertRules",
+      "apiVersion": "2025-09-01",
+      "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]",
+      "name": "fa8d8845-70bd-4a6e-94ad-b6289288b6ac",
+      "kind": "Scheduled",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'BPFTPEvents')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimFileEventBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimFileEventBuiltBPBulletProofFTPServer')]"
+      ],
+      "properties": {
+        "displayName": "BulletProof FTP Server admin change outside working hours",
+        "enabled": "[parameters('enableRules')]",
+        "queryFrequency": "PT5M",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "suppressionEnabled": false,
+        "suppressionDuration": "PT1H",
+        "techniques": [
+          "T1098",
+          "T1562"
+        ],
+        "description": "Identifies changes to the settings, users or groups of the server that somebody made outside your working hours. Your hours and your time zone are at the top of the query.",
+        "severity": "Medium",
+        "query": "[concat('// Your working hours. The time zone is a name from the IANA list, for example ''America/New_York'' or ''Europe/Berlin''.\nlet TimeZone = ''', replace(parameters('workingTimeZone'), '''', ''), ''';\nlet Start = time(', parameters('workingHoursStart'), ');\nlet End = time(', parameters('workingHoursEnd'), ');\n// 0 is Sunday, 1 is Monday, 6 is Saturday.\nlet Days = dynamic([', variables('dayNumbers')[parameters('workingDays')], ']);\n', variables('restOfTheHoursQuery'))]",
+        "triggerThreshold": 0,
+        "tactics": [
+          "Persistence",
+          "DefenseEvasion"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "User"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "customDetails": {
+          "Account": "User",
+          "Changes": "Changes",
+          "LocalTime": "LocalTime",
+          "Pages": "Pages",
+          "Details": "Details",
+          "Machines": "Machines",
+          "Programs": "Programs",
+          "FirstEvent": "StartTime",
+          "LastEvent": "EndTime",
+          "Servers": "Computer"
+        },
+        "alertDetailsOverride": {
+          "alertDisplayNameFormat": "BulletProof FTP Server admin change outside working hours ({{User}})"
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities"
+          }
+        }
+      },
+      "condition": "[not(empty(parameters('workingTimeZone')))]"
     },
     {
       "type": "Microsoft.SecurityInsights/alertRules",
@@ -549,6 +775,92 @@
         },
         "alertDetailsOverride": {
           "alertDisplayNameFormat": "BulletProof FTP Server mass download by one user ({{User}})"
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.SecurityInsights/alertRules",
+      "apiVersion": "2025-09-01",
+      "scope": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspace'))]",
+      "name": "5f7e2c94-3b1d-4a68-9c0e-6d2a8b4f7e13",
+      "kind": "Scheduled",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'BPFTPEvents')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ASimFileEventBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimAuthenticationBuiltBPBulletProofFTPServer')]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'vimFileEventBuiltBPBulletProofFTPServer')]"
+      ],
+      "properties": {
+        "displayName": "BulletProof FTP Server login from a new country",
+        "enabled": "[parameters('enableRules')]",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "suppressionEnabled": false,
+        "suppressionDuration": "PT1H",
+        "techniques": [
+          "T1078"
+        ],
+        "description": "Identifies accounts that logged in from a country where they did not log in during the last 14 days. A person who travels, or uses a VPN, does that too.",
+        "severity": "Medium",
+        "query": "// BPFTPEvents is a function. Install it from sentinel/parsers first.\n// Frequency and LookBack must match the rule's schedule. If you change one, change the other.\nlet Frequency = 1h;\nlet LookBack = 14d;\n// Accounts that many people use, from anywhere. Write the names in lower case.\nlet Shared = dynamic(['anonymous', 'ftp']);\nlet Countries = BPFTPEvents\n    | where TimeGenerated >= ago(LookBack) and EventID == 2002\n    // KnownTime is when a run of this rule can first see the event.\n    | extend KnownTime = max_of(IngestionTime, TimeGenerated)\n    | where KnownTime <= now()\n    | extend Account = tolower(User)\n    | where Account !in (Shared)\n    // Microsoft knows no country for a private address, or for one that the server hides.\n    | extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n    | where isnotempty(Country)\n    | summarize\n        Logins = count(),\n        StartTime = min(TimeGenerated),\n        EndTime = max(TimeGenerated),\n        arg_min(KnownTime, User, ClientIP)\n        by Computer, Account, Country;\n// An account without earlier logins raises no alert.\nlet Before = Countries\n    | where KnownTime <= ago(Frequency)\n    | summarize KnownCountries = make_set(Country, 20) by Computer, Account;\nCountries\n| where KnownTime > ago(Frequency)\n| join kind=inner Before on Computer, Account\n| project Computer, User, ClientIP, Country, KnownCountries = strcat_array(array_sort_asc(KnownCountries), ', '), Logins, StartTime, EndTime\n",
+        "triggerThreshold": 0,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "User"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "customDetails": {
+          "Account": "User",
+          "Country": "Country",
+          "KnownCountries": "KnownCountries",
+          "Logins": "Logins",
+          "FirstEvent": "StartTime",
+          "LastEvent": "EndTime",
+          "Servers": "Computer"
+        },
+        "alertDetailsOverride": {
+          "alertDisplayNameFormat": "BulletProof FTP Server login from a new country ({{Country}})"
         },
         "eventGroupingSettings": {
           "aggregationKind": "AlertPerResult"

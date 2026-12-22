@@ -97,6 +97,15 @@ def username_type(name):
     return "" if not name else "UPN" if "@" in name else "Windows" if "\\" in name else "Simple"
 
 
+def country(address):
+    """Stands in for geo_info_from_ip_address. The countries are made up: the addresses in the tests are kept for
+    documentation, and Microsoft knows no country for those, or for private ones."""
+    if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", address):
+        return None
+    found = {"192.0.2": "Norway", "198.51.100": "Brazil", "203.0.113": "Japan"}.get(address.rsplit(".", 1)[0])
+    return {"country": found} if found else {}
+
+
 def load_parser(name):
     return yaml.safe_load((PARSERS / (name + ".yaml")).read_text(encoding="utf-8"))
 
@@ -107,6 +116,7 @@ def open_workspace(rows, now=None):
     workspace = Workspace({"Event": Table(EVENT_COLUMNS, rows)}, now=now)
     workspace.add_python("_ASIM_ResolveDvcFQDN", resolve_host)
     workspace.add_python("_ASIM_GetUsernameType", username_type)
+    workspace.add_python("geo_info_from_ip_address", country)
     workspace.add_function("BPFTPEvents", "()", (PARSERS / "BPFTPEvents.kql").read_text(encoding="utf-8"))
     for path in sorted(PARSERS.glob("*.yaml")):
         parser = load_parser(path.stem)

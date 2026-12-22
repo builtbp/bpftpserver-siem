@@ -50,15 +50,18 @@ def evaluate(template, given):
     """The resources as Azure would see them: every text in [square brackets] is an expression, which reads as a Python call."""
     functions = {
         "concat": lambda *parts: "".join(parts),
+        "empty": lambda text: text == "",
         "greater": lambda a, b: a > b,
         "guid": lambda *parts: str(uuid.uuid5(uuid.NAMESPACE_URL, "-".join(parts))),
         "if_": lambda condition, yes, no: yes if condition else no,
         "length": len,
         "parameters": lambda name: values[name],
         "reference": lambda name, version, full: types.SimpleNamespace(location="region of " + name.split("/")[-1]),
+        "replace": lambda text, old, new: text.replace(old, new),
         "resourceId": resource_id,
         "take": lambda text, length: text[:length],
         "uniqueString": lambda *parts: hashlib.sha256("-".join(parts).encode()).hexdigest()[:13],  # Azure's has 13 characters too.
+        "variables": lambda name: template["variables"][name],
     }
 
     def value(item):
@@ -68,11 +71,16 @@ def evaluate(template, given):
         if isinstance(item, list):
             return [value(inner) for inner in item]
         if isinstance(item, str) and item.startswith("[") and item.endswith("]"):
-            return eval(re.sub(r"\bif\(", "if_(", item[1:-1]), {"__builtins__": {}, **functions})
+            # Texts first. Two quotes in a text are one.
+            parts = re.split(r"('(?:[^']|'')*')", item[1:-1])
+            parts = [repr(part[1:-1].replace("''", "'")) if index % 2 else re.sub(r"\bif\(", "if_(", part) for index, part in enumerate(parts)]
+            return eval("".join(parts), {"__builtins__": {}, **functions})
         return item
 
     values = {name: value(given.get(name, about.get("defaultValue"))) for name, about in template["parameters"].items()}
-    return value(template["resources"])
+    for name, about in template["parameters"].items():
+        assert values[name] in about.get("allowedValues", [values[name]]), name
+    return [{key: inner for key, inner in resource.items() if key != "condition"} for resource in value(template["resources"]) if resource.get("condition", True)]
 
 
 def deployed(**given):
@@ -102,7 +110,8 @@ def span(text):
 class Template(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.resources = deployed(workspace="example-workspace")
+        # With the time zone in the file, the rule about working hours is the same as the file.
+        cls.resources = deployed(workspace="example-workspace", workingTimeZone="Etc/UTC")
         cls.functions, cls.rules, cls.workbooks, cls.collections = (
             [r for r in cls.resources if r["type"] == kind] for kind in (FUNCTION, RULE, WORKBOOK, COLLECTION))
         cls.workspace = resource_id(WORKSPACE_TYPE, "example-workspace")
@@ -114,15 +123,16 @@ class Template(unittest.TestCase):
     def test_parameters(self):
         parameters = TEMPLATE["parameters"]
         self.assertEqual({name: (about["type"], about.get("defaultValue")) for name, about in parameters.items()}, {
-            "workspace": ("string", None), "enableRules": ("bool", True)})
+            "workspace": ("string", None), "enableRules": ("bool", True), "workingTimeZone": ("string", ""), "workingHoursStart": ("string", "08:00"),
+            "workingHoursEnd": ("string", "18:00"), "workingDays": ("string", "Monday to Friday")})
         guide = (SENTINEL / "DEPLOY.md").read_text(encoding="utf-8")
         for name in parameters:
             self.assertIn("| `%s` |" % name, guide)
 
     def test_the_rules_wait_for_the_functions_and_nothing_else_waits(self):
         self.assertEqual(self.resources, self.functions + self.rules + self.workbooks + self.collections)
-        self.assertEqual([len(found) for found in (self.functions, self.rules, self.workbooks, self.collections)], [5, 9, 1, 1])
-        self.assertEqual([r["dependsOn"] for r in self.rules], [[full_id(r) for r in self.functions]] * 9)
+        self.assertEqual([len(found) for found in (self.functions, self.rules, self.workbooks, self.collections)], [5, 11, 1, 1])
+        self.assertEqual([r["dependsOn"] for r in self.rules], [[full_id(r) for r in self.functions]] * 11)
         self.assertFalse([r for r in evaluate(TEMPLATE, {"workspace": "example-workspace"}) if r["type"] != RULE and "dependsOn" in r])
 
     def test_everything_goes_into_the_given_workspace(self):
@@ -185,8 +195,29 @@ class Template(unittest.TestCase):
             self.assertEqual(found, {key: source[key] for key in found})
 
     def test_rules_can_be_installed_switched_off(self):
-        rules = [r for r in deployed(workspace="example-workspace", enableRules=False) if r["type"] == RULE]
-        self.assertEqual([r["properties"]["enabled"] for r in rules], [False] * 9)
+        rules = [r for r in deployed(workspace="example-workspace", workingTimeZone="Etc/UTC", enableRules=False) if r["type"] == RULE]
+        self.assertEqual([r["properties"]["enabled"] for r in rules], [False] * 11)
+
+    def test_without_a_time_zone_the_rule_about_working_hours_is_left_alone(self):
+        """It must not be in the deployment at all. Installed switched off, it would switch off the rule of a customer who has one."""
+        rules = [r["name"] for r in deployed(workspace="example-workspace") if r["type"] == RULE]
+        self.assertEqual({r["name"] for r in self.rules} - set(rules), {build_azuredeploy.HOURS_RULE})
+        self.assertEqual(len(rules), 10)
+
+    def test_working_hours(self):
+        def first_lines(**given):
+            rule = next(r for r in deployed(workspace="example-workspace", **given) if r["name"] == build_azuredeploy.HOURS_RULE)
+            query = rule["properties"]["query"]
+            self.assertTrue(query.endswith("\n" + TEMPLATE["variables"]["restOfTheHoursQuery"]))
+            return [line for line in query[:-len(TEMPLATE["variables"]["restOfTheHoursQuery"])].splitlines() if not line.startswith("//")]
+        self.assertEqual(first_lines(workingTimeZone="America/New_York", workingHoursStart="22:00", workingHoursEnd="06:30", workingDays="Sunday to Thursday"), [
+            "let TimeZone = 'America/New_York';", "let Start = time(22:00);", "let End = time(06:30);", "let Days = dynamic([0, 1, 2, 3, 4]);"])
+        self.assertEqual(first_lines(workingTimeZone="'Europe/Berlin'")[0], "let TimeZone = 'Europe/Berlin';")  # Somebody copies the quotes too.
+        names = "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split()
+        for days in TEMPLATE["parameters"]["workingDays"]["allowedValues"]:
+            first, _, last = ("Sunday to Saturday" if days == "Every day" else days).partition(" to ")
+            wanted = list(range(names.index(first), names.index(last) + 1))
+            self.assertEqual(first_lines(workingTimeZone="Etc/UTC", workingDays=days)[3], "let Days = dynamic(%s);" % wanted)
 
     def test_workbook(self):
         (book,) = self.workbooks

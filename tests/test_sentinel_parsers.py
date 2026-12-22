@@ -137,6 +137,38 @@ class Interpreter(unittest.TestCase):
             with self.subTest(expression):
                 self.assertEqual(self.value(expression), expected)
 
+    def test_dates_and_times(self):
+        """Tried on Microsoft's engine, like the next two."""
+        noon = "(datetime(2026-12-22) + 12h)"
+        for expression, expected in {
+            "(time(06:00) - time(22:00)) % 1d": dt.timedelta(hours=8), "time(8:30) / 1h": 8.5, "(time(00:00) - time(00:00)) % 1d": dt.timedelta(0),
+            "toint(dayofweek(datetime(2026-12-22)) / 1d)": 2, "toint(dayofweek(datetime(2026-12-27) + 23h) / 1d)": 0,
+            "startofday(%s) == datetime(2026-12-22)" % noon: True, "isnull(startofday(datetime(null)))": True,
+            "datetime_utc_to_local(%s, 'America/New_York') - datetime(2026-12-22)" % noon: dt.timedelta(hours=7),
+            "datetime_utc_to_local(datetime(2026-07-01), 'America/New_York') - datetime(2026-07-01)": dt.timedelta(hours=-4),
+            "datetime_utc_to_local(%s, 'Asia/Kolkata') - datetime(2026-12-22)" % noon: dt.timedelta(hours=17, minutes=30),
+            "isnull(datetime_utc_to_local(%s, 'Pacific Standard Time'))" % noon: True, "isnull(datetime_utc_to_local(%s, ''))" % noon: True,
+            "format_datetime(%s + 90s, 'yyyy-MM-dd HH:mm')" % noon: "2026-12-22 12:01", "format_datetime(datetime(null), 'HH:mm')": "",
+        }.items():
+            with self.subTest(expression):
+                self.assertEqual(self.value(expression), expected)
+
+    def test_properties_and_lists(self):
+        for expression, expected in {
+            "tostring(bag_pack('a', 'x', 'b', 2).a)": "x", "tostring(bag_pack('a', 'x').c)": "", "tostring(bag_pack('a', 'x')['a'])": "x",
+            "strcat_array(array_sort_asc(dynamic(['b', 'C', 'a'])), ' ')": "C a b", "tolower('AbC')": "abc",
+        }.items():
+            with self.subTest(expression):
+                self.assertEqual(self.value(expression), expected)
+
+    def test_join_and_arg_min(self):
+        rows = [{"A": 3, "B": "x", "C": "p"}, {"A": 1, "B": "x", "C": "q"}, {"A": 2, "B": "y", "C": "r"}, {"A": 4, "B": "X", "C": "s"}]
+        workspace = Workspace({"T": Table(["A", "B", "C"], rows)})
+        self.assertEqual(workspace.query("T | summarize arg_min(A, C), N = count() by B | order by A asc").rows,
+                         [{"B": "x", "A": 1, "C": "q", "N": 2}, {"B": "y", "A": 2, "C": "r", "N": 1}, {"B": "X", "A": 4, "C": "s", "N": 1}])
+        found = workspace.query("let R = T | where A < 3 | project B, D = A; T | join kind=inner R on B | order by A asc")
+        self.assertEqual((found.columns, [(r["A"], r["B"], r["B1"], r["D"]) for r in found.rows]), (["A", "B", "C", "B1", "D"], [(1, "x", "x", 1), (2, "y", "y", 2), (3, "x", "x", 1)]))
+
     def test_the_items_of_one_extend_do_not_see_each_other(self):
         """Tried on Microsoft's engine: B is 10 there too, and a column that is new in the same extend is unknown."""
         self.assertEqual(Workspace({"T": Table(["A"], [{"A": 5}])}).query("T | extend A = 1, B = A * 2").rows, [{"A": 1, "B": 10}])
@@ -158,7 +190,7 @@ class Interpreter(unittest.TestCase):
         for query in ("T | extend B = prev(A)", "T | order by A asc | where A > 0 | extend B = prev(A)", "T | order by A asc | project B = prev(A)",
                       "T | mv-expand A", "T | extend B = 1, C = B", "T | extend B = no_such_function(A)", "T | where No == 1", "T | project-away No",
                       "T | extend B = extract(@'(?<=x)(y)', 1, 'xy')", "T | where A has 'x'", "No",
-                      "T | project A | extend B = ingestion_time()"):
+                      "T | project A | extend B = ingestion_time()", "T | extend B = time(24:00)", "T | join kind=leftouter T on A", "T | join kind=inner T on No"):
             with self.subTest(query), self.assertRaises(KqlError):
                 Workspace({"T": Table(["A"], [{"A": 1}])}).query(query)
 

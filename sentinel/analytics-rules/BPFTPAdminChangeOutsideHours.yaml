@@ -1,0 +1,95 @@
+# Written by hand. The other rules come from sigma/rules, but Sigma knows no working hours and no time zones.
+# README.md in this folder says what was tested.
+id: fa8d8845-70bd-4a6e-94ad-b6289288b6ac
+name: BulletProof FTP Server admin change outside working hours
+description: Identifies changes to the settings, users or groups of the server that somebody made outside your working hours. Your hours and your time zone are at the top of the query.
+severity: Medium
+status: Available
+requiredDataConnectors: []
+queryFrequency: 5m
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Persistence
+  - DefenseEvasion
+relevantTechniques:
+  - T1098
+  - T1562
+query: |
+  // Your working hours. The time zone is a name from the IANA list, for example 'America/New_York' or 'Europe/Berlin'.
+  let TimeZone = 'Etc/UTC';
+  let Start = time(08:00);
+  let End = time(18:00);
+  // 0 is Sunday, 1 is Monday, 6 is Saturday.
+  let Days = dynamic([1, 2, 3, 4, 5]);
+  // BPFTPEvents is a function. Install it from sentinel/parsers first.
+  // Frequency and LookBack must match the rule's schedule. If you change one, change the other.
+  let Frequency = 5m;
+  let LookBack = 1d;
+  // Hours that end before they start go on after midnight, and belong to the day on which they started. Equal hours are the whole day.
+  let Length = iff(Start == End, 1d, (End - Start) % 1d);
+  BPFTPEvents
+  | where TimeGenerated >= ago(LookBack) and EventID == 8001
+  // An event belongs to one run only: the first run that can see it.
+  | extend KnownTime = max_of(IngestionTime, TimeGenerated)
+  | where KnownTime > ago(Frequency) and KnownTime <= now()
+  | extend LocalTime = datetime_utc_to_local(TimeGenerated, TimeZone)
+  | extend Shifted = LocalTime - Start
+  // Without a valid time zone every change raises an alert, so that somebody notices.
+  | where isnull(LocalTime) or Shifted - startofday(Shifted) >= Length or toint(dayofweek(Shifted) / 1d) !in (Days)
+  | summarize
+      Changes = count(),
+      StartTime = min(TimeGenerated),
+      EndTime = max(TimeGenerated),
+      LocalTime = min(LocalTime),
+      Pages = make_set(substring(Page, 0, 100), 5),
+      Texts = make_set(substring(strcat(Setting, ' ', Action, ': ', OldValue, ' -> ', NewValue), 0, 200), 5),
+      Machines = make_set(Machine, 5),
+      Programs = make_set(Program, 5)
+      by Computer, User
+  | project
+      Computer,
+      User,
+      Changes,
+      LocalTime = iff(isnull(LocalTime), strcat('unknown time zone ', TimeZone), format_datetime(LocalTime, 'yyyy-MM-dd HH:mm')),
+      // Sentinel drops a detail that does not fit into 2 KB. So cut them.
+      Pages = substring(strcat_array(Pages, ', '), 0, 100),
+      Details = substring(strcat_array(Texts, ' | '), 0, 300),
+      Machines = strcat_array(Machines, ', '),
+      Programs = strcat_array(Programs, ', '),
+      StartTime,
+      EndTime
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: User
+  - entityType: Host
+    fieldMappings:
+      - identifier: FullName
+        columnName: Computer
+customDetails:
+  Account: User
+  Changes: Changes
+  LocalTime: LocalTime
+  Pages: Pages
+  Details: Details
+  Machines: Machines
+  Programs: Programs
+  FirstEvent: StartTime
+  LastEvent: EndTime
+  Servers: Computer
+alertDetailsOverride:
+  alertDisplayNameFormat: BulletProof FTP Server admin change outside working hours ({{User}})
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+version: 0.1.0
+kind: Scheduled

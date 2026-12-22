@@ -8,6 +8,7 @@ Needs PyYAML. Run: python3 -m unittest discover -s tests
 
 import datetime as dt
 import json
+import math
 import pathlib
 import random
 import re
@@ -28,9 +29,10 @@ from offline_workspace import EVENT_COLUMNS, START, event, open_workspace, sampl
 MINUTE = dt.timedelta(minutes=1)
 RULES = {path.stem: yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "sentinel" / "analytics-rules").glob("*.yaml"))}
 BRUTE_FORCE, SPRAY = RULES["BPFTPBruteForce"], RULES["BPFTPPasswordSpray"]
-# Written by hand, because Sigma cannot say that an event did not arrive.
-HEARTBEAT = RULES["BPFTPHeartbeatMissing"]
-FROM_SIGMA = {name: rule for name, rule in RULES.items() if rule is not HEARTBEAT}
+# Written by hand, because Sigma cannot say what they look for.
+HEARTBEAT, COUNTRY, HOURS = RULES["BPFTPHeartbeatMissing"], RULES["BPFTPNewCountry"], RULES["BPFTPAdminChangeOutsideHours"]
+BY_HAND = [HEARTBEAT, COUNTRY, HOURS]
+FROM_SIGMA = {name: rule for name, rule in RULES.items() if rule not in BY_HAND}
 
 
 def sigma_rules():
@@ -98,7 +100,7 @@ class RuleFiles(unittest.TestCase):
 
     def test_one_rule_for_each_sigma_detection(self):
         self.assertEqual(sorted(r["id"] for r in FROM_SIGMA.values()), sorted(sigma_rules()))
-        self.assertNotIn(HEARTBEAT["id"], sigma_rules())
+        self.assertEqual(len({r["id"] for r in RULES.values()}), len(RULES))
 
     def test_logic_comes_from_sigma(self):
         for name, rule in FROM_SIGMA.items():
@@ -146,7 +148,8 @@ class RuleFiles(unittest.TestCase):
                 self.assertTrue(rule["description"].startswith("Identifies ") and rule["description"].isascii())
                 self.assertLessEqual(len(rule["description"]), 255)
                 self.assertLessEqual(rule["description"].count(". ") + 1, 5)
-                self.assertTrue(5 * MINUTE <= span(rule["queryFrequency"]) <= span(rule["queryPeriod"]) < span("2d"))
+                every, back = span(rule["queryFrequency"]), span(rule["queryPeriod"])
+                self.assertTrue(5 * MINUTE <= every <= back < span("2d") or span("1h") <= every <= back <= span("14d"))
                 self.assertEqual((rule["triggerOperator"], rule["triggerThreshold"], rule["kind"]), ("gt", 0, "Scheduled"))
                 self.assertTrue(0 < len(rule["query"]) <= 10000)
                 self.assertNotRegex(rule["query"], r"search \*|union \*|\S.*//(?! )")
@@ -175,14 +178,14 @@ class RuleFiles(unittest.TestCase):
         account, ip, host = ("Account", "FullName", "User"), ("IP", "Address", "ClientIP"), ("Host", "FullName", "Computer")
         expected = {"BPFTPBruteForce": [account, ip], "BPFTPPasswordSpray": [ip], "BPFTPMassDownload": [account, ip], "BPFTPMassDelete": [account, ip],
                     "BPFTPAddressBanned": [ip, host], "BPFTPSecureProtocolError": [ip, host], "BPFTPLimitedMode": [host], "BPFTPLogOutputStopped": [host],
-                    "BPFTPHeartbeatMissing": [host]}
+                    "BPFTPHeartbeatMissing": [host], "BPFTPNewCountry": [account, ip, host], "BPFTPAdminChangeOutsideHours": [account, host]}
         for name, rule in RULES.items():
             mapped = [(e["entityType"], m["identifier"], m["columnName"]) for e in rule["entityMappings"] for m in e["fieldMappings"]]
             self.assertEqual(mapped, expected[name], name)
 
     def test_alerts_and_incidents(self):
         for name, rule in RULES.items():
-            counts = "Threshold" in rule["query"] or rule is HEARTBEAT
+            counts = "Threshold" in rule["query"] or rule in BY_HAND
             self.assertEqual(rule["eventGroupingSettings"], {"aggregationKind": "AlertPerResult" if counts else "SingleAlert"}, name)
             self.assertEqual(rule["incidentConfiguration"], {"createIncident": True, "groupingConfiguration": {
                 "enabled": True, "reopenClosedIncident": False, "lookbackDuration": "PT5H" if counts else "P1D",
@@ -194,7 +197,7 @@ class RuleFiles(unittest.TestCase):
         self.assertEqual(sorted(rows), sorted(RULES))
         for name, (alerts_on, severity, every) in rows.items():
             query, minutes = RULES[name]["query"], span(RULES[name]["queryFrequency"]) // MINUTE
-            limits = [n for n in re.findall(r"let (?:Threshold|Window|Silence) = (\d+)", query)][::-1]
+            limits = re.findall(r"let (?:Threshold|Window|Silence) = (\d+)", query)[::-1] or re.findall(r"let LookBack = (\d+)d", query if RULES[name] is COUNTRY else "")
             self.assertEqual(re.findall(r"\d+", alerts_on), limits, name)
             self.assertEqual((severity, every), (RULES[name]["severity"], "1 hour" if minutes == 60 else "%d minutes" % minutes), name)
 
@@ -497,6 +500,223 @@ class Heartbeats(unittest.TestCase):
     def test_a_workspace_without_heartbeats(self):
         """Servers that do not write them yet, or write them no more, raise nothing."""
         self.assertEqual(self.runs([event(2002, ["alice", "192.0.2.10", "[000042]", "", "Login ok", "", ""])]), [])
+
+
+class NewCountry(unittest.TestCase):
+    """One alert for each country where an account did not log in before. The rule runs every hour and looks back 14 days.
+
+    The addresses and their countries are made up: see country() in offline_workspace.py.
+    """
+    NORWAY, BRAZIL, JAPAN = "192.0.2.10", "198.51.100.10", "203.0.113.10"
+
+    def login(self, hours, address, user="alice", late=0.02, server="ftp01.example.com"):
+        when = START + dt.timedelta(hours=hours)
+        return {**event(2002, [user, address, "[000042]", "", "Login ok", "", ""], when, when + dt.timedelta(hours=late)), "Computer": server}
+
+    def runs(self, rows):
+        """(hours after START, server, account, country, earlier countries, logins). Running late or on time must not matter."""
+        first = min(r["TimeGenerated"] for r in rows)
+        first = START + (first - START) // span("1h") * span("1h")
+        on_time, late = ([((now - START) / span("1h"), a["Computer"].split(".")[0], a["User"], a["Country"], a["KnownCountries"], a["Logins"])
+                          for now, a in run(COUNTRY, rows, first, late=late)] for late in (0 * MINUTE, 5 * MINUTE))
+        self.assertEqual(on_time, late)
+        return on_time
+
+    def test_a_new_country_alerts_once(self):
+        rows = [self.login(-24 * day, self.NORWAY) for day in range(1, 6)]
+        self.assertEqual(self.runs(rows), [])
+        rows += [self.login(hours, self.BRAZIL) for hours in (0.5, 0.6, 3, 40)]
+        self.assertEqual(self.runs(rows), [(1, "ftp01", "alice", "Brazil", "Norway", 2)])
+        # Back home, and to a third country.
+        rows += [self.login(5, self.NORWAY), self.login(6.5, self.JAPAN)]
+        self.assertEqual(self.runs(rows), [(1, "ftp01", "alice", "Brazil", "Norway", 2), (7, "ftp01", "alice", "Japan", "Brazil, Norway", 1)])
+
+    def test_an_account_without_earlier_logins_is_quiet(self):
+        """The first logins show what is normal, also if they come from two countries in the same hour."""
+        self.assertEqual(self.runs([self.login(0.2, self.NORWAY)]), [])
+        self.assertEqual(self.runs([self.login(0.2, self.NORWAY), self.login(0.4, self.BRAZIL)]), [])
+        self.assertEqual(self.runs([self.login(0.2, self.NORWAY), self.login(1.4, self.BRAZIL)]), [(2, "ftp01", "alice", "Brazil", "Norway", 1)])
+
+    def test_the_rule_forgets_after_14_days(self):
+        rows = [self.login(-24 * 14 - 1, self.BRAZIL), self.login(-24, self.NORWAY), self.login(0.5, self.BRAZIL)]
+        self.assertEqual(self.runs(rows)[-1], (1, "ftp01", "alice", "Brazil", "Norway", 1))
+        self.assertEqual(self.runs([self.login(-24 * 13, self.BRAZIL)] + rows[1:])[-1][0], -23)  # Norway was new then. Brazil is known now.
+
+    def test_each_server_has_its_own_accounts(self):
+        rows = [self.login(-5, self.NORWAY), self.login(-4.5, self.BRAZIL, server="ftp02.example.com"), self.login(0.5, self.BRAZIL)]
+        self.assertEqual(self.runs(rows), [(1, "ftp01", "alice", "Brazil", "Norway", 1)])
+
+    def test_the_server_does_not_care_about_capital_letters(self):
+        rows = [self.login(-5, self.NORWAY), self.login(0.5, self.BRAZIL, "ALICE"), self.login(2.5, self.BRAZIL, "Alice")]
+        self.assertEqual(self.runs(rows), [(1, "ftp01", "ALICE", "Brazil", "Norway", 1)])
+
+    def test_accounts_that_many_people_use(self):
+        for name in ("anonymous", "Anonymous", "ftp"):
+            self.assertEqual(self.runs([self.login(-5, self.NORWAY, name), self.login(0.5, self.BRAZIL, name)]), [], name)
+
+    def test_addresses_without_a_country(self):
+        """A private address, a hash in place of the address, and none. They raise nothing, and they are not a history."""
+        for address in ("10.0.0.5", "hash:0123456789abcdef0123456789abcdef", ""):
+            with self.subTest(address):
+                self.assertEqual(self.runs([self.login(-5, self.NORWAY), self.login(0.5, address)]), [])
+                self.assertEqual(self.runs([self.login(-5, address), self.login(0.5, self.NORWAY)]), [])
+
+    def test_logins_that_arrive_late(self):
+        """The alert comes when the login arrives. If the older login arrives after the new one, there was nothing to compare with."""
+        self.assertEqual(self.runs([self.login(-5, self.NORWAY), self.login(0.5, self.BRAZIL, late=7)]), [(8, "ftp01", "alice", "Brazil", "Norway", 1)])
+        self.assertEqual(self.runs([self.login(-5, self.NORWAY, late=9), self.login(0.5, self.BRAZIL)]), [(4, "ftp01", "alice", "Norway", "Brazil", 1)])
+        self.assertEqual(self.runs([self.login(-5, self.NORWAY), self.login(0.9, self.BRAZIL, late=-0.5)]), [(1, "ftp01", "alice", "Brazil", "Norway", 1)])
+
+    def test_other_events_are_not_logins(self):
+        failed = [failed_login(START + 30 * MINUTE, user="alice", address=self.BRAZIL)] * 5
+        self.assertEqual(self.runs([self.login(-5, self.NORWAY)] + failed), [])
+
+    def test_what_an_alert_shows(self):
+        ((_, alert),) = run(COUNTRY, [self.login(-5, self.NORWAY), self.login(0.25, self.BRAZIL), self.login(0.5, "198.51.100.77")], START)
+        self.assertEqual({name: alert[column] for name, column in COUNTRY["customDetails"].items()}, {
+            "Account": "alice", "Country": "Brazil", "KnownCountries": "Norway", "Logins": 2,
+            "FirstEvent": START + 15 * MINUTE, "LastEvent": START + 30 * MINUTE, "Servers": "ftp01.example.com"})
+        self.assertEqual((alert["User"], alert["ClientIP"]), ("alice", self.BRAZIL))
+        self.assertEqual(COUNTRY["alertDetailsOverride"], {"alertDisplayNameFormat": COUNTRY["name"] + " ({{Country}})"})
+
+    def test_random_logins(self):
+        """The same alerts as a count that remembers every login."""
+        pick, alerts_seen = random.Random(2002), 0
+        countries = {self.NORWAY: "Norway", self.BRAZIL: "Brazil", self.JAPAN: "Japan"}
+        for _ in range(3):
+            logins = [(pick.choice(("ftp01", "ftp02")), "user%d" % pick.randrange(4), pick.choice(list(countries)), pick.uniform(-24 * 16, 30), pick.choice((0.01, 0.4, 3, -0.3)))
+                      for _ in range(60)]
+            rows = [self.login(hours, address, user, late, server + ".example.com") for server, user, address, hours, late in logins]
+            expected, start = [], math.floor(min(hours for _, _, _, hours, _ in logins))
+            for now in range(start, 34):
+                known = {}
+                for server, user, address, hours, late in logins:
+                    if now - 24 * 14 <= hours <= now and hours + late <= now:
+                        key = known.setdefault((server, user), {})
+                        key[countries[address]] = min(key.get(countries[address], now), max(hours, hours + late))
+                for (server, user), seen in known.items():
+                    before = [c for c, since in seen.items() if since <= now - 1]
+                    expected += [(now, server, user, c) for c, since in seen.items() if since > now - 1 and before]
+            found = [alert[:4] for alert in self.runs(rows)]
+            self.assertEqual(sorted(found), sorted(expected))
+            alerts_seen += len(found)
+        self.assertGreater(alerts_seen, 20)
+
+
+def with_hours(zone="Etc/UTC", start="08:00", end="18:00", days=(1, 2, 3, 4, 5)):
+    """The rule with other working hours, the way a customer changes them."""
+    query = HOURS["query"]
+    for name, value in (("TimeZone", "'%s'" % zone), ("Start", "time(%s)" % start), ("End", "time(%s)" % end), ("Days", "dynamic(%s)" % list(days))):
+        query, changed = re.subn(r"(?m)^let %s = .*;$" % name, "let %s = %s;" % (name, value), query)
+        assert changed == 1, name
+    return {**HOURS, "query": query}
+
+
+class WorkingHours(unittest.TestCase):
+    """An admin change raises an alert when it was made outside the working hours."""
+
+    def change(self, when, user="CONTOSO\\admin", delay=MINUTE, setting="alice/Home", new='"D:\\b"', server="ftp01.example.com", page="Users"):
+        if isinstance(when, str):
+            when = dt.datetime.fromisoformat(when + ":00+00:00")
+        values = [user, "PC7", "local console", "console", page, setting, "changed", '"D:\\a"', new]
+        return {**event(8001, values, when, when + delay), "Computer": server}
+
+    def outside(self, when, **hours):
+        """Does a change at this time (UTC) raise an alert?"""
+        row = self.change(when)
+        alerts = run(with_hours(**hours), [row], row["TimeGenerated"] - 7 * MINUTE)
+        self.assertLessEqual(len(alerts), 1)
+        return bool(alerts)
+
+    def test_inside_and_outside(self):
+        """2026-12-22 is a Tuesday."""
+        new_york, berlin, india = {"zone": "America/New_York"}, {"zone": "Europe/Berlin"}, {"zone": "Asia/Kolkata", "start": "09:30", "days": (0, 1, 2, 3, 4)}
+        for hours, when, outside in (
+                ({}, "2026-12-22T07:59", True), ({}, "2026-12-22T08:00", False), ({}, "2026-12-22T17:59", False), ({}, "2026-12-22T18:00", True),
+                ({}, "2026-12-25T12:00", False), ({}, "2026-12-26T12:00", True), ({}, "2026-12-27T12:00", True), ({}, "2026-12-28T12:00", False),
+                # In winter New York is 5 hours behind, in summer 4.
+                (new_york, "2026-12-22T12:59", True), (new_york, "2026-12-22T13:00", False), (new_york, "2026-12-22T22:59", False), (new_york, "2026-12-22T23:00", True),
+                (new_york, "2026-07-01T11:59", True), (new_york, "2026-07-01T12:00", False), (new_york, "2026-07-01T21:59", False), (new_york, "2026-07-01T22:00", True),
+                # It is Friday there and Saturday in UTC.
+                ({**new_york, "end": "23:00"}, "2026-12-26T03:59", False), ({**new_york, "end": "23:00"}, "2026-12-26T04:00", True),
+                # Both sides of the night when the clocks change.
+                (berlin, "2026-03-27T07:00", False), (berlin, "2026-03-27T06:59", True), (berlin, "2026-03-30T06:00", False), (berlin, "2026-03-30T05:59", True),
+                # Half an hour off, and a week that starts on Sunday.
+                (india, "2026-12-27T04:00", False), (india, "2026-12-27T03:59", True), (india, "2026-12-25T06:00", True)):
+            self.assertEqual(self.outside(when, **hours), outside, (hours, when))
+
+    def test_hours_that_go_past_midnight(self):
+        """22:00 to 06:00, Monday to Friday: the last shift ends on Saturday morning."""
+        night = {"start": "22:00", "end": "06:00"}
+        for when, outside in (("2026-12-21T21:59", True), ("2026-12-21T22:00", False), ("2026-12-22T05:59", False), ("2026-12-22T06:00", True),
+                              ("2026-12-26T02:00", False), ("2026-12-26T06:00", True), ("2026-12-26T23:00", True), ("2026-12-27T02:00", True),
+                              ("2026-12-28T02:00", True), ("2026-12-28T22:00", False)):
+            self.assertEqual(self.outside(when, **night), outside, when)
+        # Until midnight, and the whole day.
+        for when, outside in (("2026-12-22T23:59", False), ("2026-12-23T00:00", True), ("2026-12-25T23:59", False), ("2026-12-26T00:00", True)):
+            self.assertEqual(self.outside(when, end="00:00"), outside, when)
+        for when, outside in (("2026-12-25T00:00", False), ("2026-12-25T23:59", False), ("2026-12-26T00:00", True)):
+            self.assertEqual(self.outside(when, start="00:00", end="00:00"), outside, when)
+
+    def test_every_hour_of_two_weeks(self):
+        """Compared with a walk through the shifts."""
+        utc = dt.timezone.utc
+        for start, end, days in (("08:00", "18:00", (1, 2, 3, 4, 5)), ("22:00", "06:00", (0, 5, 6)), ("06:00", "05:00", (3,))):
+            begin, finish = ([int(part) for part in text.split(":")][0] for text in (start, end))
+            working = {dt.datetime(2026, 12, day, begin, tzinfo=utc) + dt.timedelta(hours=n) for day in range(1, 31)
+                       for n in range((finish - begin) % 24 or 24) if dt.datetime(2026, 12, day).isoweekday() % 7 in days}
+            times, found = [dt.datetime(2026, 12, 8, tzinfo=utc) + dt.timedelta(hours=n) for n in range(24 * 14)], []
+            for half in range(0, len(times), 12):  # The changes of half a day arrive together, so that a few runs see them all.
+                arrival = times[half] + dt.timedelta(hours=12)
+                rows = [self.change(when, user=when.isoformat(), delay=arrival - when) for when in times[half:half + 12]]
+                found += [alert["StartTime"] for _, alert in run(with_hours(start=start, end=end, days=days), rows, arrival)]
+            self.assertEqual(found, [when for when in times if when not in working], start)
+
+    def test_a_time_zone_that_nobody_knows(self):
+        """Silence would look like a quiet night. So every change raises an alert, and the alert says why."""
+        for zone in ("Pacific Standard Time", "America/New York", ""):
+            row = self.change("2026-12-22T12:00")
+            ((_, alert),) = run(with_hours(zone), [row], row["TimeGenerated"])
+            self.assertEqual(alert["LocalTime"], "unknown time zone " + zone)
+
+    def test_one_alert_for_each_account_and_run(self):
+        """One save writes one event for each value that it changes."""
+        rows = [self.change(START + n * dt.timedelta(seconds=1), setting="LogFile/Kind%d" % n) for n in range(39)]
+        rows += [self.change(START, user="CONTOSO\\eve"), self.change(START, server="ftp02.example.com"), self.change(START + 7 * MINUTE)]
+        alerts = [((now - START) / MINUTE, a["Computer"][:5], a["User"], a["Changes"]) for now, a in run(HOURS, rows)]
+        self.assertEqual(sorted(alerts), [(5, "ftp01", "CONTOSO\\admin", 39), (5, "ftp01", "CONTOSO\\eve", 1), (5, "ftp02", "CONTOSO\\admin", 1),
+                                          (10, "ftp01", "CONTOSO\\admin", 1)])
+
+    def test_changes_that_arrive_late(self):
+        """The time of the change counts, not the time it arrived."""
+        self.assertEqual(run(HOURS, [self.change("2026-12-22T17:00", delay=300 * MINUTE)]), [])
+        row = self.change("2026-12-22T05:00", delay=300 * MINUTE)
+        self.assertEqual([alert["LocalTime"] for _, alert in run(HOURS, [row], row["TimeGenerated"])], ["2026-12-22 05:00"])
+
+    def test_each_change_counts_in_one_run(self):
+        pick = random.Random(8001)
+        rows = [self.change(START + pick.uniform(0, 90) * MINUTE, delay=pick.choice((-2, 0.5, 5, 60, 600)) * MINUTE) for _ in range(150)]
+        for late in (0 * MINUTE, 5 * MINUTE):
+            self.assertEqual(sum(alert["Changes"] for _, alert in run(HOURS, rows, late=late)), 150)
+
+    def test_other_events_are_not_changes(self):
+        self.assertEqual(run(HOURS, [failed_login(START), log_output(8002, "json", "JSON log stopped working.")]), [])
+
+    def test_what_an_alert_shows(self):
+        rows = [self.change("2026-12-22T23:15"), self.change("2026-12-22T23:16", page="Groups", setting="staff/Delete", new='"1"')]
+        ((_, alert),) = run(with_hours("Europe/Berlin"), rows, rows[0]["TimeGenerated"])
+        self.assertEqual({name: alert[column] for name, column in HOURS["customDetails"].items()}, {
+            "Account": "CONTOSO\\admin", "Changes": 2, "LocalTime": "2026-12-23 00:15", "Pages": "Users, Groups",
+            "Details": 'alice/Home changed: "D:\\a" -> "D:\\b" | staff/Delete changed: "D:\\a" -> "1"', "Machines": "PC7", "Programs": "console",
+            "FirstEvent": rows[0]["TimeGenerated"], "LastEvent": rows[1]["TimeGenerated"], "Servers": "ftp01.example.com"})
+        self.assertEqual(HOURS["alertDetailsOverride"], {"alertDisplayNameFormat": HOURS["name"] + " ({{User}})"})
+
+    def test_the_details_of_an_alert_fit(self):
+        for letter in ("x", '"', "\\", "\u6f22", "\U0001f600"):
+            rows = [self.change(START, setting="%d %s" % (n, letter * 300), new=letter * 4000, page=letter * 90 + str(n)) for n in range(9)]
+            ((_, alert),) = run(HOURS, rows)
+            details = {name: [shown(alert[column])] for name, column in HOURS["customDetails"].items()}
+            self.assertLess(len(json.dumps(details, ensure_ascii=False).encode("utf-8")), 2048, letter)
 
 
 if __name__ == "__main__":
