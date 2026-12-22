@@ -187,20 +187,12 @@ def arrived(wanted, events=EVENTS):
         time.sleep(5)
 
 
-class Report:
-    """Prints every check, and keeps the names of those that failed."""
-
-    def __init__(self):
-        self.failed = []
-
-    def check(self, name, good, detail=""):
-        print("%s  %s%s" % ("PASS" if good else "FAIL", name, "" if not detail else ": " + detail))
-        if not good:
-            self.failed.append(name)
+class Report(elastic.Report):
+    """Also compares the rows of a search, and the fields of the events."""
 
     def rows(self, name, got, wanted):
         got, wanted = sorted(got, key=str), sorted(wanted, key=str)
-        self.check(name, bool(wanted) and got == wanted, "%d rows" % len(got))
+        self(name, bool(wanted) and got == wanted, "%d rows" % len(got))
         if got != wanted:
             print("      expected %s\n      got      %s" % ([r for r in wanted if r not in got][:4], [r for r in got if r not in wanted][:4]))
 
@@ -210,9 +202,9 @@ class Report:
         differ = [(fields, shown[key]) for key, (_, fields) in wanted.items() if key in shown and shown[key] != fields]
         for want, got in differ[:3]:
             print("      Event ID %s: %s" % (want.get("bpftp_event_id"), {n: (want.get(n), got.get(n)) for n in {**want, **got} if want.get(n) != got.get(n)}))
-        self.check("every field has its value", not differ, "%d events differ" % len(differ) if differ else "")
+        self("every field has its value", not differ, "%d events differ" % len(differ) if differ else "")
         late = [(found[key]["_time"], when) for key, (when, _) in wanted.items() if key in found and moment(found[key]["_time"]) != when]
-        self.check("every event has its time", not late, "%s instead of %s" % late[0] if late else "")
+        self("every event has its time", not late, "%s instead of %s" % late[0] if late else "")
 
     def searches(self, events):
         """Runs every search of the README, the dashboard and the detections."""
@@ -230,7 +222,7 @@ class Report:
             if "now()" in text:  # as if it was run a little before the 15 minutes are over, and then after
                 last = max(e.time for e in events if e.id == 8004).timestamp()
                 early, text = [text.replace("now()", "%f" % (last + 60 * minutes)) for minutes in (14, 16)]
-                self.check("README.md, %s, before that" % title.split(".")[0], not table(early))
+                self("README.md, %s, before that" % title.split(".")[0], not table(early))
             self.rows("README.md, " + title.split(".")[0], table(text), next(rows for start, rows in wanted.items() if title.startswith(start)))
 
         # The dashboard as Splunk has it.
@@ -251,13 +243,9 @@ class Report:
             name = "detections.spl, Event ID " + re.search(r"bpftp_event_id(?:=| IN )(\S+(?: \d+\))?)", query).group(1)
             if isinstance(rows, int):
                 got = len(run(query)[1])
-                self.check(name, got == rows > 0, "%d events" % got)
+                self(name, got == rows > 0, "%d events" % got)
             else:  # (count, time, values) as (time, values, count); "stats by" leaves out events without the value
                 self.rows(name, table(query), [row[1:] + (str(row[0]),) for row in rows if None not in row])
-
-    def end(self):
-        print("%d checks failed" % len(self.failed) if self.failed else "Every check passed")
-        return 1 if self.failed else 0
 
 
 def check(folder):
@@ -266,8 +254,8 @@ def check(folder):
     arrived(len(events))
     rows = run(EVENTS + "| table " + COLUMNS)[1]
     found = {re.search(r"<EventRecordID>(\d+)<", row["_raw"]).group(1): row for row in rows}
-    report.check("every event arrived once", len(rows) == len(found) and set(found) == {e.record for e in events},
-                 "%d in Windows, %d in Splunk" % (len(events), len(rows)))
+    report("every event arrived once", len(rows) == len(found) and set(found) == {e.record for e in events},
+           "%d in Windows, %d in Splunk" % (len(events), len(rows)))
     for e in [e for e in events if e.record not in found][:5]:
         print("      not in Splunk: Event ID %d of %s" % (e.id, e.time))
     report.values(found, {e.record: (e.time, fields(e)) for e in events})
