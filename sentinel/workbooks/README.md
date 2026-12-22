@@ -12,7 +12,7 @@
 | Files | Uploads and downloads over time (files and bytes), activity by account, the latest deletes | No |
 | Refused and banned | Refused and banned addresses, denied file requests | Yes |
 | Server | Errors and warnings | Yes |
-| | Admin changes: who changed which setting, with the old and the new value | Yes, in the Business and Enterprise editions and in the trial |
+| | Admin changes: who changed which setting, with the old and the new value | Yes, in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial |
 
 To see the events that are not logged by default, turn them on in the server under **Settings > Logging > Events > Windows Event Log**. A section without events says which setting it needs.
 

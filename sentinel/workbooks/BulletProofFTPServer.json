@@ -4,7 +4,7 @@
     {
       "type": 1,
       "content": {
-        "json": "## BulletProof FTP Server\n\n**Draft. Not yet run in Microsoft Sentinel.**\n\nThis workbook reads the server's Windows Event Log events through the function `BPFTPEvents`.\n\nBy default the server logs failed logins, refused requests, errors and admin changes. To see successful logins, uploads, downloads and deletes here, turn them on in the server under **Settings > Logging > Events > Windows Event Log**."
+        "json": "## BulletProof FTP Server\n\nThis workbook reads the server's Windows Event Log events through the function `BPFTPEvents`.\n\nBy default the server logs failed logins, refused requests and errors. To see successful logins, uploads, downloads and deletes here, turn them on in the server under **Settings > Logging > Events > Windows Event Log**."
       },
       "name": "introduction"
     },
@@ -690,7 +690,7 @@
         "query": "BPFTPEvents\n| where '*' in ({Server}) or Computer in ({Server})\n| where EventID == 8001\n| top 100 by TimeGenerated desc\n| project TimeGenerated, User, Page, Setting, Action, OldValue, NewValue, Machine, Computer",
         "size": 0,
         "title": "Latest admin changes",
-        "noDataMessage": "No admin changes in this time range. The server logs them in the Business and Enterprise editions and in the trial.",
+        "noDataMessage": "No admin changes in this time range. The server logs them in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial.",
         "timeContext": {
           "durationMs": 0
         },

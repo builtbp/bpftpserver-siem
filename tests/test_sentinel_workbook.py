@@ -54,9 +54,6 @@ def failed_login(user, address, reason, minutes=0, protocol="FTP", server="ftp01
 
 
 class Layout(unittest.TestCase):
-    def test_marked_as_a_draft(self):
-        self.assertIn("Not yet run in Microsoft Sentinel", WORKBOOK["items"][0]["content"]["json"])
-
     def test_pickers(self):
         time, server = PICKERS["TimeRange"], PICKERS["Server"]
         self.assertEqual((time["type"], time["isRequired"], server["type"], server["isRequired"], server["multiSelect"]), (4, True, 2, True, True))
