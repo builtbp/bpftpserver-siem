@@ -1,9 +1,11 @@
 # Starts Elasticsearch on the throwaway machine as it comes: encryption, a private authority and passwords on.
-param([string]$Version = '9.6.0', [string]$Root = 'C:\recipe\elastic')
+# Also downloads the Beat that sends the events.
+param([Parameter(Mandatory)][string]$Beat, [string]$Version = '9.6.0', [string]$Root = 'C:\recipe\elastic')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 New-Item -ItemType Directory -Force $Root | Out-Null
-foreach ($file in "elasticsearch/elasticsearch-$Version-windows-x86_64.zip", "beats/winlogbeat/winlogbeat-$Version-windows-x86_64.zip") {
+$Beat = $Beat.ToLower()
+foreach ($file in "elasticsearch/elasticsearch-$Version-windows-x86_64.zip", "beats/$Beat/$Beat-$Version-windows-x86_64.zip") {
     $zip = Join-Path $Root (Split-Path $file -Leaf)
     Invoke-WebRequest "https://artifacts.elastic.co/downloads/$file" -OutFile $zip
     $wanted = (Invoke-RestMethod "https://artifacts.elastic.co/downloads/$file.sha512").Trim().Split(' ')[0]
@@ -30,4 +32,4 @@ if ($LASTEXITCODE -or "$password" -notmatch '^\S{12,}$') { throw 'no password fo
 "::add-mask::$password"
 "ES_PASSWORD=$password" >> $env:GITHUB_ENV
 "ES_CA_FILE=$es\config\certs\http_ca.crt" >> $env:GITHUB_ENV
-"WINLOGBEAT_FILES=$Root\winlogbeat-$Version-windows-x86_64" >> $env:GITHUB_ENV
+"BEAT_FILES=$Root\$Beat-$Version-windows-x86_64" >> $env:GITHUB_ENV

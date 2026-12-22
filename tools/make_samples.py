@@ -16,19 +16,25 @@ and a Splunk forwarder (renderXml = true) render them, one event per line. The v
 
 An event that an earlier build wrote has the same values in the same order, but no names.
 
+Builds later than that beta can write a JSON Lines log too. It has the same events with more
+values (JSON_LINE below), and lines that Windows does not get, such as the clients' commands.
+The form of its lines follows a log that a lab build wrote.
+
 Usage:
-  python3 tools/make_samples.py            # rewrite samples/eventlog/*.xml
+  python3 tools/make_samples.py            # rewrite the files in samples/eventlog and samples/json-log
   python3 tools/make_samples.py --check    # fail if the files are out of date
 """
 
 import argparse
 import datetime as dt
+import json
 import pathlib
+import re
 import sys
 from xml.sax.saxutils import escape
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "samples" / "eventlog"
+OUT = ROOT / "samples"
 
 GUID = "{e71c4e37-e0cd-40f1-8725-ea358d116367}"
 COMPUTER = "ftp01.example.com"
@@ -102,7 +108,7 @@ def basic_rows():
                 "a code for another edition needs a restart for the features that edition adds."]),
         (2001, ["", "198.51.100.23", "[000006]", "", "INFO: ftp-client connection made from IP:198.51.100.23", "", ""]),
         (2002, who + ["", "INFO: logged in.", "", "success"]),
-        (3024, who + [home + "\\outbound", "INFO: request ALLOWED to access the folder '%s -> %s\\outbound'." % (home, home), "", "success"]),
+        (3024, who + [home + "\\outbound\\", "INFO: request ALLOWED to access the folder '%s\\ -> %s\\outbound\\'." % (home, home), "", "success"]),
         *upload(*who, home + "\\outbound", "invoices-2026-11.csv", 482113),
         *download(*who, old, 90412),
         (3013, who + [home + "\\outbound\\backup.zip", "INFO: download aborted of '%s\\outbound\\backup.zip'. %s" % (home, stats(65536)), "65536", "aborted"]),
@@ -110,7 +116,7 @@ def basic_rows():
         (3023, who + [home + "\\outbound\\2026-12", "INFO: request ALLOWED to create folder '%s\\outbound\\2026-12'." % home, "", "success"]),
         delete(*who, home + "\\outbound\\old.tmp"),
         (4003, who + ["C:\\ftp\\readonly\\terms.pdf", "INFO: request DENIED to delete the file 'C:\\ftp\\readonly\\terms.pdf'.", "", "denied"]),
-        (2004, who + ["", "INFO: user disconnected gracefully.", "", ""]),
+        (2004, who + ["", "INFO: user disconnected gracefully. (00:01:24)", "", ""]),  # no time if nobody logged in
         login_failed("bob", "203.0.113.77", "[000007]", "FTPS"),
         login_failed("carol", "203.0.113.78", "", "SFTP", "publickey"),
         (4015, ["", "", "", "", "BAN-IP: [-192.0.2.200] was added to the ban-ip-list.", "", ""]),
@@ -131,7 +137,7 @@ def basic_set(named=True):
             for i, (event_id, values) in enumerate(rows)]
 
 
-def attack_set():
+def attack_rows():
     """Traffic that the detection rules should fire on, and normal traffic that they should ignore."""
     rows = []
 
@@ -156,13 +162,147 @@ def attack_set():
     # Normal: a client that offers its SSH keys before it logs in, 14 refused keys for 5 accounts in 3 minutes.
     for i, user in enumerate(["build"] * 10 + ["deploy", "backup", "reports", "mirror"]):
         add(60, 12 * i, login_failed(user, "198.51.100.70", "", "SFTP", "publickey"))
-    return [event_xml(200000 + i, when, event_id, values) for i, (when, event_id, values) in enumerate(rows)]
+    return rows
+
+
+def attack_set():
+    return [event_xml(200000 + i, when, event_id, values) for i, (when, event_id, values) in enumerate(attack_rows())]
+
+
+# The JSON Lines log ------------------------------------------------------------------------------
+
+# Every line has all of these, in this order. These values say "none" or "not known".
+JSON_LINE = {
+    "time": "", "action": "", "event_id": 0, "category": "", "level": "info", "result": "", "session": "", "protocol": "",
+    "user": "", "logged_in": False, "anonymous": False, "group": "", "client_ip": "", "client_port": 0, "client_host": "",
+    "auth_method": "", "command": "", "path": "", "target_path": "", "bytes": -1, "duration_ms": -1, "reason": "", "message": "",
+}
+ACTION = {
+    2001: "FTPClient_IPConnected", 2002: "FTPClient_LoggedIn", 2003: "FTPClient_LoginFailed", 2004: "FTPClient_Disconnected",
+    3001: "UL_Start", 3002: "UL_Done", 3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow",
+    3022: "RenameDst_Allow", 3023: "MKDIR_Allow", 3024: "CHDIR_Allow", 4003: "Delete_Deny", 4011: "FTPClient_BannedIP",
+    4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error",
+}
+CATEGORY = {2: "session", 3: "file", 4: "access", 6: "secure"}
+LEVEL = {2: "error", 3: "warning", 4: "info"}
+PROTOCOL = {"[000006]": "FTPS", "[000009]": "FTP", "[000010]": "FTPS", "[000200]": "FTP", "[000201]": "SFTP"}
+GROUP = {"alice": "Sales", "svc-export": "Services"}
+# Control characters, those that change the direction of text, and half of a pair: the server writes them as \uXXXX.
+ESCAPED = re.compile("[%s]" % "".join("%c-%c" % ends for ends in (
+    (0x7F, 0x9F), (0x200E, 0x200F), (0x2028, 0x202E), (0x2066, 0x2069), (0xD800, 0xDFFF))))
+
+
+def json_line(when, **values):
+    line = {**JSON_LINE, "time": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z", **values}
+    text = json.dumps(line, ensure_ascii=False, separators=(",", ":"))
+    return ESCAPED.sub(lambda found: "\\u%04x" % ord(found.group()), text)
+
+
+def json_event(when, event_id, values):
+    """One of the events above, as this log has it."""
+    if event_id == 1000:
+        return json_line(when, action="INFO_LICENSE", category="license", message="LICENSE-INFO: " + values[0])
+    if event_id == 5002:  # the same action and Event ID as any other license error
+        return json_line(when, action="ERROR_LICENSE", event_id=5001, category="license", level="error", result="failure",
+                         message="LICENSE-ERROR: License subscription expired. Running in limited mode. Logins are refused.")
+    if event_id == 8001:
+        quoted = ['"%s"' % value.replace("\\", "\\\\") for value in values[:6]] + values[6:]
+        text = "ADMIN-AUDIT user=%s machine=%s from=%s program=%s page=%s setting=%s action=%s old=%s new=%s" % tuple(quoted)
+        return json_line(when, action="ADMIN_AUDIT", event_id=8001, category="audit", result="success", message=text)
+    value = dict(zip(NAMES.get(event_id, ACTIVITY), values))
+    user, session = value["User"], value["SessionID"]
+    logged_in = bool(user) and event_id != 2003
+    protocol = value.get("Protocol") or PROTOCOL.get(session, "")
+    if protocol == "FTPS" and event_id in (2001, 2004):
+        protocol = "FTP"  # TLS starts after the first event and ends before the last
+    path, _, target = value["Path"].partition(" -> ")
+    line = {
+        "action": ACTION[event_id], "event_id": event_id, "category": CATEGORY[event_id // 1000],
+        "level": LEVEL[(KIND.get(event_id) or KIND_BY_THOUSAND[event_id // 1000])[0]], "result": value["Result"],
+        "session": session, "protocol": protocol, "user": user, "logged_in": logged_in,
+        "anonymous": bool(session) and protocol != "SFTP" and not logged_in,  # so before every login over FTP
+        "group": GROUP.get(user, "") if logged_in else "", "client_ip": value["ClientIP"],
+        "client_port": 50000 + int(session[1:-1]) if session and protocol != "SFTP" else 0,
+        "path": path, "target_path": target, "message": value["Detail"],
+    }
+    if value.get("Bytes"):
+        line.update(bytes=int(value["Bytes"]), duration_ms=15 + int(value["Bytes"]) // 1000)
+    if event_id == 2003:
+        line.update(auth_method=value["Method"], reason=value["Detail"], message="LOGIN-ERROR: " + value["Detail"])
+    return json_line(when, **line)
+
+
+def basic_lines():
+    """The basic events, and lines without an Event ID that a server writes before some of them."""
+    client = {"category": "session", "session": "[000006]", "protocol": "FTP", "anonymous": True, "client_ip": "198.51.100.23", "client_port": 50006}
+    tls = {**client, "protocol": "FTPS"}
+    alice = {**tls, "user": "alice", "logged_in": True, "anonymous": False, "group": "Sales"}
+    file = {**alice, "category": "file", "result": "success"}
+    old, upload_name, folder = "C:\\ftp\\alice\\inbound\\orders & prices.xml", "invoices-2026-11.csv", "C:\\ftp\\alice\\outbound\\"
+
+    def command(text, who=tls):
+        return {**who, "action": "FTPClient_Protocol_FromClient" + ("_PASSWD" if text[:4] == "PASS" else ""), "command": text, "message": text}
+
+    def answer(text, who=tls):
+        return {**who, "action": "FTPClient_Protocol_FromServer", "message": text}
+
+    before = {
+        2001: [{"action": "Server_IsStartedAndReady", "category": "service",
+                "message": "INFO: BulletProof FTP Server is ONLINE and listening to IP:192.0.2.21 on tcp/ip port:21"}],
+        2002: [{**client, "action": "FTPClient_WelcomeMOTD", "message": "INFO: sending welcome message to client (MOTD)."},
+               answer("220 BulletProof FTP Server", client), command("AUTH TLS", client), answer("234 Using authentication type TLS"),
+               {**tls, "action": "FTPS_Info", "category": "secure",
+                "message": "FTPS-INFO: SSLHandshake Done: Secure connection with PeerAddr:[198.51.100.23] SocketType:[ControlSocket]"},
+               command("USER alice"), answer("331 Password required for alice."), command("PASS ********", {**tls, "user": "alice"})],
+        3024: [answer("230 User alice logged in.", alice), command("CWD outbound", alice)],
+        3001: [command("STOR " + upload_name, alice), {**file, "action": "Upload_Allow", "path": folder + upload_name,
+                "message": "INFO: request ALLOWED to upload '%s' into '%s'." % (upload_name, folder)}],
+        3011: [{**file, "action": "DL_Allow", "path": old, "message": "INFO: request ALLOWED to download '%s'." % old}],
+        3022: [{**file, "action": "RenameSrc_Allow", "path": old, "message": "INFO: request ALLOWED to rename '%s'. (Initial Protocol Request)" % old}],
+        2004: [command("QUIT ", alice), answer("221 Goodbye.", alice)],
+    }
+    lines = []
+    for i, (event_id, values) in enumerate(basic_rows()):
+        when, others = START + dt.timedelta(seconds=7 * i), before.pop(event_id, [])
+        lines += [json_line(when - dt.timedelta(milliseconds=15 * (len(others) - n)), **line) for n, line in enumerate(others)]
+        lines.append(json_event(when, event_id, values))
+    return lines
+
+
+def odd_lines():
+    """Lines that are hard to store or to read. A collector may not lose one, and may not change a value."""
+    login = {"action": "FTPClient_LoginFailed", "event_id": 2003, "category": "session", "level": "warning", "result": "failure",
+             "protocol": "FTP", "client_ip": "203.0.113.79", "auth_method": "password", "message": "LOGIN-ERROR: "}
+    sent = {"action": "DL_Done", "event_id": 3012, "category": "file", "result": "success", "session": "[000400]", "protocol": "FTP",
+            "user": "svc-export", "logged_in": True, "client_ip": "2001:db8::60", "bytes": 1, "duration_ms": 1}
+    note = " ... [904 more characters not logged]"
+    values = [
+        {**sent, "path": "C:\\ftp\\archive\\disk.vhdx", "bytes": 5 * 1024 ** 3, "duration_ms": 5400000},
+        {**sent, "action": "UL_Done", "event_id": 3002, "path": "C:\\ftp\\empty.", "bytes": 0, "duration_ms": 0},
+        {**sent, "path": "/.profile"},
+        {**sent, "path": "C:\\ftp\\\u4f8b\ud83d.txt"},  # half of an emoji
+        {**sent, "path": "C:\\ftp\\%s\\%s" % ("d" * 2040, "f" * 2048) + note, "message": "m" * 4096 + note},
+        {**sent, "path": 'C:\\ftp\\{"action":"FTPClient_Protocol_FromClient"}.txt', "message": '"action":"FTPClient_Protocol_FromClient"'},
+        {**sent, "action": "RenameDst_Deny", "event_id": 4004, "category": "access", "level": "warning", "result": "denied",
+         "path": "C:\\ftp\\old.txt", "target_path": "C:\\ftp\\new.txt", "bytes": -1, "duration_ms": -1},
+        {**sent, "action": "CHDIR_Allow", "event_id": 3024, "path": "/", "bytes": -1, "duration_ms": -1},
+        {**login, "user": 'a"b\\c\r\nd\te\x1b\x9b {{{user.name}}} ${ES_HOST} \U0001f4c4 \u202egnp.exe'},
+        {**login, "user": "u" * 4096 + note},
+        {**login, "user": "zone", "client_ip": "fe80::1%12"},
+        {**login, "user": "no address", "client_ip": "unknown"},
+        {"action": "A_Later_Action", "event_id": 4999, "category": "access", "a_later_value": "kept"},
+    ]
+    lines = [json_line(START + dt.timedelta(hours=3, seconds=i), **line) for i, line in enumerate(values)]
+    return lines + [lines[0][:200], "not JSON", "2026", "{}"]
 
 
 FILES = {
-    "basic-events.xml": basic_set,
-    "basic-events-without-names.xml": lambda: basic_set(named=False),
-    "detection-traffic.xml": attack_set,
+    "eventlog/basic-events.xml": basic_set,
+    "eventlog/basic-events-without-names.xml": lambda: basic_set(named=False),
+    "eventlog/detection-traffic.xml": attack_set,
+    "json-log/basic-lines.jsonl": basic_lines,
+    "json-log/detection-traffic.jsonl": lambda: [json_event(*row) for row in attack_rows()],
+    "json-log/odd-lines.jsonl": odd_lines,
 }
 
 
@@ -170,7 +310,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    OUT.mkdir(parents=True, exist_ok=True)
     stale = []
     for name, fn in FILES.items():
         text = "\n".join(fn()) + "\n"
@@ -179,6 +318,7 @@ def main():
             if not path.exists() or path.read_text(encoding="utf-8") != text:
                 stale.append(name)
         else:
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")
             print("wrote", path.relative_to(ROOT), "(%d events)" % text.count("\n"))
     if stale:

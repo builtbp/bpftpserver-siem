@@ -1,15 +1,18 @@
 name: Elastic recipe
 
-# Follows elastic/README.md from start to finish on a new Windows machine: installs the BulletProof
-# FTP Server build that customers can download, makes real traffic, collects the events with
-# Winlogbeat, and compares every search with the Windows log. All of it, the server and
-# Elasticsearch included, is on one throwaway machine.
+# recipe: follows elastic/README.md from start to finish on a new Windows machine. It installs the
+# BulletProof FTP Server build that customers can download, makes real traffic, collects the events
+# with Winlogbeat, and compares every search with the Windows log.
+# json-log: follows elastic/json-log/README.md with Filebeat. No build that customers can download
+# writes the JSON log yet, so a script writes the samples to it as the server does.
+# All of a job, Elasticsearch included, is on one throwaway machine.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - "elastic/**"
       - "sigma/**"
+      - "samples/json-log/**"
       - "tests/recipe/**"
       - ".github/workflows/elastic-recipe.yml"
 
@@ -59,10 +62,10 @@ jobs:
 
       - name: Start Elasticsearch
         timeout-minutes: 12
-        run: tests/recipe/install_elastic.ps1
+        run: tests/recipe/install_elastic.ps1 -Beat Winlogbeat
       - name: README steps 2 to 4, the API keys, Winlogbeat and its keystore
         timeout-minutes: 5
-        run: tests/recipe/install_winlogbeat.ps1
+        run: tests/recipe/install_beat.ps1 -Beat Winlogbeat -Settings elastic\winlogbeat\winlogbeat.yml -Keys elastic.py
       - name: README step 5, commands to run
         run: python tests/recipe/elastic.py commands C:\recipe\step5.ps1
       - name: README step 5, set up the index and start the service
@@ -118,3 +121,53 @@ jobs:
           name: screen
           path: C:\recipe\screen.png
           if-no-files-found: ignore
+
+  json-log:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      # Where the server keeps its log, as in elastic/json-log/filebeat.yml.
+      LOG_FOLDER: C:\ProgramData\BulletProof Software\BulletProof FTP Server
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: A log before Filebeat is installed, and the server's list of admin changes
+        run: |
+          tests/recipe/write_json_log.ps1 -Lines samples/json-log/basic-lines.jsonl -Folder $env:LOG_FOLDER -Part 20
+          Set-Content "$env:LOG_FOLDER\bpftpserver-admin-audit.jsonl" '{"time":"2026-11-29T14:00:00.000Z","action":"must stay here"}'
+      - name: Start Elasticsearch
+        timeout-minutes: 12
+        run: tests/recipe/install_elastic.ps1 -Beat Filebeat
+      - name: README steps 2 to 4, the pipeline, the API key, Filebeat and its keystore
+        timeout-minutes: 5
+        run: tests/recipe/install_beat.ps1 -Beat Filebeat -Settings elastic\json-log\filebeat.yml -Keys elastic_json.py
+      - name: README step 5, commands to run
+        run: python tests/recipe/elastic_json.py commands C:\recipe\step5.ps1
+      - name: README step 5, start the service
+        timeout-minutes: 5
+        shell: powershell
+        working-directory: C:\Program Files\Filebeat
+        run: powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
+      - name: The rest of the log, while Filebeat reads it
+        run: |
+          foreach ($name in 'detection-traffic', 'odd-lines') {
+            tests/recipe/write_json_log.ps1 -Lines samples/json-log/$name.jsonl -Folder $env:LOG_FOLDER -Part 50
+          }
+      - name: Compare Elasticsearch with the log
+        timeout-minutes: 6
+        run: python tests/recipe/elastic_json.py check samples/json-log 1
+      - name: Filebeat loses its place and sends every line again. No line may count twice
+        timeout-minutes: 6
+        run: |
+          Stop-Service filebeat
+          Remove-Item -Recurse 'C:\Program Files\Filebeat-Data\Filebeat\registry'
+          Start-Service filebeat
+          python tests/recipe/elastic_json.py check samples/json-log 2
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1

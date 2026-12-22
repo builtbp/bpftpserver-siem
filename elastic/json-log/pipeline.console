@@ -1,0 +1,142 @@
+# Ingest pipeline for BulletProof FTP Server's JSON Lines log, sent by Filebeat (filebeat.yml in this folder).
+# Paste this whole file into Kibana Dev Tools and run it. The steps are in README.md.
+# Values that the Elastic Common Schema has a name for get that name. The others stay in bpftpserver.
+PUT _ingest/pipeline/bpftpserver-json
+{
+  "description": "BulletProof FTP Server JSON Lines log. https://github.com/builtbp/bpftpserver-siem/tree/main/elastic/json-log",
+  "processors": [
+    { "set": { "field": "event.ingested", "copy_from": "_ingest.timestamp" } },
+    { "rename": { "field": "message", "target_field": "event.original", "if": "ctx.event.original == null" } },
+    { "fingerprint": {
+        "description": "Store a line once, also when Filebeat has to send it again",
+        "fields": ["host.name", "log.offset", "event.original"], "target_field": "_id", "method": "SHA-256", "ignore_missing": true } },
+    { "json": { "field": "event.original", "target_field": "bpftpserver" } },
+    { "date": { "field": "bpftpserver.time", "formats": ["ISO8601"] } },
+    { "remove": { "field": "bpftpserver.time" } },
+    { "script": {
+        "description": "Remove what the server did not know: an empty text, port 0, -1 bytes or milliseconds",
+        "source": """
+          Map log = ctx.bpftpserver;
+          log.values().removeIf(value -> value == null || value == '' || value == -1);
+          if (log.client_port == 0) { log.remove('client_port'); }
+          // Before the login it is true for every FTP and FTPS client.
+          if (log.logged_in != true) { log.remove('anonymous'); }
+        """ } },
+
+    { "rename": { "field": "bpftpserver.action", "target_field": "event.action", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.reason", "target_field": "event.reason", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.message", "target_field": "message", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.level", "target_field": "log.level", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.user", "target_field": "user.name", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.group", "target_field": "user.group.name", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.client_ip", "target_field": "source.address", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.client_port", "target_field": "source.port", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.client_host", "target_field": "source.domain", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.protocol", "target_field": "network.protocol", "ignore_missing": true } },
+    { "lowercase": { "field": "network.protocol", "ignore_missing": true } },
+    { "rename": { "field": "bpftpserver.bytes", "target_field": "network.bytes", "ignore_missing": true } },
+    { "set": { "field": "source.bytes", "copy_from": "network.bytes", "if": "ctx.network?.bytes != null && ctx.event.action.startsWith('UL_')" } },
+    { "set": { "field": "destination.bytes", "copy_from": "network.bytes", "if": "ctx.network?.bytes != null && ctx.event.action.startsWith('DL_')" } },
+
+    { "script": {
+        "description": "Event ID, category and outcome, the time a transfer took, and the parts of the path",
+        "params": {
+          "events": {
+            "2001": { "category": ["network"], "type": ["connection", "start"] },
+            "2002": { "category": ["authentication"], "type": ["start"] },
+            "2003": { "category": ["authentication"], "type": ["start"] },
+            "2004": { "category": ["network"], "type": ["connection", "end"] },
+            "3001": { "category": ["file"], "type": ["info"] },
+            "3002": { "category": ["file"], "type": ["creation"] },
+            "3003": { "category": ["file"], "type": ["creation"] },
+            "3011": { "category": ["file"], "type": ["info"] },
+            "3012": { "category": ["file"], "type": ["access"] },
+            "3013": { "category": ["file"], "type": ["access"] },
+            "3021": { "category": ["file"], "type": ["deletion"] },
+            "3022": { "category": ["file"], "type": ["change"] },
+            "3023": { "category": ["file"], "type": ["creation"], "folder": true },
+            "3024": { "category": ["file"], "type": ["access"], "folder": true },
+            "4001": { "category": ["file"], "type": ["creation"] },
+            "4002": { "category": ["file"], "type": ["access"] },
+            "4003": { "category": ["file"], "type": ["deletion"] },
+            "4004": { "category": ["file"], "type": ["change"] },
+            "4005": { "category": ["file"], "type": ["creation"], "folder": true },
+            "4006": { "category": ["file"], "type": ["access"], "folder": true },
+            "4010": { "category": ["network"], "type": ["connection", "denied"] },
+            "4011": { "category": ["network"], "type": ["connection", "denied"] },
+            "4012": { "category": ["network"], "type": ["connection", "denied"] },
+            "4013": { "category": ["network"], "type": ["connection", "denied"] },
+            "4014": { "category": ["network"], "type": ["connection", "denied"] },
+            "4015": { "category": ["configuration"], "type": ["change"] },
+            "4016": { "category": ["network"], "type": ["connection", "denied"] },
+            "5001": { "type": ["error"] },
+            "5002": { "type": ["error"] },
+            "6001": { "category": ["network"], "type": ["connection"] },
+            "6002": { "category": ["network"], "type": ["connection"] },
+            "7001": { "type": ["error"] },
+            "7002": { "type": ["error"] },
+            "7003": { "type": ["error"] },
+            "8001": { "category": ["configuration"], "type": ["change"] },
+            "9001": { "type": ["error"] },
+            "9002": { "type": ["error"] },
+            "9003": { "type": ["error"] },
+            "9004": { "type": ["error"] }
+          }
+        },
+        "source": """
+          Map log = ctx.bpftpserver;
+          ctx.event.kind = 'event';
+          ctx.event.module = 'bpftpserver';
+          ctx.event.dataset = 'bpftpserver.log';
+
+          def id = log.remove('event_id');
+          // Limited mode has the Event ID of every license error here, and its own in the Windows Event Log.
+          if (id == 5001 && ctx.message != null && ctx.message.toLowerCase().contains('running in limited mode')) { id = 5002; }
+          def known = null;
+          if (id != null && id != 0) {
+            ctx.event.code = id.toString();
+            known = params.events[ctx.event.code];
+          }
+          if (known?.category != null) { ctx.event.category = new ArrayList(known.category); }
+          if (known?.type != null) { ctx.event.type = new ArrayList(known.type); }
+          if (log.result != null) { ctx.event.outcome = log.result == 'success' ? 'success' : 'failure'; }
+          if (log.duration_ms != null) { ctx.event.duration = log.remove('duration_ms') * 1000000L; }
+
+          if (ctx.source?.address != null) {
+            int zone = ctx.source.address.indexOf('%');  // fe80::1%12
+            ctx.source.ip = zone > 0 ? ctx.source.address.substring(0, zone) : ctx.source.address;
+          }
+
+          // A rename keeps its two names in bpftpserver. The file has the new one if the server allowed it.
+          String path = log.target_path == null ? log.remove('path') : ctx.event.code == '3022' ? log.target_path : log.path;
+          if (path != null) {
+            ctx.file = ['path': path];
+            // The path of a folder that a client goes to ends with a separator.
+            if (path.endsWith('/') || path.endsWith('\\')) { path = path.substring(0, path.length() - 1); }
+            int slash = Integer.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+            if (slash > 0) { ctx.file.directory = path.substring(0, slash); }
+            String name = path.substring(slash + 1);
+            if (name != '') { ctx.file.name = name; }
+            int dot = name.lastIndexOf('.');
+            if (known?.folder == true) {
+              ctx.file.type = 'dir';
+            } else if (dot > 0 && dot < name.length() - 1) {
+              ctx.file.extension = name.substring(dot + 1);
+            }
+          }
+        """ } },
+    { "convert": {
+        "description": "An address that is not an IP address stays in source.address only",
+        "field": "source.ip", "type": "ip", "ignore_missing": true,
+        "on_failure": [{ "remove": { "field": "source.ip" } }] } },
+    { "append": { "field": "related.ip", "value": "{{{source.ip}}}", "if": "ctx.source?.ip != null" } },
+    { "append": { "field": "related.user", "value": "{{{user.name}}}", "if": "ctx.user?.name != null" } },
+    { "remove": { "field": "event.original", "if": "ctx.tags == null || !ctx.tags.contains('preserve_original_event')" } }
+  ],
+  "on_failure": [
+    { "set": { "field": "event.kind", "value": "pipeline_error" } },
+    { "set": { "field": "error.message", "value": "{{{_ingest.on_failure_processor_type}}}: {{{_ingest.on_failure_message}}}" } },
+    { "set": { "description": "Keep the line as it was", "field": "message", "copy_from": "event.original", "ignore_empty_value": true } },
+    { "remove": { "field": ["bpftpserver", "event.original"], "ignore_missing": true } }
+  ]
+}
