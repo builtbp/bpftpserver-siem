@@ -20,7 +20,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 1. In BulletProof FTP Server open Settings, Logging, Events, and keep "Write to the Windows Event Log" checked. Connections and file activity are off by default. Turn on the rows you want searches for.
 2. In Splunk create an index named `bpftpserver`. If you use another name, change it in `forwarder/inputs.conf` and in the `bpftp_events` event type in `TA-bpftpserver/default/eventtypes.conf`.
 3. On the FTP server install the Universal Forwarder and put `forwarder/inputs.conf` in an app such as `etc/apps/bpftpserver_inputs/local/`.
-4. On your search heads install the add-on: **Apps > Manage Apps > Install app from file**. `python3 tools/package_splunk_ta.py` builds the package `dist/TA-bpftpserver-<version>.tgz`. You can also copy the folder `TA-bpftpserver` to `etc/apps/`. It is not on Splunkbase yet.
+4. On your search heads install the add-on: **Apps > Manage Apps > Install app from file**. `python3 tools/package_splunk_ta.py` builds the package `dist/TA-bpftpserver-<version>.tgz`. You can also copy the folder `TA-bpftpserver` to `etc/apps/`. It is not on [Splunkbase](SPLUNKBASE.md) yet.
 5. Search `index=bpftpserver eventtype=bpftp_events | stats count by bpftp_event_id`. It lists the Event IDs that have arrived.
 
 ## Fields
