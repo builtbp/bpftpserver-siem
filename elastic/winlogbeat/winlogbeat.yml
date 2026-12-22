@@ -33,6 +33,6 @@ winlogbeat.event_logs:
 
 output.elasticsearch:
   hosts: ["https://${ES_HOST}:9200"]
-  api_key: "${ES_API_KEY}"
+  "api_key": "${ES_API_KEY}"
   ssl:
     ca_trusted_fingerprint: "${ES_CA_FINGERPRINT}"

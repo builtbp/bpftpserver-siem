@@ -14,17 +14,19 @@ foreach ($file in "elasticsearch/elasticsearch-$Version-windows-x86_64.zip", "be
 }
 $es = Join-Path $Root "elasticsearch-$Version"
 Add-Content "$es\config\elasticsearch.yml" "`ncluster.routing.allocation.disk.threshold_enabled: false"
-$env:ES_JAVA_OPTS = '-Xms1g -Xmx1g'
-Start-Process "$es\bin\elasticsearch.bat" -WindowStyle Hidden -RedirectStandardOutput "$Root\elasticsearch.log" -RedirectStandardError "$Root\elasticsearch.err"
+Set-Content "$es\config\jvm.options.d\recipe.options" "-Xms1g`n-Xmx1g"
+# Windows starts it, so it keeps running when this step of the workflow ends.
+$started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd.exe /c `"`"$es\bin\elasticsearch.bat`" > `"$Root\elasticsearch.log`" 2>&1`"" }
+if ($started.ReturnValue) { throw "could not start Elasticsearch: $($started.ReturnValue)" }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 do {
     Start-Sleep 3
     $code = try { (Invoke-WebRequest 'https://localhost:9200' -SkipCertificateCheck -SkipHttpErrorCheck -TimeoutSec 5).StatusCode } catch { 0 }
 } until ($code -eq 401 -or $clock.Elapsed.TotalSeconds -gt 240)
-if ($code -ne 401) { Get-Content "$Root\elasticsearch.log", "$Root\elasticsearch.err" -Tail 40; throw 'Elasticsearch did not start' }
+if ($code -ne 401) { throw 'Elasticsearch did not start' }
 "Elasticsearch answers after $([int]$clock.Elapsed.TotalSeconds) s"
-$password = (& "$es\bin\elasticsearch-reset-password.bat" -u elastic -b -s | Select-Object -Last 1).Trim()
-if ($password.Length -lt 12) { throw 'no password for the elastic user' }
+$password = (& "$es\bin\elasticsearch-reset-password.bat" -u elastic -b -s | Select-Object -Last 1)
+if ($LASTEXITCODE -or "$password" -notmatch '^\S{12,}$') { throw 'no password for the elastic user' }
 "::add-mask::$password"
 "ES_PASSWORD=$password" >> $env:GITHUB_ENV
 "ES_CA_FILE=$es\config\certs\http_ca.crt" >> $env:GITHUB_ENV

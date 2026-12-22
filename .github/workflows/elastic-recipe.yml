@@ -72,15 +72,15 @@ jobs:
         working-directory: C:\Program Files\Winlogbeat
         run: powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
 
-      - name: Start the installed server
-        timeout-minutes: 5
-        run: tests/recipe/start_server.ps1 -Dir '${{ steps.server.outputs.dir }}'
-      - name: Traffic, a little of everything
-        timeout-minutes: 5
-        run: python tests/recipe/traffic.py protocols
-      - name: Traffic above the limits
-        timeout-minutes: 10
-        run: python tests/recipe/traffic.py limits
+      - name: The installed server, a little of everything, then traffic above the limits
+        timeout-minutes: 12
+        run: |
+          tests/recipe/start_server.ps1 -Dir '${{ steps.server.outputs.dir }}'
+          python tests/recipe/traffic.py protocols
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/recipe/traffic.py limits
+          if ($LASTEXITCODE) { exit 1 }
+          Stop-Process -Name bpftpserver -Force
       - name: Events this build cannot cause
         run: tests/recipe/write_events.ps1
       - name: Events in the Windows log
@@ -93,13 +93,19 @@ jobs:
       - name: Limited mode, after the end of the trial
         timeout-minutes: 4
         run: |
-          Stop-Process -Name bpftpserver -Force
           tests/recipe/end_trial.ps1 -Dir '${{ steps.server.outputs.dir }}'
           tests/recipe/list_events.ps1
       - name: Compare again
         timeout-minutes: 6
         run: python tests/recipe/elastic.py check C:\recipe
 
+      # One event per line, as XML. All made up: a throwaway machine, loopback addresses and test accounts.
+      - name: Keep the server's events
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: events
+          path: C:\recipe\events.xml
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1

@@ -34,18 +34,20 @@ The mass-download and mass-delete rules need the server's file activity rows tur
 
 ## Log source and fields
 
-The rules use their own log source, `product: bpftpserver`, `service: eventlog`, with these field names. They match the named fields a future server release will write. A pipeline maps them to where each SIEM stores them:
+The rules use their own log source, `product: bpftpserver`, `service: eventlog`. The field names are the ones the server writes. A pipeline maps them to where each SIEM stores them:
 
-| Rule field | Server event position | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) |
+| Rule field | Position in the event | Splunk (TA-bpftpserver) | Elastic (Winlogbeat) |
 | --- | --- | --- | --- |
 | `EventID` | Event ID | `bpftp_event_id` | `winlog.event_id` |
-| `User` | 1 | `bpftp_user` | `winlog.event_data.param1` |
-| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.param2` |
-| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.param3` |
-| `Path` | 4 | `bpftp_path` | `winlog.event_data.param4` |
-| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.param5` |
-| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.param6` |
-| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.param7` |
+| `User` | 1 | `bpftp_user` | `winlog.event_data.User` |
+| `ClientIP` | 2 | `bpftp_client_ip` | `winlog.event_data.ClientIP` |
+| `SessionID` | 3 | `bpftp_session` | `winlog.event_data.SessionID` |
+| `Path` | 4 | `bpftp_path` | `winlog.event_data.Path` |
+| `Detail` | 5 | `bpftp_detail` | `winlog.event_data.Detail` |
+| `Protocol` | 6 (failed login) | `bpftp_protocol` | `winlog.event_data.Protocol` |
+| `Method` | 7 (failed login) | `bpftp_auth_method` | `winlog.event_data.Method` |
+
+In Elastic the names need the settings in [`elastic/winlogbeat/winlogbeat.yml`](../elastic/winlogbeat/winlogbeat.yml). Without them Winlogbeat can number the values (`param1`, `param2`), and the rules find nothing.
 
 ## Convert
 

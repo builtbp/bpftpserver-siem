@@ -141,7 +141,7 @@ def limits(password):
     # The searches count in fixed periods, and a burst can fall across two of them. Twice the
     # limit is always found.
     done = {"downloads": 200, "large_downloads": 11, "large_bytes": 100 * MB, "deletes": 100,
-            "failed_logins_one_account": 20, "accounts_tried": 10}
+            "refused_changes": 4, "failed_logins_one_account": 20, "accounts_tried": 10}
     ftp = ftp_login(USER, password)
     ftp.storbinary("STOR small.bin", io.BytesIO(b"x" * 1024))
     for _ in range(done["downloads"]):
@@ -154,11 +154,22 @@ def limits(password):
     for n in range(done["deletes"]):
         ftp.delete("delete-%03d.tmp" % n)
     ftp.quit()
+    # An account that may only read. Every change it tries is refused.
+    ftp = ftp_login("recipe-reader", password)
+    for command in ("STOR refused.bin", "DELE small.bin", "MKD refused", "RNFR small.bin"):
+        try:
+            ftp.voidcmd("TYPE I")
+            ftp.transfercmd(command).close() if command.startswith("STOR") else ftp.sendcmd(command)
+        except ftplib.error_perm:
+            continue
+        raise SystemExit("the read-only account could %s" % command)
+    ftp.quit()
     if "FTPS" in PROTOCOLS:
         garbage(FTP_PORT, b"AUTH TLS\r\n")
     if "SFTP" in PROTOCOLS:
         garbage(SFTP_PORT)
-    # The server does not block its own machine, so it logs every one of these.
+    # Wrong passwords go last. After a few of them the server refuses this address for a while, and
+    # still logs each attempt.
     for _ in range(done["failed_logins_one_account"]):
         refused(ftp_login, "recipe-victim", WRONG)
     for n in range(done["accounts_tried"]):

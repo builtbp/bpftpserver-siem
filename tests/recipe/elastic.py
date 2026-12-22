@@ -98,11 +98,11 @@ def expected(events):
 
     accounts = collections.defaultdict(set)
     for e in by_id[2003]:
-        accounts[period(e.time, 10), e.values["ClientIP"]].add(e.values["User"])
+        accounts[period(e.time, 10), e.values.get("ClientIP")] |= {e.values["User"]} if "User" in e.values else set()
     sizes, count = collections.Counter(), collections.Counter()
     for e in by_id[3012] + by_id[3013]:
-        sizes[e.values["User"]] += int(e.values.get("Bytes", 0))
-        count[e.values["User"]] += 1
+        sizes[e.values.get("User")] += int(e.values.get("Bytes", 0))
+        count[e.values.get("User")] += 1
     brute = groups(by_id[2003], 5, 10, "ClientIP", "User")
     spray = [(len(users),) + key for key, users in accounts.items() if len(users) >= 5]
     deletes, downloads = groups(by_id[3021], 10, 50, "User"), groups(by_id[3012], 10, 100, "User")

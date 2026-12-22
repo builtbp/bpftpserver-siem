@@ -1,15 +1,16 @@
 # Starts the server on its own settings folder and waits until it answers.
-param([Parameter(Mandatory)][string]$Dir, [string]$Root = 'C:\recipe\server', [string]$User = 'recipe-user')
+param([Parameter(Mandatory)][string]$Dir, [string]$Root = 'C:\recipe\server')
 $ErrorActionPreference = 'Stop'
 $settings = Join-Path $Root 'settings'
 $wanted = @(26121) + @(if ($env:RECIPE_PROTOCOLS -match 'SFTP') { 26222 })
 if (-not (Test-Path $Root)) {
     python "$PSScriptRoot\recipe_settings.py" $Root
     if ($LASTEXITCODE) { throw 'could not write the settings' }
-    # The product's own tool adds the account. The password is random and only on this machine.
-    $out = & "$Dir\bpftpserver-adduser.exe" "--storagepath=$settings\" "-name=$User" -enabled "-login=$User" "-pswd=$env:RECIPE_PASSWORD" "-access=$Root\home\,RWDAMLSK" 2>&1
-    "Add user: exit code $LASTEXITCODE"
-    if (-not (Select-String -Path "$settings\bpftpserver-users.ini" -Pattern "^Login=$User$" -Quiet)) { $out | Select-Object -First 5; throw 'the test account was not added' }
+    # The product's own tool adds the accounts. The password is random and only on this machine.
+    foreach ($user in @('recipe-user', 'RWDAMLSK'), @('recipe-reader', 'RLS')) {
+        $out = & "$Dir\bpftpserver-adduser.exe" "--storagepath=$settings\" "-name=$($user[0])" -enabled "-login=$($user[0])" "-pswd=$env:RECIPE_PASSWORD" "-access=$Root\home\,$($user[1])" 2>&1
+        if ($LASTEXITCODE -or -not (Select-String -Path "$settings\bpftpserver-users.ini" -Pattern "^Login=$($user[0])$" -Quiet)) { $out | Select-Object -First 5; throw "the account $($user[0]) was not added" }
+    }
 }
 $p = Start-Process "$Dir\bpftpserver.exe" -ArgumentList "--storagepath=$settings" -PassThru
 $clock = [Diagnostics.Stopwatch]::StartNew()
