@@ -11,7 +11,7 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This is for a throwaway GitHub Acti
 
 New-Item -ItemType Directory -Force $Root | Out-Null
 $setup = Join-Path $Root 'setup.exe'
-Invoke-WebRequest $Url -OutFile $setup -UseBasicParsing
+& "$PSScriptRoot\download.ps1" $Url $setup
 $sig = Get-AuthenticodeSignature $setup
 "Installer: $(Split-Path $Url -Leaf)"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash

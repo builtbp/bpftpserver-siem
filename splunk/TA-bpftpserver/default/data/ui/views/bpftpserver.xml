@@ -1,0 +1,468 @@
+<dashboard version="2" theme="light">
+  <label>BulletProof FTP Server</label>
+  <description>Logins, transfers, refused connections and admin changes. A refused SSH key does not count as a failed login.</description>
+  <definition><![CDATA[
+{
+  "title": "BulletProof FTP Server",
+  "description": "Logins, transfers, refused connections and admin changes. A refused SSH key does not count as a failed login.",
+  "inputs": {
+    "input_global_trp": {
+      "type": "input.timerange",
+      "title": "Time range",
+      "options": {
+        "token": "global_time",
+        "defaultValue": "-24h@h,now"
+      }
+    }
+  },
+  "defaults": {
+    "dataSources": {
+      "ds.search": {
+        "options": {
+          "queryParameters": {
+            "earliest": "$global_time.earliest$",
+            "latest": "$global_time.latest$"
+          }
+        }
+      }
+    }
+  },
+  "visualizations": {
+    "viz_tile1": {
+      "type": "splunk.singlevalue",
+      "title": "Logins",
+      "dataSources": {
+        "primary": "ds_tiles"
+      },
+      "options": {
+        "majorValue": "> primary | seriesByName('Logins') | lastPoint()",
+        "sparklineDisplay": "off",
+        "trendDisplay": "off"
+      }
+    },
+    "viz_tile2": {
+      "type": "splunk.singlevalue",
+      "title": "Failed logins",
+      "dataSources": {
+        "primary": "ds_tiles"
+      },
+      "options": {
+        "majorValue": "> primary | seriesByName('Failed logins') | lastPoint()",
+        "sparklineDisplay": "off",
+        "trendDisplay": "off"
+      }
+    },
+    "viz_tile3": {
+      "type": "splunk.singlevalue",
+      "title": "Uploads",
+      "dataSources": {
+        "primary": "ds_tiles"
+      },
+      "options": {
+        "majorValue": "> primary | seriesByName('Uploads') | lastPoint()",
+        "sparklineDisplay": "off",
+        "trendDisplay": "off"
+      }
+    },
+    "viz_tile4": {
+      "type": "splunk.singlevalue",
+      "title": "Downloads",
+      "dataSources": {
+        "primary": "ds_tiles"
+      },
+      "options": {
+        "majorValue": "> primary | seriesByName('Downloads') | lastPoint()",
+        "sparklineDisplay": "off",
+        "trendDisplay": "off"
+      }
+    },
+    "viz_tile5": {
+      "type": "splunk.singlevalue",
+      "title": "Refused or blocked",
+      "dataSources": {
+        "primary": "ds_tiles"
+      },
+      "options": {
+        "majorValue": "> primary | seriesByName('Refused or blocked') | lastPoint()",
+        "sparklineDisplay": "off",
+        "trendDisplay": "off"
+      }
+    },
+    "viz_logins": {
+      "type": "splunk.column",
+      "title": "Logins and failed logins",
+      "dataSources": {
+        "primary": "ds_logins"
+      },
+      "options": {
+        "stackMode": "stacked",
+        "legendDisplay": "top",
+        "xAxisTitleVisibility": "hide",
+        "yAxisTitleVisibility": "hide",
+        "seriesColorsByField": {
+          "Logins": "#338ced",
+          "Failed logins": "#e76624"
+        }
+      }
+    },
+    "viz_addresses": {
+      "type": "splunk.table",
+      "title": "Failed logins by address",
+      "dataSources": {
+        "primary": "ds_addresses"
+      },
+      "options": {
+        "columnFormat": {
+          "Address": {
+            "width": 96
+          },
+          "Failed": {
+            "width": 61
+          },
+          "Accounts": {
+            "width": 71
+          },
+          "Protocol": {
+            "width": 64
+          }
+        }
+      }
+    },
+    "viz_spray": {
+      "type": "splunk.table",
+      "title": "Password spray",
+      "dataSources": {
+        "primary": "ds_spray"
+      },
+      "options": {
+        "columnFormat": {
+          "Address": {
+            "width": 89
+          },
+          "Accounts": {
+            "width": 89
+          }
+        }
+      },
+      "description": "Five or more accounts in 10 minutes from one address."
+    },
+    "viz_blocked": {
+      "type": "splunk.table",
+      "title": "Bans and refused connections",
+      "dataSources": {
+        "primary": "ds_blocked"
+      },
+      "options": {
+        "columnFormat": {
+          "What": {
+            "width": 58
+          },
+          "Text": {
+            "width": 258
+          }
+        }
+      }
+    },
+    "viz_downloads": {
+      "type": "splunk.bar",
+      "title": "Downloaded by account (MB)",
+      "dataSources": {
+        "primary": "ds_downloads"
+      },
+      "options": {
+        "legendDisplay": "off",
+        "dataValuesDisplay": "all",
+        "xAxisTitleVisibility": "hide",
+        "yAxisTitleVisibility": "hide",
+        "yAxisLabelVisibility": "hide",
+        "showYMajorGridLines": false,
+        "seriesColorsByField": {
+          "MB": "#338ced"
+        }
+      },
+      "description": "Aborted downloads count with what was sent."
+    },
+    "viz_files": {
+      "type": "splunk.table",
+      "title": "Deleted and renamed files",
+      "dataSources": {
+        "primary": "ds_files"
+      },
+      "options": {
+        "columnFormat": {
+          "What": {
+            "width": 55
+          },
+          "Account": {
+            "width": 70
+          },
+          "File": {
+            "width": 191
+          }
+        }
+      }
+    },
+    "viz_admin": {
+      "type": "splunk.table",
+      "title": "Admin changes",
+      "dataSources": {
+        "primary": "ds_admin"
+      },
+      "options": {
+        "columnFormat": {
+          "Windows account": {
+            "width": 112
+          },
+          "From": {
+            "width": 116
+          },
+          "Page": {
+            "width": 75
+          },
+          "Setting": {
+            "width": 94
+          },
+          "Change": {
+            "width": 64
+          },
+          "Before": {
+            "width": 64
+          },
+          "After": {
+            "width": 83
+          }
+        }
+      }
+    },
+    "viz_problems": {
+      "type": "splunk.table",
+      "title": "License problems and errors",
+      "dataSources": {
+        "primary": "ds_problems"
+      },
+      "options": {
+        "columnFormat": {
+          "Event ID": {
+            "width": 72,
+            "align": "left",
+            "headerAlign": "left"
+          },
+          "Address": {
+            "width": 85
+          },
+          "Text": {
+            "width": 440
+          }
+        }
+      }
+    }
+  },
+  "dataSources": {
+    "ds_tiles": {
+      "type": "ds.search",
+      "name": "tiles",
+      "options": {
+        "query": "eventtype=bpftp_events | stats count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\" count(eval(bpftp_event_id==\"3002\")) as \"Uploads\" count(eval(bpftp_event_id==\"3012\")) as \"Downloads\" count(eval(match(bpftp_event_id, \"^40(0[1-6]|1[0-46])$\"))) as \"Refused or blocked\""
+      }
+    },
+    "ds_logins": {
+      "type": "ds.search",
+      "name": "logins",
+      "options": {
+        "query": "eventtype=bpftp_events bpftp_event_id IN (2002, 2003) | timechart count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\""
+      }
+    },
+    "ds_addresses": {
+      "type": "ds.search",
+      "name": "addresses",
+      "options": {
+        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | stats count as Failed dc(bpftp_user) as Accounts values(bpftp_protocol) as Protocol max(_time) as _time by bpftp_client_ip | sort 100 - Failed | eval \"Last one\"=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Address Failed Accounts Protocol \"Last one\""
+      }
+    },
+    "ds_spray": {
+      "type": "ds.search",
+      "name": "spray",
+      "options": {
+        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | bin _time span=10m | stats dc(bpftp_user) as Accounts by _time bpftp_client_ip | where Accounts >= 5 | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Time Address Accounts"
+      }
+    },
+    "ds_blocked": {
+      "type": "ds.search",
+      "name": "blocked",
+      "options": {
+        "query": "eventtype=bpftp_events bpftp_event_id>=4010 bpftp_event_id<=4016 | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval What=case(bpftp_event_id!=\"4015\", \"Refused\", like(bpftp_detail, \"%[+%\"), \"Allowed\", true(), \"Banned\") | rename bpftp_detail as Text | table Time What Text"
+      }
+    },
+    "ds_downloads": {
+      "type": "ds.search",
+      "name": "downloads",
+      "options": {
+        "query": "eventtype=bpftp_events bpftp_event_id IN (3012, 3013) | stats sum(bpftp_bytes) as bytes by bpftp_user | eval MB=round(bytes/1024/1024, 1) | sort 10 - MB | rename bpftp_user as Account | table Account MB"
+      }
+    },
+    "ds_files": {
+      "type": "ds.search",
+      "name": "files",
+      "options": {
+        "query": "eventtype=bpftp_events bpftp_event_id IN (3021, 3022) | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval What=if(bpftp_event_id==\"3021\", \"Deleted\", \"Renamed\") | rename bpftp_user as Account bpftp_path as File | table Time What Account File"
+      }
+    },
+    "ds_admin": {
+      "type": "ds.search",
+      "name": "admin",
+      "options": {
+        "query": "eventtype=bpftp_admin_change | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_admin_user as \"Windows account\" bpftp_origin as From bpftp_page as Page bpftp_setting as Setting bpftp_change_action as Change bpftp_old_value as Before bpftp_new_value as After | table Time \"Windows account\" From Page Setting Change Before After"
+      }
+    },
+    "ds_problems": {
+      "type": "ds.search",
+      "name": "problems",
+      "options": {
+        "query": "eventtype=bpftp_events bpftp_event_id IN (5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 9001, 9002, 9004) | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval Text=coalesce(bpftp_message, bpftp_detail) | rename bpftp_event_id as \"Event ID\" bpftp_client_ip as Address | table Time \"Event ID\" Address Text"
+      }
+    }
+  },
+  "layout": {
+    "type": "grid",
+    "globalInputs": [
+      "input_global_trp"
+    ],
+    "options": {
+      "width": 1200
+    },
+    "structure": [
+      {
+        "item": "viz_tile1",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "w": 240,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_tile2",
+        "type": "block",
+        "position": {
+          "x": 240,
+          "y": 0,
+          "w": 240,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_tile3",
+        "type": "block",
+        "position": {
+          "x": 480,
+          "y": 0,
+          "w": 240,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_tile4",
+        "type": "block",
+        "position": {
+          "x": 720,
+          "y": 0,
+          "w": 240,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_tile5",
+        "type": "block",
+        "position": {
+          "x": 960,
+          "y": 0,
+          "w": 240,
+          "h": 120
+        }
+      },
+      {
+        "item": "viz_logins",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 120,
+          "w": 480,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_addresses",
+        "type": "block",
+        "position": {
+          "x": 480,
+          "y": 120,
+          "w": 720,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_spray",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 420,
+          "w": 480,
+          "h": 260
+        }
+      },
+      {
+        "item": "viz_blocked",
+        "type": "block",
+        "position": {
+          "x": 480,
+          "y": 420,
+          "w": 720,
+          "h": 260
+        }
+      },
+      {
+        "item": "viz_downloads",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 680,
+          "w": 480,
+          "h": 280
+        }
+      },
+      {
+        "item": "viz_files",
+        "type": "block",
+        "position": {
+          "x": 480,
+          "y": 680,
+          "w": 720,
+          "h": 280
+        }
+      },
+      {
+        "item": "viz_admin",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 960,
+          "w": 1200,
+          "h": 240
+        }
+      },
+      {
+        "item": "viz_problems",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 1200,
+          "w": 1200,
+          "h": 240
+        }
+      }
+    ]
+  }
+}
+]]></definition>
+</dashboard>

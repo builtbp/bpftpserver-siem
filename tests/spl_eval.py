@@ -107,6 +107,8 @@ def evaluate(tree, fields):
         return True
     if kind == "isnotnull()":
         return values[0] is not None
+    if kind == "coalesce()":
+        return next((value for value in values if value is not None), None)
     if None in values:
         return None
     if kind == "NOT":
