@@ -43,9 +43,9 @@ query: |
       StartTime = min(TimeGenerated),
       EndTime = max(TimeGenerated),
       LocalTime = min(LocalTime),
-      Pages = make_set(substring(Page, 0, 100), 5),
+      Pages = make_set(Page, 5),
       Texts = make_set(substring(strcat(Setting, ' ', Action, ': ', OldValue, ' -> ', NewValue), 0, 200), 5),
-      Machines = make_set(Machine, 5),
+      Origins = make_set(Origin, 5),
       Programs = make_set(Program, 5)
       by Computer, User
   | project
@@ -55,9 +55,9 @@ query: |
       LocalTime = iff(isnull(LocalTime), strcat('unknown time zone ', TimeZone), format_datetime(LocalTime, 'yyyy-MM-dd HH:mm')),
       // Sentinel drops a detail that does not fit into 2 KB. So cut them.
       Pages = substring(strcat_array(Pages, ', '), 0, 100),
-      Details = substring(strcat_array(Texts, ' | '), 0, 300),
-      Machines = strcat_array(Machines, ', '),
-      Programs = strcat_array(Programs, ', '),
+      Details = substring(strcat_array(Texts, ' | '), 0, 250),
+      Origins = substring(strcat_array(Origins, ', '), 0, 100),
+      Programs = substring(strcat_array(Programs, ', '), 0, 120),
       StartTime,
       EndTime
 entityMappings:
@@ -75,7 +75,7 @@ customDetails:
   LocalTime: LocalTime
   Pages: Pages
   Details: Details
-  Machines: Machines
+  Origins: Origins
   Programs: Programs
   FirstEvent: StartTime
   LastEvent: EndTime

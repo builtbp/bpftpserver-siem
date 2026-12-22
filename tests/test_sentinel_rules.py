@@ -638,10 +638,11 @@ def with_hours(zone="Etc/UTC", start="08:00", end="18:00", days=(1, 2, 3, 4, 5))
 class WorkingHours(unittest.TestCase):
     """An admin change raises an alert when it was made outside the working hours."""
 
-    def change(self, when, user="CONTOSO\\admin", delay=MINUTE, setting="alice/Home", new='"D:\\b"', server="ftp01.example.com", page="Users"):
+    def change(self, when, user="CONTOSO\\admin", delay=MINUTE, setting="alice/Home", new='"D:\\b"', server="ftp01.example.com", page="User accounts",
+               origin="local console", program="console"):
         if isinstance(when, str):
             when = dt.datetime.fromisoformat(when + ":00+00:00")
-        values = [user, "PC7", "local console", "console", page, setting, "changed", '"D:\\a"', new]
+        values = [user, "FTP01", origin, program, page, setting, "changed", '"D:\\a"', new]
         return {**event(8001, values, when, when + delay), "Computer": server}
 
     def outside(self, when, **hours):
@@ -726,17 +727,20 @@ class WorkingHours(unittest.TestCase):
         self.assertEqual(run(HOURS, [failed_login(START), log_output(8002, "json", "JSON log stopped working.")]), [])
 
     def test_what_an_alert_shows(self):
-        rows = [self.change("2026-12-22T23:15"), self.change("2026-12-22T23:16", page="Groups", setting="staff/Delete", new='"1"')]
+        desk, api = "remote desktop from LAPTOP7 192.0.2.7", 'admin API (api_user="webadmin" api_from="198.51.100.8")'
+        rows = [self.change("2026-12-22T23:15", origin=desk), self.change("2026-12-22T23:16", page="Groups", setting="staff/Delete", new='"1"', program=api)]
         ((_, alert),) = run(with_hours("Europe/Berlin"), rows, rows[0]["TimeGenerated"])
         self.assertEqual({name: alert[column] for name, column in HOURS["customDetails"].items()}, {
-            "Account": "CONTOSO\\admin", "Changes": 2, "LocalTime": "2026-12-23 00:15", "Pages": "Users, Groups",
-            "Details": 'alice/Home changed: "D:\\a" -> "D:\\b" | staff/Delete changed: "D:\\a" -> "1"', "Machines": "PC7", "Programs": "console",
+            "Account": "CONTOSO\\admin", "Changes": 2, "LocalTime": "2026-12-23 00:15", "Pages": "User accounts, Groups",
+            "Details": 'alice/Home changed: "D:\\a" -> "D:\\b" | staff/Delete changed: "D:\\a" -> "1"', "Origins": desk + ", local console", "Programs": "console, " + api,
             "FirstEvent": rows[0]["TimeGenerated"], "LastEvent": rows[1]["TimeGenerated"], "Servers": "ftp01.example.com"})
         self.assertEqual(HOURS["alertDetailsOverride"], {"alertDisplayNameFormat": HOURS["name"] + " ({{User}})"})
 
     def test_the_details_of_an_alert_fit(self):
         for letter in ("x", '"', "\\", "\u6f22", "\U0001f600"):
-            rows = [self.change(START, setting="%d %s" % (n, letter * 300), new=letter * 4000, page=letter * 90 + str(n)) for n in range(9)]
+            rows = [self.change(START, setting="%d %s" % (n, letter * 300), new=letter * 4000, page="Settings -> Logging -> Page %d" % n,
+                                user="CONTOSO\\" + letter * 20, origin="remote desktop from %s 203.0.113.%d" % (letter * 15, 100 + n),
+                                program='admin API (api_user="%d%s" api_from="198.51.100.%d")' % (n, letter * 200, n)) for n in range(9)]
             ((_, alert),) = run(HOURS, rows)
             details = {name: [shown(alert[column])] for name, column in HOURS["customDetails"].items()}
             self.assertLess(len(json.dumps(details, ensure_ascii=False).encode("utf-8")), 2048, letter)
