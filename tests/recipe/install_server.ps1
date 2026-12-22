@@ -17,7 +17,7 @@ $sig = Get-AuthenticodeSignature $setup
 "Signature: $($sig.Status), signed by $($sig.SignerCertificate.GetNameInfo('SimpleName', $false))"
 if ($sig.Status -ne 'Valid') { throw 'the installer is not validly signed' }
 
-& "$PSScriptRootdmin_only.ps1" -Folder "$env:SystemDrive\", ${env:ProgramFiles(x86)}
+& "$PSScriptRoot\admin_only.ps1" -Folder "$env:SystemDrive\", ${env:ProgramFiles(x86)}
 
 # This copy never asks the live site for updates.
 Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n127.0.0.1 bpftpserver.com www.bpftpserver.com beta.bpftpserver.com"
