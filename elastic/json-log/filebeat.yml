@@ -19,7 +19,7 @@ output.elasticsearch:
   ssl:
     ca_trusted_fingerprint: "${ES_CA_FINGERPRINT}"
   index: logs-bpftpserver.log-default
-  pipeline: bpftpserver-json
+  pipeline: bpftpserver
 
 # Elasticsearch already has an index template for logs-*.
 setup.template.enabled: false

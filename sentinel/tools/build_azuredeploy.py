@@ -41,6 +41,8 @@ let End = time(18:00);
 // 0 is Sunday, 1 is Monday, 6 is Saturday.
 let Days = dynamic([1, 2, 3, 4, 5]);
 """
+# No quotes, no spaces around it, and no backslash: that would end the text in the query in the wrong place.
+TIME_ZONE = r"[trim(replace(replace(parameters('workingTimeZone'), '''', ''), '\', '/'))]"
 DAYS = {"Monday to Friday": "1, 2, 3, 4, 5", "Monday to Saturday": "1, 2, 3, 4, 5, 6", "Sunday to Thursday": "0, 1, 2, 3, 4", "Every day": "0, 1, 2, 3, 4, 5, 6"}
 # The records that the server sends itself have these fields: those of its JSON Lines log, and at the end the two that it adds for a
 # collector.
@@ -99,11 +101,11 @@ def with_working_hours(resource):
     if not query.startswith(HOURS_LINES):
         raise SystemExit("the first lines of the rule about working hours are not the ones that this script replaces")
     parts = HOURS_LINES.replace("'", "''")
-    for old, new in (("Etc/UTC", "replace(parameters('workingTimeZone'), '''', '')"), ("08:00", "parameters('workingHoursStart')"),
+    for old, new in (("Etc/UTC", "variables('timeZone')"), ("08:00", "parameters('workingHoursStart')"),
                      ("18:00", "parameters('workingHoursEnd')"), ("1, 2, 3, 4, 5", "variables('dayNumbers')[parameters('workingDays')]")):
         parts = parts.replace(old, "', %s, '" % new)
     resource["properties"]["query"] = "[concat('%s', variables('restOfTheHoursQuery'))]" % parts
-    resource["condition"] = "[not(empty(parameters('workingTimeZone')))]"
+    resource["condition"] = "[not(empty(variables('timeZone')))]"
     return query[len(HOURS_LINES):]
 
 
@@ -290,7 +292,7 @@ def outputs():
                 "description": "Also make the table %s and a second data collection rule, for servers that send their log themselves, without the "
                                "Azure Monitor Agent (Settings > Logging > Log shipping). This needs the role Log Analytics Contributor too." % TABLE}},
         },
-        "variables": {"dayNumbers": DAYS, "restOfTheHoursQuery": rest},
+        "variables": {"timeZone": TIME_ZONE, "dayNumbers": DAYS, "restOfTheHoursQuery": rest},
         "resources": [table()] + functions + shipping + rules + [
             in_the_region_of_the_workspace([workbook(book), rule_for_the_agent(), rule_for_log_shipping()], inside)],
         "outputs": outside,

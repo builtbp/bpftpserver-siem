@@ -9,11 +9,11 @@ Send BulletProof FTP Server's JSON Lines log to Elasticsearch with Filebeat. A p
 > - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs went through the same settings and pipeline too, and arrived without a wrong value: 3,140 lines on 2026-12-21, and 1,619 lines of a newer build on 2026-12-22, with admin changes (8001), limited mode (5002) and hidden values.
 > - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
 
-Use this log or the Windows events, not both: most events are in both, and a search over the two would count them twice.
+Use this log, [syslog](../syslog/) or the Windows events, not two of them: most events are in all three, and a search would count them twice.
 
 | File | What it is |
 | --- | --- |
-| [`pipeline.console`](pipeline.console) | The pipeline, ready to paste into Kibana |
+| [`pipeline.console`](pipeline.console) | The pipeline, ready to paste into Kibana. The [syslog recipe](../syslog/) uses the same one |
 | [`filebeat.yml`](filebeat.yml) | Filebeat settings |
 | [`searches.esql`](searches.esql) | Searches for Kibana Discover |
 | [`detections.esql`](detections.esql) | The [Sigma rules](../../sigma/) as ES\|QL |

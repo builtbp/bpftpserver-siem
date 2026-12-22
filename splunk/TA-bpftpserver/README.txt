@@ -1,11 +1,12 @@
 BulletProof FTP Server Add-on
-Version 0.4.0
+Version 0.5.0
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
 uploaded, downloaded or deleted, why a login failed, and what an administrator
 changed. It has a dashboard, and it maps the events to the Splunk Common
-Information Model (CIM).
+Information Model (CIM). It does the same for the JSON Lines log and the syslog
+messages of later builds of the server.
 
 BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows:
 https://bpftpserver.com/
@@ -41,9 +42,16 @@ Installation
        index = bpftpserver
 
   4. Install this add-on on your search heads: Apps, Manage, Install App From
-     File. Indexers and forwarders do not need it.
+     File. Indexers and forwarders do not need it for the Windows events.
 
 The same steps with more detail: https://bpftpserver.com/docs/siem/splunk
+
+To collect the server's JSON Lines log or its syslog messages in place of the
+Windows events, follow one of these:
+https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/json-log
+https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/syslog
+For both this add-on also goes on your indexers, or on the heavy forwarder that
+gets the events.
 
 
 Configuration
@@ -53,7 +61,7 @@ create local/eventtypes.conf in the add-on's folder with your index name in
 this event type:
 
        [bpftp_events]
-       search = index=bpftpserver source="*WinEventLog:Application" "BulletProof FTP Server" bpftp_event_id=*
+       search = index=bpftpserver bpftp_event_id=* ((source="*WinEventLog:Application" "BulletProof FTP Server") OR sourcetype="bpftpserver:json" OR sourcetype="bpftpserver:syslog")
 
 
 How to use it
@@ -94,8 +102,9 @@ Troubleshooting
 
 Data and privacy
 
-The add-on has search-time settings only: no scripts and no inputs of its own.
-It collects nothing and sends nothing.
+The add-on has no scripts and no inputs of its own. It collects nothing and
+sends nothing. From the JSON Lines log it leaves out the commands of the clients
+and the answers of the server, so Splunk does not index them.
 
 
 Support
@@ -110,6 +119,11 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.5.0
+  - The server's JSON Lines log, source type bpftpserver:json, and its syslog
+    messages, source type bpftpserver:syslog. The values have the same field
+    names as those of the Windows events.
 
 0.4.0
   - Fields for the state of the server's logs (events 8002, 8003 and 8004).

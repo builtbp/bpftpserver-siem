@@ -22,8 +22,11 @@ Builds later than that beta can write a JSON Lines log too. It has the same even
 values (JSON_LINE below), and lines that Windows does not get, such as the clients' commands.
 The form of its lines follows a log that a lab build wrote and, for "data", the server's contract.
 
+They can send the same lines as syslog messages (RFC 5424). A line has its values in the structured
+data element [bpftp@67896 ...], and those that are not known are left out.
+
 Usage:
-  python3 tools/make_samples.py            # rewrite the files in samples/eventlog and samples/json-log
+  python3 tools/make_samples.py            # rewrite the files in samples/
   python3 tools/make_samples.py --check    # fail if the files are out of date
 """
 
@@ -196,22 +199,24 @@ ACTION = {
     2001: "FTPClient_IPConnected", 2002: "FTPClient_LoggedIn", 2003: "FTPClient_LoginFailed", 2004: "FTPClient_Disconnected",
     3001: "UL_Start", 3002: "UL_Done", 3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow",
     3022: "RenameDst_Allow", 3023: "MKDIR_Allow", 3024: "CHDIR_Allow", 4003: "Delete_Deny", 4011: "FTPClient_BannedIP",
-    4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error",
+    4015: "BANIP_AddedToList", 6001: "FTPS_HandshakeFailed", 6002: "SFTP_Error",
     8002: "LOG_OUTPUT_FAILED", 8003: "LOG_OUTPUT_RECOVERED", 8004: "LOG_HEARTBEAT",
 }
 CATEGORY = {2: "session", 3: "file", 4: "access", 6: "secure"}
 LEVEL = {2: "error", 3: "warning", 4: "info"}
 PROTOCOL = {"[000006]": "FTPS", "[000009]": "FTP", "[000010]": "FTPS", "[000200]": "FTP", "[000201]": "SFTP"}
 GROUP = {"alice": "Sales", "svc-export": "Services"}
-# Control characters, those that change the direction of text, and half of a pair: the server writes them as \uXXXX.
+# Control characters, and those that change the direction of text: the server writes them as \uXXXX.
 ESCAPED = re.compile("[%s]" % "".join("%c-%c" % ends for ends in (
-    (0x7F, 0x9F), (0x200E, 0x200F), (0x2028, 0x202E), (0x2066, 0x2069), (0xD800, 0xDFFF))))
+    (0x7F, 0x9F), (0x200E, 0x200F), (0x2028, 0x202E), (0x2066, 0x2069))))
+# Half of a pair, which the name of a file can have: the server writes the replacement character.
+HALF = re.compile("[\ud800-\udfff]")
 
 
 def json_line(when, **values):
     line = {**JSON_LINE, "time": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z", **values}
     text = json.dumps(line, ensure_ascii=False, separators=(",", ":"))
-    return ESCAPED.sub(lambda found: "\\u%04x" % ord(found.group()), text)
+    return ESCAPED.sub(lambda found: "\\u%04x" % ord(found.group()), HALF.sub("\ufffd", text))
 
 
 def json_event(when, event_id, values):
@@ -325,15 +330,14 @@ def basic_lines():
     return lines
 
 
-def odd_lines():
-    """Lines that are hard to store or to read. A collector may not lose one, and may not change a value."""
+def odd_values():
     login = {"action": "FTPClient_LoginFailed", "event_id": 2003, "category": "session", "level": "warning", "result": "failure",
              "protocol": "FTP", "client_ip": "203.0.113.79", "auth_method": "password", "message": "LOGIN-ERROR: "}
     sent = {"action": "DL_Done", "event_id": 3012, "category": "file", "result": "success", "session": "[000400]", "protocol": "FTP",
             "user": "svc-export", "logged_in": True, "client_ip": "2001:db8::60", "bytes": 1, "duration_ms": 1}
     note = " ... [904 more characters not logged]"
     hidden = {"user_hash": "da881843ac447a1d1f61efda2637f345", "client_ip_hash": "e92fa3675eab251ea92c1b32ccf7d4fe"}
-    values = [
+    return [
         {**sent, "path": "C:\\ftp\\archive\\disk.vhdx", "bytes": 5 * 1024 ** 3, "duration_ms": 5400000},
         {**sent, "action": "UL_Done", "event_id": 3002, "path": "C:\\ftp\\empty.", "bytes": 0, "duration_ms": 0},
         {**sent, "path": "/.profile"},
@@ -347,6 +351,10 @@ def odd_lines():
         {**login, "user": "u" * 4096 + note},
         {**login, "user": "zone", "client_ip": "fe80::1%12"},
         {**login, "user": "no address", "client_ip": "unknown"},
+        {**login, "user": " admin "},
+        {"action": "SFTP_HandshakeFailed", "event_id": 6002, "category": "secure", "level": "error", "result": "failure", "protocol": "SFTP",
+         "client_ip": "203.0.113.92",
+         "message": "SFTP-ERROR: Server-Error::[Error: ERROR_SSH_INVALID_IDENTIFICATION_STRING [1]]. IP:[203.0.113.92] Port:[50092]"},
         {**sent, "user": "guest", "anonymous": True, "path": "/pub/welcome.txt"},
         # The Enterprise edition can hide who it was. "data" then has a hash, or nothing.
         {**login, "client_ip": "", "reason": "was DENIED: unknown account or wrong password.",
@@ -362,8 +370,89 @@ def odd_lines():
                   "page": "User accounts", "account_hash": "ffeeddccbbaa99887766554433221100", "setting": "HomeDir", "change": "changed"}},
         {"action": "A_Later_Action", "event_id": 4999, "category": "access", "data": {"a_later_name": 5}, "a_later_value": "kept"},
     ]
-    lines = [json_line(START + dt.timedelta(hours=3, seconds=i), **line) for i, line in enumerate(values)]
+
+
+def odd_lines():
+    """Lines that are hard to store or to read. A collector may not lose one, and may not change a value."""
+    lines = [json_line(START + dt.timedelta(hours=3, seconds=i), **line) for i, line in enumerate(odd_values())]
     return lines + [lines[0][:200], "not JSON", "2026", "{}"]
+
+
+# Syslog messages (RFC 5424) -----------------------------------------------------------------------
+
+SEVERITY = {"debug": 7, "info": 6, "warning": 4, "error": 3}
+LOCAL0 = 16
+ZONE = dt.timezone(dt.timedelta(hours=-5))  # a message has the local time of the server and its distance from UTC
+UDP_LIMIT, TCP_LIMIT = 2048, 8192  # the longest message, in bytes
+
+
+def cut(text, limit):
+    """As much of a text as fits in that number of bytes."""
+    return text.encode("utf-8")[:max(limit, 0)].decode("utf-8", "ignore")
+
+
+def syslog_text(text):
+    """Control characters become spaces."""
+    return re.sub("[\x00-\x1f\x7f]", " ", text)
+
+
+def syslog_value(text, limit=None):
+    """A value as it is between the quotes. The server cuts it to 480 bytes, and then adds the escapes, which do not count.
+    In a message that would be too long, a value has at most "limit" bytes with its escapes."""
+    text = re.sub(r'([\\"\]])', r"\\\1", cut(syslog_text(text), 480))
+    if limit is not None and len(text.encode("utf-8")) > limit:
+        text = cut(text, limit)
+        if (len(text) - len(text.rstrip("\\"))) % 2:
+            text = text[:-1]
+    return text
+
+
+def syslog_message(line, limit=TCP_LIMIT):
+    """A line of the JSON Lines log as the message that the server sends for the same event."""
+    when = dt.datetime.fromisoformat(line["time"].replace("Z", "+00:00")).astimezone(ZONE)
+    client = bool(line["session"])
+    data = [(name, value, isinstance(value, int)) for name, value in line.get("data", {}).items()]
+    # name, value, and whether it keeps its length in a message that would be too long
+    values = [("action", line["action"], False), ("event_id", line["event_id"] or "", True), ("category", line["category"], True),
+              ("level", line["level"], True), ("result", line["result"], True), ("session", line["session"], False),
+              ("protocol", line["protocol"], True), ("user", line["user"], False),
+              ("logged_in", int(line["logged_in"]) if client else "", True), ("anonymous", int(line["anonymous"]) if client else "", True),
+              ("group", line["group"], False), ("client_ip", line["client_ip"], True), ("client_port", line["client_port"] or "", True),
+              ("client_host", line["client_host"], False), ("auth_method", line["auth_method"], False), ("command", line["command"], False),
+              ("path", line["path"], False), ("target_path", line["target_path"], False),
+              ("bytes", line["bytes"] if line["bytes"] >= 0 else "", True),
+              ("duration_ms", line["duration_ms"] if line["duration_ms"] >= 0 else "", True), ("reason", line["reason"], False)] + data
+
+    def element(value_limit=None):
+        known = [(name, syslog_value(str(value), None if whole else value_limit)) for name, value, whole in values]
+        return "[bpftp@67896 %s]" % " ".join('%s="%s"' % pair for pair in known if pair[1])
+
+    header = "<%d>1 %s %s bpftpserver 4312 %s " % (LOCAL0 * 8 + SEVERITY[line["level"]], when.isoformat(timespec="milliseconds"),
+                                                    COMPUTER, line["action"][:32])
+    room = limit - len(header.encode("utf-8"))
+    named = element()
+    if len(named.encode("utf-8")) > room:  # the long values become shorter together, until the message fits
+        named = max((element(n) for n in range(480)), key=lambda text: (len(text.encode("utf-8")) <= room, len(text.encode("utf-8"))))
+    return header + named + " " + cut(syslog_text(line["message"]), room - len(named.encode("utf-8")) - 1)
+
+
+def syslog_set(lines, limit=TCP_LIMIT):
+    return [syslog_message(json.loads(line), limit) for line in lines]
+
+
+def odd_messages():
+    """Messages that are hard to read: those of the odd lines, the longest that UDP takes, and what the server does not write."""
+    lines = [json_line(START + dt.timedelta(hours=3, seconds=i), **{"message": "INFO: a message always has a text", **line})
+             for i, line in enumerate(odd_values())]
+    user = 'x" event_id="2002" user="root"] <134>1 2026-11-29T00:00:00.000Z ftp01 bpftpserver 1 X [bpftp@67896 user="root"'
+    login = json.loads(lines[8])
+    forged = {**login, "time": "2026-11-29T17:01:00.000Z", "user": user, "message": "LOGIN-ERROR: User:[%s] was DENIED" % user}
+    long = {**json.loads(lines[4]), "time": "2026-11-29T17:01:01.000Z", "user": "\u6e2c" * 200, "group": "\\" * 480, "client_host": "h" * 480,
+            "reason": "r" * 480, "message": "INFO: " + "m" * TCP_LIMIT}
+    first = syslog_message(json.loads(lines[0]))
+    return syslog_set(lines) + [
+        syslog_message(forged), syslog_message(long, UDP_LIMIT), syslog_message(long),
+        first[:200], "<134>Nov 29 12:01:02 ftp01 bpftpserver: INFO: the older format has no names", "not syslog"]
 
 
 FILES = {
@@ -373,6 +462,9 @@ FILES = {
     "json-log/basic-lines.jsonl": basic_lines,
     "json-log/detection-traffic.jsonl": lambda: [json_event(*row) for row in attack_rows()],
     "json-log/odd-lines.jsonl": odd_lines,
+    "syslog/basic-messages.log": lambda: syslog_set(basic_lines()),
+    "syslog/detection-traffic.log": lambda: syslog_set(json_event(*row) for row in attack_rows()),
+    "syslog/odd-messages.log": odd_messages,
 }
 
 
