@@ -4,7 +4,7 @@
 >
 > - **Elasticsearch 9.6.0 and Splunk Enterprise 10.9.0.3:** for every change, the converted queries run against events from the server build you can download, and must return the expected rows. [`elastic/README.md`](../elastic/README.md) and [`splunk/README.md`](../splunk/README.md) say which events the tests write themselves.
 > - **JSON Lines log:** its queries run in Elasticsearch, against a [made-up log](../elastic/json-log/).
-> - **Microsoft Sentinel:** the analytics rules made from these files raised their alerts there, from the events of a test build that the Azure Monitor Agent collected on 2026-12-22. [What was tested](../sentinel/analytics-rules/README.md#what-was-tested) says how.
+> - **Microsoft Sentinel:** the analytics rules made from these files raised their alerts there, from the events of a test build that the Azure Monitor Agent collected on 2026-12-22. The rule for a log output that stopped did so from made-up events. [What was tested](../sentinel/analytics-rules/README.md#what-was-tested) says how.
 
 [Sigma](https://sigmahq.io/) is a vendor-neutral format for detection rules. `sigma-cli` converts these rules into your SIEM's query language.
 
@@ -18,6 +18,7 @@
 | [`bpftp_address_banned.yml`](rules/bpftp_address_banned.yml) | The server banned an address, or blocked it for a time | medium |
 | [`bpftp_license_limited_mode.yml`](rules/bpftp_license_limited_mode.yml) | The license expired and the server is in limited mode | high |
 | [`bpftp_secure_protocol_error.yml`](rules/bpftp_secure_protocol_error.yml) | FTPS (TLS) or SFTP (SSH) errors | low |
+| [`bpftp_log_output_stopped.yml`](rules/bpftp_log_output_stopped.yml) | The server could not write one of its logs, or lost lines of it. No build that you can download writes this event yet | high |
 
 Base rules and the correlation rules built on them share a file, so `sigma-cli` can resolve them.
 

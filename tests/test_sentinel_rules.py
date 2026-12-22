@@ -28,6 +28,9 @@ from offline_workspace import EVENT_COLUMNS, START, event, hash_of, hide, open_w
 MINUTE = dt.timedelta(minutes=1)
 RULES = {path.stem: yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "sentinel" / "analytics-rules").glob("*.yaml"))}
 BRUTE_FORCE, SPRAY = RULES["BPFTPBruteForce"], RULES["BPFTPPasswordSpray"]
+# Written by hand, because Sigma cannot say that an event did not arrive.
+HEARTBEAT = RULES["BPFTPHeartbeatMissing"]
+FROM_SIGMA = {name: rule for name, rule in RULES.items() if rule is not HEARTBEAT}
 
 
 def sigma_rules():
@@ -50,19 +53,20 @@ def span(text):
     return test_detections.parse_span(text)
 
 
-def run(rule, rows, first=START, late=5 * MINUTE):
+def run(rule, rows, first=START, late=5 * MINUTE, more=None):
     """[(time of the run, result), ...] for each run of the rule, until some runs after the last event arrived.
 
     Microsoft Sentinel runs a query about five minutes after the time it is scheduled for. The query then sees the
     events of the look-back that have arrived by then ("late"), and now() is the scheduled time.
     """
-    workspace, found, now = open_workspace([]), [], first
-    last = max(max(r[INGESTED], r["TimeGenerated"]) for r in rows) + 3 * span(rule["queryFrequency"])
+    workspace, found, now = open_workspace(rows), [], first
+    events = workspace.query("BPFTPEvents")  # Each run would read the same values, so they are read once.
+    last = max(max(r[INGESTED], r["TimeGenerated"]) for r in rows) + (more or 3 * span(rule["queryFrequency"]))
     while now <= last:
-        visible = [r for r in rows if now - span(rule["queryPeriod"]) <= r["TimeGenerated"] <= now and r[INGESTED] <= now + late]
+        visible = [r for r in events.rows if now - span(rule["queryPeriod"]) <= r["TimeGenerated"] <= now and r["IngestionTime"] <= now + late]
         if visible:
             workspace.now = now
-            workspace.globals["Event"] = Table(EVENT_COLUMNS, visible)
+            workspace.globals["BPFTPEvents"] = Table(events.columns, visible)
             found += [(now, result) for result in workspace.query(rule["query"]).rows]
         now += span(rule["queryFrequency"])
     return found
@@ -72,6 +76,12 @@ def failed_login(when, delay=MINUTE, user="admin", address="203.0.113.50", serve
     row = event(2003, [user, address, "", "", "User:[%s] was DENIED: unknown account or wrong password." % user, "FTP", "password", "failure"],
                 when, when + delay)
     return {**row, "Computer": server}
+
+
+def log_output(number, output, text, when=START):
+    """The server's report about one of its logs: 8002 when it stopped, 8003 when it works again."""
+    values = [text, output, "failed" if number == 8002 else "working", "482", "0", "0", "0", "60", "Access is denied", ""]
+    return event(number, values, when, level=3 if number == 8002 else 4)
 
 
 def shown(value):
@@ -87,10 +97,11 @@ class RuleFiles(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), text, "run python sentinel/tools/build_analytics_rules.py")
 
     def test_one_rule_for_each_sigma_detection(self):
-        self.assertEqual(sorted(r["id"] for r in RULES.values()), sorted(sigma_rules()))
+        self.assertEqual(sorted(r["id"] for r in FROM_SIGMA.values()), sorted(sigma_rules()))
+        self.assertNotIn(HEARTBEAT["id"], sigma_rules())
 
     def test_logic_comes_from_sigma(self):
-        for name, rule in RULES.items():
+        for name, rule in FROM_SIGMA.items():
             sigma, event_ids = sigma_rules()[rule["id"]]
             query = rule["query"]
             with self.subTest(name):
@@ -157,19 +168,21 @@ class RuleFiles(unittest.TestCase):
             wanted += list(rule["customDetails"].values()) + re.findall(r"\{\{(\w+)\}\}", title)
             self.assertLessEqual(set(wanted), set(columns), name)
             self.assertTrue({"StartTime", "EndTime"} <= set(columns), name)
-            self.assertEqual(list(rule["customDetails"])[-3:], ["FirstEvent", "LastEvent", "Servers"], name)
+            self.assertEqual(list(rule["customDetails"])[-3:], ["LastHeartbeat", "Interval", "Servers"] if rule is HEARTBEAT else
+                             ["FirstEvent", "LastEvent", "Servers"], name)
 
     def test_entities(self):
         account, ip, host = ("Account", "FullName", "User"), ("IP", "Address", "ClientIP"), ("Host", "FullName", "Computer")
         expected = {"BPFTPBruteForce": [account, ip], "BPFTPPasswordSpray": [ip], "BPFTPMassDownload": [account, ip], "BPFTPMassDelete": [account, ip],
-                    "BPFTPAddressBanned": [ip, host], "BPFTPSecureProtocolError": [ip, host], "BPFTPLimitedMode": [host]}
+                    "BPFTPAddressBanned": [ip, host], "BPFTPSecureProtocolError": [ip, host], "BPFTPLimitedMode": [host], "BPFTPLogOutputStopped": [host],
+                    "BPFTPHeartbeatMissing": [host]}
         for name, rule in RULES.items():
             mapped = [(e["entityType"], m["identifier"], m["columnName"]) for e in rule["entityMappings"] for m in e["fieldMappings"]]
             self.assertEqual(mapped, expected[name], name)
 
     def test_alerts_and_incidents(self):
         for name, rule in RULES.items():
-            counts = "Threshold" in rule["query"]
+            counts = "Threshold" in rule["query"] or rule is HEARTBEAT
             self.assertEqual(rule["eventGroupingSettings"], {"aggregationKind": "AlertPerResult" if counts else "SingleAlert"}, name)
             self.assertEqual(rule["incidentConfiguration"], {"createIncident": True, "groupingConfiguration": {
                 "enabled": True, "reopenClosedIncident": False, "lookbackDuration": "PT5H" if counts else "P1D",
@@ -181,7 +194,7 @@ class RuleFiles(unittest.TestCase):
         self.assertEqual(sorted(rows), sorted(RULES))
         for name, (alerts_on, severity, every) in rows.items():
             query, minutes = RULES[name]["query"], span(RULES[name]["queryFrequency"]) // MINUTE
-            limits = [n for n in re.findall(r"let (?:Threshold|Window) = (\d+)", query)][::-1]
+            limits = [n for n in re.findall(r"let (?:Threshold|Window|Silence) = (\d+)", query)][::-1]
             self.assertEqual(re.findall(r"\d+", alerts_on), limits, name)
             self.assertEqual((severity, every), (RULES[name]["severity"], "1 hour" if minutes == 60 else "%d minutes" % minutes), name)
 
@@ -229,7 +242,7 @@ class Detections(unittest.TestCase):
 
     def test_single_event_rules(self):
         rows = sample_events("basic-events.xml")[0]
-        for name, activities in (("BPFTPAddressBanned", 1), ("BPFTPLimitedMode", 1), ("BPFTPSecureProtocolError", 2)):
+        for name, activities in (("BPFTPAddressBanned", 1), ("BPFTPLimitedMode", 1), ("BPFTPLogOutputStopped", 1), ("BPFTPSecureProtocolError", 2)):
             alerts = run(RULES[name], rows)
             self.assertEqual([a["Events"] for _, a in alerts], [1] * activities, name)
 
@@ -237,19 +250,33 @@ class Detections(unittest.TestCase):
         """Sentinel shows each different value of a detail once. So the counts of two results, 1 and 1, would read as 1."""
         def at(server, number, address="", detail="error"):
             return {**event(number, ["", address, "", "", detail, "", "failure"]), "Computer": server}
+        def stopped(output):
+            return log_output(8002, output, output + " stopped working.")
         # The server writes a ban without an address of its own. BPFTPEvents reads ClientIP from this text, so three bans give three results.
         ban = "BAN-IP: [-%s] was added to the ban-ip-list."
         for name, results, rows in (
                 ("BPFTPSecureProtocolError", 2, [at("ftp01", 6001, "203.0.113.50"), at("ftp01", 6002)]),
                 ("BPFTPSecureProtocolError", 2, [at("ftp01", 6001, "203.0.113.50")] * 4 + [at("ftp02", 6002)] * 3),
                 ("BPFTPAddressBanned", 3, [at("ftp01", 4015, detail=ban % address) for address in ("203.0.113.50", "203.0.113.51", "203.0.113.52")]),
-                ("BPFTPLimitedMode", 2, [at("ftp01", 5002), at("ftp02", 5002)])):
+                ("BPFTPLimitedMode", 2, [at("ftp01", 5002), at("ftp02", 5002)]),
+                ("BPFTPLogOutputStopped", 2, [stopped("text"), stopped("json"), stopped("json")])):
             rule = RULES[name]
             with self.subTest(name, events=len(rows)):
                 alerts = [alert for _, alert in run(rule, rows)]
                 self.assertEqual(len(alerts), results)
                 self.assertEqual({alert[rule["customDetails"]["Events"]] for alert in alerts}, {len(rows)})
                 self.assertEqual(sum(alert["Events"] for alert in alerts), len(rows))
+
+    def test_a_log_output_that_works_again(self):
+        """An outage of less than a minute gives only an 8003, and the server writes that only if lines were lost."""
+        again = "JSON log works again. It had stopped at 2026-11-29 14:02:39 for %s (Access is denied). %s"
+        rule, short = RULES["BPFTPLogOutputStopped"], log_output(8003, "json", again % ("20 seconds", "3 records were lost."))
+        self.assertEqual([alert["Events"] for _, alert in run(rule, [short])], [1])
+        # A longer one: an alert when it stops, and one more with the final number if lines were lost.
+        stopped = log_output(8002, "json", "JSON log stopped working at 2026-11-29 14:02:39 (Access is denied). 2 records are lost so far.")
+        for end, expected in (("No record was lost.", 1), ("1 record was lost.", 2), ("41 records were lost.", 2)):
+            rows = [stopped, log_output(8003, "json", again % ("40 minutes", end), START + 40 * MINUTE)]
+            self.assertEqual(len(run(rule, rows)), expected, end)
 
     def test_normal_use_that_sigma_leaves_out(self):
         """An SSH client that offers its keys is not an attack, and an allowed address is not a ban."""
@@ -408,6 +435,87 @@ class Timing(unittest.TestCase):
         for generated, arrived in ((1, 5), (5, 5), (1, 0.5), (4, 0.5), (12, 0.5)):
             row = event(4015, ["", "", "", "", "BAN-IP: [-203.0.113.50] was added to the ban-ip-list."], START + generated * MINUTE, START + arrived * MINUTE)
             self.assertEqual([alert["Events"] for _, alert in run(RULES["BPFTPAddressBanned"], [row])], [1], (generated, arrived))
+
+
+class Heartbeats(unittest.TestCase):
+    """One alert for each silence: 30 minutes after the last heartbeat arrived, or three intervals if that is longer."""
+
+    def beats(self, first, last, every=5, delay=1.0, server="ftp01.example.com"):
+        """Heartbeats from "first" to "last", in minutes after START. Each arrives "delay" minutes after it was written."""
+        values = ["Heartbeat: Windows Event Log is working.", "eventlog", "working", "482", "0", "0", "", "", "", "2027.0.0.1"]
+        return [{**event(8004, values, START + m * MINUTE, START + (m + delay) * MINUTE), "Computer": server} for m in range(first, last + 1, every)]
+
+    def runs(self, rows, hours=4):
+        """(server, minutes after START) of the runs that gave an alert, until some hours after the last event. Running late or on time must not matter."""
+        on_time, late = ([(alert["Computer"].split(".")[0], (now - START) / MINUTE) for now, alert in run(HEARTBEAT, rows, late=late, more=hours * 60 * MINUTE)]
+                         for late in (0 * MINUTE, 5 * MINUTE))
+        self.assertEqual(on_time, late)
+        return on_time
+
+    def test_a_silence_alerts_once(self):
+        self.assertEqual(self.runs(self.beats(0, 60)), [("ftp01", 95)])  # The last one arrived at 61. The runs are at 85, 90, 95 ...
+
+    def test_a_server_that_goes_on_is_quiet(self):
+        """Also with a restart, and with an update that takes less than half an hour."""
+        rows = self.beats(0, 120) + self.beats(123, 300) + self.beats(325, 600)
+        self.assertEqual(self.runs(rows), [("ftp01", 635)])
+
+    def test_each_silence_alerts(self):
+        """The usual interval counts, not the average one: the night between the two did not make the second limit longer."""
+        self.assertEqual(self.runs(self.beats(0, 60) + self.beats(660, 700)), [("ftp01", 95), ("ftp01", 735)])
+        self.assertEqual(self.runs(self.beats(0, 60) + self.beats(660, 660)), [("ftp01", 95), ("ftp01", 695)])
+
+    def test_each_server_alerts(self):
+        rows = self.beats(0, 60) + self.beats(0, 300, server="ftp02.example.com") + self.beats(2, 32, server="ftp03.example.com")
+        self.assertEqual(self.runs(rows), [("ftp03", 65), ("ftp01", 95), ("ftp02", 335)])
+
+    def test_a_longer_interval_means_a_longer_limit(self):
+        for every, last, alert in ((10, 100, 135), (11, 99, 135), (20, 100, 165), (60, 600, 785)):
+            self.assertEqual(self.runs(self.beats(0, last, every)), [("ftp01", alert)], every)
+
+    def test_a_new_interval(self):
+        """Somebody changes it on a running server. To a longer one: two alerts, until two gaps show it. To a shorter one: the old limit for a while."""
+        self.assertEqual(self.runs(self.beats(0, 600) + self.beats(660, 1200, 60)), [("ftp01", 635), ("ftp01", 695), ("ftp01", 1385)])
+        self.assertEqual(self.runs(self.beats(0, 600) + self.beats(620, 1200, 20)), [("ftp01", 1265)])
+        for last, alert in ((630, 815), (660, 695), (900, 935)):
+            self.assertEqual(self.runs(self.beats(0, 600, 60) + self.beats(605, last)), [("ftp01", alert)], last)
+
+    def test_a_restart_does_not_shorten_the_limit(self):
+        """The server sends a heartbeat when it starts. Three restarts in a row do not make the interval of an hour a short one."""
+        rows = self.beats(0, 600, 60) + [row for start in (610, 613, 617) for row in self.beats(start, start)] + self.beats(677, 1277, 60)
+        self.assertEqual(self.runs(rows), [("ftp01", 1460)])
+
+    def test_the_longest_interval(self):
+        """The rule looks back one day, too short for 6 hours or more. No alert is better than one after each heartbeat."""
+        self.assertEqual(self.runs(self.beats(0, 1500, 300), hours=25), [("ftp01", 2405)])
+        for every, last in ((360, 1440), (1440, 2880)):
+            self.assertEqual(self.runs(self.beats(0, last, every), hours=25), [], every)
+
+    def test_one_heartbeat_does_not_show_the_interval(self):
+        self.assertEqual(self.runs(self.beats(0, 0)), [])
+
+    def test_heartbeats_that_arrive_late(self):
+        """The server went on, but nothing came for 40 minutes. That is a silence too, and the next one counts from the arrival."""
+        rows = [{**row, INGESTED: START + 80 * MINUTE} if row["TimeGenerated"] > START + 40 * MINUTE else row for row in self.beats(0, 75)]
+        self.assertEqual(self.runs(rows), [("ftp01", 75), ("ftp01", 110)])
+
+    def test_a_server_clock_that_is_ahead(self):
+        self.assertEqual(self.runs(self.beats(0, 60, delay=-3)), [("ftp01", 90)])
+
+    def test_other_events_are_not_heartbeats(self):
+        logins = [event(2002, ["alice", "192.0.2.10", "[000042]", "", "Login ok", "", ""], START + m * MINUTE) for m in range(0, 300, 5)]
+        self.assertEqual(self.runs(self.beats(0, 60) + logins), [("ftp01", 95)])
+        self.assertEqual(self.runs(logins), [])
+
+    def test_what_an_alert_shows(self):
+        ((_, alert),) = run(HEARTBEAT, self.beats(0, 60, 10), more=120 * MINUTE)
+        self.assertEqual({name: alert[column] for name, column in HEARTBEAT["customDetails"].items()},
+                         {"LastHeartbeat": START + 60 * MINUTE, "Interval": 10 * MINUTE, "Servers": "ftp01.example.com"})
+        self.assertEqual(HEARTBEAT["alertDetailsOverride"], {"alertDisplayNameFormat": HEARTBEAT["name"] + " ({{Computer}})"})
+
+    def test_a_workspace_without_heartbeats(self):
+        """Servers that do not write them yet, or write them no more, raise nothing."""
+        self.assertEqual(self.runs([event(2002, ["alice", "192.0.2.10", "[000042]", "", "Login ok", "", ""])]), [])
 
 
 if __name__ == "__main__":

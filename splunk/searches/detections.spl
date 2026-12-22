@@ -18,6 +18,9 @@ eventtype="bpftp_events" bpftp_event_id=2003 NOT bpftp_auth_method="publickey"
 ``` BulletProof FTP Server Running in Limited Mode (rules/bpftp_license_limited_mode.yml) ```
 eventtype="bpftp_events" bpftp_event_id=5002
 
+``` BulletProof FTP Server Log Output Stopped (rules/bpftp_log_output_stopped.yml) ```
+eventtype="bpftp_events" bpftp_event_id IN (8002, 8003) NOT bpftp_detail="*No record was lost*"
+
 ``` BulletProof FTP Server Mass Delete by One User (rules/bpftp_mass_delete.yml) ```
 eventtype="bpftp_events" bpftp_event_id=3021
 | bin _time span=10m

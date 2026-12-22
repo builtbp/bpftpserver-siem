@@ -1,0 +1,67 @@
+# Written by hand. The other rules come from sigma/rules, but Sigma cannot say that an event did not arrive.
+# README.md in this folder says what was tested.
+id: 4c1f7a0e-9d35-4b6a-8e27-3a5d0c9b1f64
+name: BulletProof FTP Server heartbeat missing
+description: Identifies a server whose heartbeats stopped 30 minutes ago. The server is down, its events do not reach Microsoft Sentinel, or somebody turned the heartbeats off.
+severity: Medium
+status: Available
+requiredDataConnectors: []
+queryFrequency: 5m
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics: []
+relevantTechniques: []
+query: |
+  // BPFTPEvents is a function. Install it from sentinel/parsers first.
+  // Frequency and LookBack must match the rule's schedule. If you change one, change the other.
+  let Frequency = 5m;
+  let LookBack = 1d;
+  let Silence = 30m;
+  BPFTPEvents
+  | where TimeGenerated >= ago(LookBack) and EventID == 8004
+  // KnownTime is when a run of this rule can first see the event.
+  | extend KnownTime = max_of(IngestionTime, TimeGenerated)
+  | where KnownTime <= now()
+  | order by Computer asc, TimeGenerated asc
+  | extend Gap = iff(prev(Computer) == Computer, TimeGenerated - prev(TimeGenerated), timespan(null))
+  // The shorter one of the last two gaps. A single long gap can be a time when the server was off.
+  | extend Recent = iff(prev(Computer) == Computer, min_of(Gap, prev(Gap)), timespan(null))
+  | summarize
+      Heartbeats = count(),
+      Usual = percentile(Gap, 50),
+      StartTime = min(TimeGenerated),
+      EndTime = max(TimeGenerated),
+      LastArrival = max(KnownTime),
+      arg_max(TimeGenerated, Recent)
+      by Computer
+  // One heartbeat alone does not show the interval.
+  | where Heartbeats > 1
+  // The server sends a heartbeat every 5 minutes, or at the interval that somebody set: the usual one of the day, or a longer one since the last two.
+  | extend Interval = max_of(Usual, Recent)
+  | extend Limit = max_of(Silence, 3 * Interval)
+  // One alert for each silence: in the run where it reaches the limit.
+  | where LastArrival <= now() - Limit and LastArrival > now() - Limit - Frequency
+  | project Computer, StartTime, EndTime, Heartbeats, Interval
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: FullName
+        columnName: Computer
+customDetails:
+  LastHeartbeat: EndTime
+  Interval: Interval
+  Servers: Computer
+alertDetailsOverride:
+  alertDisplayNameFormat: BulletProof FTP Server heartbeat missing ({{Computer}})
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+version: 0.2.0
+kind: Scheduled
