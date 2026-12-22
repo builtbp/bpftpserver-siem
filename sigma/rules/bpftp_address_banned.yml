@@ -4,6 +4,7 @@ status: experimental
 description: The server added a client address to its ban list, usually after repeated failed logins.
 author: BuiltBP
 date: 2026-11-30
+modified: 2026-12-21
 tags:
     - attack.credential-access
     - attack.t1110
@@ -13,7 +14,10 @@ logsource:
 detection:
     selection:
         EventID: 4015
-    condition: selection
+    # The server writes 4015 for every rule added to its IP list, and [+address] allows the address.
+    filter_allowed:
+        Detail|contains: '[+'
+    condition: selection and not filter_allowed
 falsepositives:
     - A legitimate user locked out after mistyping a password
 level: medium

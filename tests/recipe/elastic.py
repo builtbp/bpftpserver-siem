@@ -119,17 +119,19 @@ def expected(events):
     def rows(ids, *fields):
         return [(e.time,) + tuple(str(e.id) if f == "id" else e.values.get(f) for f in fields) for i in ids for e in by_id[i]]
 
+    logins = [e for e in by_id[2003] if e.values.get("Method") != "publickey"]
     accounts = collections.defaultdict(set)
-    for e in by_id[2003]:
+    for e in logins:
         accounts[period(e.time, 10), e.values.get("ClientIP")] |= {e.values["User"]} if "User" in e.values else set()
     sizes, count = collections.Counter(), collections.Counter()
     for e in by_id[3012] + by_id[3013]:
         sizes[e.values.get("User")] += int(e.values.get("Bytes", 0))
         count[e.values.get("User")] += 1
-    brute = groups(by_id[2003], 5, 10, "ClientIP", "User")
+    brute = groups(logins, 5, 10, "ClientIP", "User")
     spray = [(len(users),) + key for key, users in accounts.items() if len(users) >= 5]
     deletes, downloads = groups(by_id[3021], 10, 50, "User"), groups(by_id[3012], 10, 100, "User")
-    banned, limited, secure = rows([4015], "Detail"), rows([5002], "Message"), rows([6001, 6002], "id", "ClientIP", "Detail")
+    banned = [row for row in rows([4015], "Detail") if "[+" not in row[1]]
+    limited, secure = rows([5002], "Message"), rows([6001, 6002], "id", "ClientIP", "Detail")
     searches = {
         "Event IDs": [(len(e), str(i)) for i, e in by_id.items() if e],
         "Address added": banned,
