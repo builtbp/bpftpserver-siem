@@ -6,8 +6,8 @@ Send BulletProof FTP Server's JSON Lines log to Splunk with a Universal Forwarde
 >
 > **What is tested.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 4 below. A script writes the log in the way the server does, renames included, while the forwarder reads it. The check compares every value and every search with the log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
-> - The lines in that check are [samples](../../samples/): made up, in the form of a log that a lab build of the server wrote. That build's own log, 3,144 lines with FTPS, SFTP and admin changes, was read into Splunk 10.6.2.5 once, on 2026-12-22, and gave the right values. It had no `data` yet.
-> - Not tested: a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
+> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs were read into Splunk 10.6.2.5 on 2026-12-22, without a forwarder, and gave the right values: 3,144 lines, and 1,619 lines of a newer build, with admin changes (8001), limited mode (5002) and hidden values.
+> - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
 Use this log or the Windows events, not both: most events are in both, and a search over the two would count them twice.
 
