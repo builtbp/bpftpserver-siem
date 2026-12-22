@@ -16,11 +16,11 @@ One event per line, in the XML that a Splunk forwarder sends with `renderXml = t
 
 ## JSON Lines log
 
-The form is that of a log that a lab build of the server wrote. No build you can download writes this log yet.
+The form is that of a log that a lab build of the server wrote. `data`, the last value of each line, and the lines about the state of the logs (8002 to 8004) came into the server later. They follow the server's event contract. No build you can download writes this log yet.
 
 | File | Contents |
 | --- | --- |
-| [`json-log/basic-lines.jsonl`](json-log/basic-lines.jsonl) | 42 lines: the basic events above, and lines without an Event ID, such as the commands of a client |
+| [`json-log/basic-lines.jsonl`](json-log/basic-lines.jsonl) | 45 lines: the basic events above, and lines without an Event ID, such as the commands of a client |
 | [`json-log/detection-traffic.jsonl`](json-log/detection-traffic.jsonl) | The 217 events of the detection traffic above |
 | [`json-log/odd-lines.jsonl`](json-log/odd-lines.jsonl) | 17 lines that are hard to read: long names, line breaks and control characters in a name, sizes over 4 GB, an address that is not an IP address, cut-off lines |
 

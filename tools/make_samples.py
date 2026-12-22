@@ -20,7 +20,8 @@ An event that an earlier build wrote has the same values in the same order, but 
 
 Builds later than that beta can write a JSON Lines log too. It has the same events with more
 values (JSON_LINE below), and lines that Windows does not get, such as the clients' commands.
-The form of its lines follows a log that a lab build wrote.
+The form of its lines follows a log that a lab build wrote. "data", the last value of a line,
+came into the server after that log, like the events 8002 to 8004. It follows the event contract.
 
 Usage:
   python3 tools/make_samples.py            # rewrite the files in samples/eventlog and samples/json-log
@@ -182,7 +183,7 @@ def attack_set():
 
 # The JSON Lines log ------------------------------------------------------------------------------
 
-# Every line has all of these, in this order. These values say "none" or "not known".
+# Every line has all of these, in this order, and then "data". These values say "none" or "not known".
 JSON_LINE = {
     "time": "", "action": "", "event_id": 0, "category": "", "level": "info", "result": "", "session": "", "protocol": "",
     "user": "", "logged_in": False, "anonymous": False, "group": "", "client_ip": "", "client_port": 0, "client_host": "",
@@ -193,8 +194,13 @@ ACTION = {
     3001: "UL_Start", 3002: "UL_Done", 3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow",
     3022: "RenameDst_Allow", 3023: "MKDIR_Allow", 3024: "CHDIR_Allow", 4003: "Delete_Deny", 4011: "FTPClient_BannedIP",
     4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error",
+    8002: "LOG_OUTPUT_FAILED", 8003: "LOG_OUTPUT_RECOVERED", 8004: "LOG_HEARTBEAT",
 }
 CATEGORY = {2: "session", 3: "file", 4: "access", 6: "secure"}
+# The names of the Windows values in "data", in order. A value that is empty in Windows is left out here.
+ADMIN_DATA = ["admin_user", "machine", "origin", "program", "page", "account", "setting", "change", "old_value", "new_value"]
+OUTPUT_DATA = {"Output": "output", "State": "state", "Written": "written", "Waiting": "waiting", "Dropped": "dropped", "Lost": "lost",
+               "DurationSeconds": "duration_seconds", "Version": "version"}
 LEVEL = {2: "error", 3: "warning", 4: "info"}
 PROTOCOL = {"[000006]": "FTPS", "[000009]": "FTP", "[000010]": "FTPS", "[000200]": "FTP", "[000201]": "SFTP"}
 GROUP = {"alice": "Sales", "svc-export": "Services"}
@@ -204,7 +210,7 @@ ESCAPED = re.compile("[%s]" % "".join("%c-%c" % ends for ends in (
 
 
 def json_line(when, **values):
-    line = {**JSON_LINE, "time": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z", **values}
+    line = {**JSON_LINE, "data": {}, "time": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z", **values}
     text = json.dumps(line, ensure_ascii=False, separators=(",", ":"))
     return ESCAPED.sub(lambda found: "\\u%04x" % ord(found.group()), text)
 
@@ -219,8 +225,19 @@ def json_event(when, event_id, values):
     if event_id == 8001:
         quoted = ['"%s"' % value.replace("\\", "\\\\") for value in values[:6]] + values[6:]
         text = "ADMIN-AUDIT user=%s machine=%s from=%s program=%s page=%s setting=%s action=%s old=%s new=%s" % tuple(quoted)
-        return json_line(when, action="ADMIN_AUDIT", event_id=8001, category="audit", result="success", message=text)
+        # The setting of an account or a group starts with its name.
+        setting = values[5].rsplit("/", 1) if values[4] in ("User accounts", "Groups") else ["", values[5]]
+        data = {name: item for name, item in zip(ADMIN_DATA, values[:5] + setting + values[6:]) if item}
+        return json_line(when, action="ADMIN_AUDIT", event_id=8001, category="audit", result="success", message=text, data=data)
     value = dict(zip(NAMES.get(event_id, ACTIVITY), values))
+    if event_id in (8002, 8003, 8004):
+        text = value["Detail"]
+        if event_id == 8004:  # a heartbeat goes only to the log that it is about
+            text, value["Output"] = text.replace("Windows Event Log", "JSON log"), "json"
+        data = {name: int(value[key]) if value[key].isdigit() else value[key] for key, name in OUTPUT_DATA.items() if value[key]}
+        level, result, start = {8002: ("warning", "failure", "ERROR: "), 8003: ("info", "success", "INFO: "), 8004: ("info", "", "INFO: ")}[event_id]
+        return json_line(when, action=ACTION[event_id], event_id=event_id, category="internal", level=level, result=result,
+                         reason=value["Reason"], message=start + text, data=data)
     user, session = value["User"], value["SessionID"]
     logged_in = bool(user) and event_id != 2003
     protocol = value.get("Protocol") or PROTOCOL.get(session, "")
@@ -274,8 +291,6 @@ def basic_lines():
     }
     lines = []
     for i, (event_id, values) in enumerate(basic_rows()):
-        if event_id > 8001:
-            continue  # this log has their values in a form that is not in these samples yet
         when, others = START + dt.timedelta(seconds=7 * i), before.pop(event_id, [])
         lines += [json_line(when - dt.timedelta(milliseconds=15 * (len(others) - n)), **line) for n, line in enumerate(others)]
         lines.append(json_event(when, event_id, values))

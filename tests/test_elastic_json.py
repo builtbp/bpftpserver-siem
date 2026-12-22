@@ -49,6 +49,24 @@ def sample(name):
     return found
 
 
+def windows_form(line):
+    """The values of the Windows event with the same Event ID."""
+    data = line["data"]
+    if line["event_id"] == 8001:
+        setting = "/".join(filter(None, (data.get("account"), data["setting"])))
+        return [data[name] for name in ("admin_user", "machine", "origin", "program", "page")] + [
+            setting, data["change"], data["old_value"], data["new_value"]]
+    if line["event_id"] in (8002, 8003, 8004):
+        numbers = [str(data.get(name, "")) for name in ("written", "waiting", "dropped", "lost", "duration_seconds")]
+        text = line["message"].split(": ", 1)[1]
+        return [text, data["output"], data["state"]] + numbers + [line["reason"], data.get("version", "")]
+    path = " -> ".join(filter(None, (line["path"], line["target_path"])))
+    ending = [line["message"], "" if line["bytes"] == -1 else str(line["bytes"])]
+    if line["event_id"] == 2003:
+        ending = [line["reason"], line["protocol"], line["auth_method"]]
+    return [line["user"], line["client_ip"], line["session"], path] + ending + [line["result"]]
+
+
 def windows_values(name):
     """[(Event ID, its values)] of a sample of Windows events."""
     found = []
@@ -109,22 +127,20 @@ class ElasticJson(unittest.TestCase):
                 if line:
                     self.assertEqual(list(line)[:len(names)], names, text[:200])
                     self.assertEqual([type(line[n]) for n in names], [type(make_samples.JSON_LINE[n]) for n in names], text[:200])
+                    self.assertEqual((list(line)[len(names)], type(line["data"])), ("data", dict), text[:200])
+                    self.assertEqual(bool(line["data"]), 8001 <= line["event_id"] <= 8004, text[:200])
 
     def test_the_log_and_the_windows_events_have_the_same_values(self):
         for xml, log in ("basic-events", "basic-lines"), ("detection-traffic", "detection-traffic"):
-            wanted = [item for item in windows_values(xml) if item[0] not in (1000, 5002, 8001, 8002, 8003, 8004)]  # the log has these in other words
-            found = []
-            for _, line in sample(log):
-                if line["event_id"] in (0, 5001, 8001):
-                    continue
-                path = " -> ".join(filter(None, (line["path"], line["target_path"])))
-                size = "" if line["bytes"] == -1 else str(line["bytes"])
-                ending = [line["message"], size, line["result"]]
+            wanted = [item for item in windows_values(xml) if item[0] not in (1000, 5002)]  # the log has these in other words
+            for event_id, values in wanted:
+                if event_id == 8004:  # a heartbeat is only in the log that it is about
+                    values[:2] = [values[0].replace("Windows Event Log", "JSON log"), "json"]
+            lines = [line for _, line in sample(log) if line["event_id"] not in (0, 5001)]
+            self.assertEqual([(line["event_id"], windows_form(line)) for line in lines], wanted)
+            for line in lines:
                 if line["event_id"] == 2003:
                     self.assertEqual(line["message"], "LOGIN-ERROR: " + line["reason"])
-                    ending = [line["reason"], line["protocol"], line["auth_method"], line["result"]]
-                found.append((line["event_id"], [line["user"], line["client_ip"], line["session"], path] + ending))
-            self.assertEqual(found, wanted)
 
     def test_the_document_of_an_upload(self):
         """elastic_json.document() says what the check in Elasticsearch must find. Here is one in full."""
@@ -140,6 +156,23 @@ class ElasticJson(unittest.TestCase):
             "file.path": path, "file.directory": "C:\\ftp\\alice\\outbound", "file.name": "invoices-2026-11.csv", "file.extension": "csv",
             "bpftpserver.category": "file", "bpftpserver.result": "success", "bpftpserver.session": "[000006]",
             "bpftpserver.logged_in": True, "bpftpserver.anonymous": False})
+
+    def test_the_values_that_only_some_events_have(self):
+        found = {line["event_id"]: elastic_json.document(text, KINDS) for text, line in sample("basic-lines")}
+        start = "bpftpserver.data."
+        data = {code: {name.replace(start, ""): value for name, value in found[code].items() if name.startswith(start)} for code in found}
+        self.assertEqual({code for code, values in data.items() if values}, {8001, 8002, 8003, 8004})
+        self.assertEqual(data[8001], {
+            "admin_user": "EXAMPLE\\administrator", "machine": "FTP01", "origin": "local console", "program": "console", "page": "Groups",
+            "account": "R&D", "setting": "HomeDir", "change": "added", "old_value": "(none)", "new_value": '"C:\\ftp\\r&d"'})
+        self.assertEqual(data[8002], {"output": "syslog", "state": "failed", "written": 8230, "waiting": 12, "dropped": 0,
+                                      "lost": 0, "duration_seconds": 64})
+        self.assertEqual(data[8004], {"output": "json", "state": "working", "written": 1234, "waiting": 0, "dropped": 0, "version": "2027.0.0.1"})
+        names = "event.action", "log.level", "event.outcome", "event.reason", "message"
+        self.assertEqual([[str(found[code].get(name)).split(": ")[0] for name in names] for code in (8002, 8003, 8004)], [
+            ["LOG_OUTPUT_FAILED", "warning", "failure", "connection refused", "ERROR"],
+            ["LOG_OUTPUT_RECOVERED", "info", "success", "connection refused", "INFO"],
+            ["LOG_HEARTBEAT", "info", "None", "None", "INFO"]])
 
     def test_the_file_of_a_folder_change_and_of_a_rename(self):
         found = {line["event_id"]: elastic_json.document(text, KINDS) for text, line in sample("basic-lines")}

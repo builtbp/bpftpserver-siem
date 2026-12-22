@@ -78,7 +78,9 @@ def document(text, kinds):
     found = {"@timestamp": when, "event.kind": "event", "event.module": "bpftpserver", "event.dataset": "bpftpserver.log"}
     left_out = {"client_port": line["client_port"] == 0, "anonymous": not line["logged_in"]}
     for name, value in line.items():
-        if known(value) and not left_out.get(name):
+        if isinstance(value, dict):  # "data", the values that only some events have
+            found.update(flat(value, "bpftpserver.%s." % name))
+        elif known(value) and not left_out.get(name):
             for field in FIELDS.get(name, ["bpftpserver." + name] if name not in OTHERS else []):
                 found[field] = [value] if field in LISTS else value
     code = line["event_id"]
