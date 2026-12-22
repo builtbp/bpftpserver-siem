@@ -45,7 +45,7 @@ What to know about this:
 - A change to a rule can restart its schedule. An alert from the minutes around the change can then come twice, or not at all.
 - The query needs to know the schedule. If you change how often a rule runs or how far it looks back, change `Frequency` or `LookBack` in its query too.
 - Sentinel leaves out account entities with [names that many computers share](https://learn.microsoft.com/azure/sentinel/entities-reference), such as "admin" and "root". Alerts about failed logins, downloads and deletes show the name as the custom detail `Account` too. Sentinel's [health table](https://learn.microsoft.com/azure/sentinel/health-audit) then calls the run a partial success.
-- An alert names at most 20 accounts, addresses and servers, and five messages, because Sentinel [drops details](https://learn.microsoft.com/azure/sentinel/surface-custom-details-in-alerts) beyond 2 KB. The counts are complete.
+- An alert shows at most 20 accounts, addresses and servers, and five messages, and cuts long names and messages. Sentinel [drops a detail](https://learn.microsoft.com/azure/sentinel/surface-custom-details-in-alerts) that does not fit into 2 KB, and a client can send very long names. The counts are complete.
 
 ## Check the rules in your workspace
 
@@ -61,9 +61,9 @@ SecurityAlert
 
 In a Microsoft Sentinel workspace, on 2026-12-21:
 
-- **On Sentinel's schedule.** The rules ran for two hours while made-up events came in, from 5 seconds to 25 minutes late. Each of the 31 bursts and events that should raise an alert raised exactly one, also a burst that arrived in two parts. Three bursts that were one short of the threshold raised none.
+- **On Sentinel's schedule.** The rules ran for three hours in two rounds, while made-up events came in, from 5 seconds to 25 minutes late. All 48 alerts that should come came, each of them once, also for bursts that arrived in two parts. Nine bursts and events that should stay quiet did, for example one login short of the threshold.
 - **What an alert shows.** The address and the account arrived as entities, also for `DOMAIN\name` accounts and IPv6 addresses. The server is an entity in the alerts on single events, and a custom detail in the others.
-- **On real events.** On 857 events that 2027.0.0.1 BETA wrote during a test with FTP clients, the rules raised exactly the alerts that a separate count of the same events gives.
+- **On real events.** 2027.0.0.1 BETA wrote 857 events during a test with FTP clients. A newer test build wrote 692 with FTP, FTPS and SFTP clients. The rules raised exactly the alerts that a separate count of the same events gives, each rule at least one.
 - **Exceptions.** Twelve refused SSH keys raised no alert, and ten wrong passwords with five refused keys raised one alert that counts ten. An address on the list of allowed addresses raised none.
 - **Speed.** With a million made-up events a day, a query usually took 1 to 4 seconds. The slowest of 63 runs took 22 seconds.
 

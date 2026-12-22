@@ -223,16 +223,27 @@ class Detections(unittest.TestCase):
         self.assertEqual((alert["StartTime"], alert["EndTime"]), (START, START + dt.timedelta(seconds=110)))
 
     def test_the_details_of_an_alert_fit(self):
-        """Sentinel drops what goes beyond 2 KB. In a test, a list of 45 long account names was missing from the alert."""
-        names = ["a-rather-long-account-name-for-this-test-%02d@example.com" % n for n in range(45)]
-        messages = ["The TLS handshake with 203.0.113.50 failed: no shared cipher. Client number %03d. " % n + "x" * 120 for n in range(12)]
-        errors = RULES["BPFTPSecureProtocolError"]
-        for rule, rows in ((SPRAY, [failed_login(START, user=name) for name in names]),
-                           (errors, [event(6001, ["", "203.0.113.50", "7", "", text, "", "failure"], START) for text in messages])):
-            (_, alert), = run(rule, rows)
-            details = {name: alert[column] for name, column in rule["customDetails"].items()}
-            self.assertLess(len(json.dumps(details)), 2048, rule["name"])
-            self.assertTrue(all(details.values()), rule["name"])
+        """Sentinel drops each detail that does not fit into 2 KB as a whole. A client must not be able to cause that."""
+        as_json = lambda value: json.dumps(value, ensure_ascii=False)  # noqa: E731
+        for letter in ("x", '"', "\\", "\u6f22"):
+            for length in (30, 150, 4000):
+                names = ["%02d %s" % (n, letter * length) for n in range(45)]
+                servers = ["ftp%02d.example.com" % n for n in range(20)]
+                for rule, rows in (
+                        (BRUTE_FORCE, [failed_login(START, user=names[0], server=server) for server in servers]),
+                        (SPRAY, [failed_login(START, user=name) for name in names]),
+                        (RULES["BPFTPSecureProtocolError"], [event(6001, ["", "203.0.113.%d" % n, "7", "", name, "", "failure"]) for n, name in enumerate(names)]),
+                        (RULES["BPFTPAddressBanned"], [event(4015, ["", "203.0.113.%d" % n, "", "", name, "", ""]) for n, name in enumerate(names)])):
+                    with self.subTest(rule["name"], letter=letter, length=length):
+                        alerts = [alert for _, alert in run(rule, rows)]
+                        self.assertEqual(len(alerts), 1 if "Threshold" in rule["query"] else 45)
+                        details = {}
+                        for name, column in rule["customDetails"].items():
+                            values = [as_json(a[column]) if isinstance(a[column], list) else str(a[column]) for a in alerts]
+                            details[name] = list(dict.fromkeys(values))  # all results of the rule, each value once
+                        self.assertLess(len(as_json(details).encode("utf-8")), 2048)
+                        self.assertTrue(all(value not in ("", "[]") for values in details.values() for value in values))
+                        self.assertIn("00 " + letter * 27, details.get("Account", details.get("Accounts", details.get("Details")))[0])
 
     def test_logins_without_a_name_are_not_an_account(self):
         rows = [failed_login(START, user="") for _ in range(20)]

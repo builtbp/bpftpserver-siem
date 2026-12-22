@@ -30,8 +30,10 @@ OUTPUT = ROOT / "sentinel" / "analytics-rules"
 #   total        for a rule that counts: the name of the count
 #   add          for a rule that counts: more columns
 #   title        for a rule that counts: what follows the rule's name in the title of an alert
+#   cut          for a rule that counts: names that clients send, made short enough for the details
 #   details      shown in the alert: name -> column
-# Sentinel drops the details of an alert that go beyond 2 KB, a long list as a whole. So the lists are short.
+# Sentinel takes the details of an alert in this order, up to 2 KB, and drops each one that does not fit as a whole.
+# A text of 600 characters fits in any alphabet: with quotes or in Chinese it takes at most 1.8 KB.
 RULES = {
     "0b871cea-93bd-4d30-a82f-b4b035217a07": {
         "file": "BPFTPAddressBanned",
@@ -39,7 +41,7 @@ RULES = {
                        "A user who mistyped a password can be banned too. Bans that an administrator adds also count.",
         "every": "5m",
         "by": ["Computer", "ClientIP"],
-        "details": {"Servers": "Computer", "Details": "Details"},
+        "details": {"Details": "Details", "Servers": "Computer"},
     },
     "1226f6bc-7957-4d92-bc35-db8645454a23": {
         "file": "BPFTPBruteForce",
@@ -48,8 +50,9 @@ RULES = {
         "every": "5m",
         "total": "FailedLogins",
         "add": {"Protocols": "make_set(Protocol, 10)"},
-        # Sentinel can leave out account entities with names such as "admin" and "root", so show the name here too.
-        "details": {"Account": "User", "FailedLogins": "FailedLogins", "Protocols": "Protocols", "Servers": "Servers"},
+        "cut": {"Account": "substring(User, 0, 100)"},
+        # Sentinel leaves out account entities with names such as "admin" and "root", so show the name here too.
+        "details": {"Account": "Account", "FailedLogins": "FailedLogins", "Protocols": "Protocols", "Servers": "Servers"},
         # The client chooses the user name, so keep it out of the title.
         "title": "from {{ClientIP}}",
     },
@@ -59,7 +62,8 @@ RULES = {
                        "Someone may be trying common passwords on many accounts. Several users behind one address can look the same.",
         "every": "5m",
         "total": "AccountCount",
-        "add": {"FailedLogins": "count()", "Accounts": "make_set(User, 20)"},
+        "add": {"FailedLogins": "count()", "Accounts": "make_set(substring(User, 0, 100), 20)"},
+        "cut": {"Accounts": "substring(strcat_array(Accounts, ', '), 0, 600)"},
         "details": {"Accounts": "Accounts", "AccountCount": "AccountCount", "FailedLogins": "FailedLogins", "Servers": "Servers"},
         "title": "from {{ClientIP}}",
     },
@@ -68,7 +72,7 @@ RULES = {
         "description": "Identifies a server that runs in limited mode because its license expired. File transfers can stop working.",
         "every": "5m",
         "by": ["Computer"],
-        "details": {"Servers": "Computer", "Details": "Details"},
+        "details": {"Details": "Details", "Servers": "Computer"},
     },
     "244e2c60-86fe-48cc-8e2b-d679c2e17754": {
         "file": "BPFTPMassDelete",
@@ -98,7 +102,7 @@ RULES = {
                        "Many errors can mean a scan, an old client or a wrong setting.",
         "every": "1h",
         "by": ["Computer", "ClientIP", "Activity"],
-        "details": {"Servers": "Computer", "Details": "Details", "Events": "Events"},
+        "details": {"Details": "Details", "Events": "Events", "Servers": "Computer"},
     },
 }
 
@@ -120,14 +124,18 @@ SINGLE_QUERY = """\
 // Frequency and LookBack must match the rule's schedule. If you change one, change the other.
 let Frequency = {every};
 let LookBack = {look_back};
-BPFTPEvents
-| where TimeGenerated >= ago(LookBack) and {events}
-// An event belongs to one run only: the first run that can see it.
-| extend KnownTime = max_of(IngestionTime, TimeGenerated)
-| where KnownTime > ago(Frequency) and KnownTime <= now()
+let NewEvents = BPFTPEvents
+    | where TimeGenerated >= ago(LookBack) and {events}
+    // An event belongs to one run only: the first run that can see it.
+    | extend KnownTime = max_of(IngestionTime, TimeGenerated)
+    | where KnownTime > ago(Frequency) and KnownTime <= now();
+// One alert shows all results, and Sentinel drops a detail that does not fit into 2 KB. So show a few messages, and cut them.
+let Messages = toscalar(NewEvents | summarize Texts = make_set(substring(Detail, 0, 200), 5));
+NewEvents
 | summarize
     {columns}
     by {by}
+| extend Details = substring(strcat_array(Messages, ' | '), 0, 600)
 """
 
 # A rule that counts events in a window.
@@ -153,6 +161,10 @@ BPFTPEvents
 // One alert for each window: in the run where the count reaches the threshold.
 | where {total} >= Threshold and SeenBefore < Threshold
 | project-away SeenBefore
+{cut}"""
+CUT = """\
+// Sentinel drops a detail that does not fit into 2 KB, and a client can send very long names. So cut them.
+| extend %s
 """
 
 
@@ -195,10 +207,10 @@ def as_list(columns):
 
 def single_query(rule, settings):
     """The query for a rule on single events, and the columns it returns."""
-    columns = {"Events": "count()", "StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)", "Details": "make_set(Detail, 5)"}
+    columns = {"Events": "count()", "StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)"}
     query = SINGLE_QUERY.format(every=settings["every"], look_back=LOOK_BACK, events=events_filter(rule),
                                 columns=as_list(columns), by=", ".join(settings["by"]))
-    return query, [*settings["by"], *columns]
+    return query, [*settings["by"], *columns, "Details"]
 
 
 def count_query(rule, settings, named):
@@ -219,12 +231,13 @@ def count_query(rule, settings, named):
     else:
         columns = {total: "count()", "SeenBefore": "countif(KnownTime <= ago(Frequency))"}
     columns.update({"StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)"}, **settings["add"], Servers="make_set(Computer, 20)")
+    cut = settings.get("cut", {})
     query = COUNT_QUERY.format(
         every=settings["every"], look_back=LOOK_BACK, window=window, threshold=threshold,
         events=events_filter(named[correlation["rules"][0]]),
         filled=" and ".join("isnotempty(%s)" % name for name in by + [field] * bool(field)),
-        columns=as_list(columns), by=", ".join(by), total=total)
-    return query, ["WindowStart", *by, *columns]
+        columns=as_list(columns), by=", ".join(by), total=total, cut=CUT % as_list(cut) if cut else "")
+    return query, ["WindowStart", *by, *columns, *cut]
 
 
 def convert(rule, settings, named):
