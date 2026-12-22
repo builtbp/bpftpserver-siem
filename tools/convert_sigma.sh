@@ -27,7 +27,7 @@ gen() {
       comment "$target" "PARTLY LAB-TESTED: splunk/README.md says which searches have run against a live Splunk, and when."
       comment "$target" "The bpftp_events event type names index=bpftpserver; change it in the add-on if you use another index."
     else
-      comment "$target" "NOT YET LAB-TESTED."
+      comment "$target" "PARTLY LAB-TESTED: elastic/README.md says which queries returned rows from a live server, and when."
     fi
     for f in sigma/rules/*.yml; do
       # Titles of the rules that produce a query: correlations, or a lone rule.

@@ -4,7 +4,7 @@ Configurations, searches and detection rules for collecting and analysing [Bulle
 
 BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. Its upcoming release writes events to the Windows Event Log with stable event IDs, so standard collectors (the Splunk Universal Forwarder, Winlogbeat, the Azure Monitor Agent) can pick them up without a custom parser. Named Event Log fields, a JSON Lines log file and syslog output are planned for later releases. This repository holds the files you need on the SIEM side.
 
-> **Status: first drafts; Elastic and Splunk are partly lab-tested.** Everything here is checked against synthetic samples and this repository's tests (see the **Validate** check). The Elastic and Splunk golden path (login, upload, download and failed login over FTP, FTPS and SFTP) has been run against a live server and a live SIEM; see [`elastic/`](elastic/) and [`splunk/`](splunk/). The Splunk detection searches also ran against live traffic (all but limited mode, 5002); the Elastic detection queries have not. Each folder says what it holds and what it needs.
+> **Status: first drafts; Elastic and Splunk are partly lab-tested.** Everything here is checked against synthetic samples and this repository's tests (see the **Validate** check). The Elastic and Splunk golden path (login, upload, download and failed login over FTP, FTPS and SFTP) has been run against a live server and a live SIEM; see [`elastic/`](elastic/) and [`splunk/`](splunk/). The Splunk detection searches also returned rows from live traffic (all but limited mode, 5002). In Elastic the brute-force and password-spray queries did; the others ran, but the test traffic did not trigger them. Each folder says what it holds and what it needs.
 
 ## What's here
 
