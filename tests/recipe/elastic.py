@@ -41,12 +41,22 @@ def call(method, path, body=None, key=None):
         raise SystemExit("%s %s: %s %s" % (method, path, error.code, error.read().decode("utf-8", "replace")[:600]))
 
 
-def readme_block(language, text):
-    """The code block in elastic/README.md that contains this text."""
-    readme = (REPO / "elastic/README.md").read_text(encoding="utf-8")
-    blocks = [b for b in re.findall(r"^```%s$(.*?)^```$" % language, readme, re.M | re.S) if text in b]
-    assert len(blocks) == 1, "%d %s blocks with %r in elastic/README.md" % (len(blocks), language, text)
+def readme_block(language, text, readme="elastic/README.md"):
+    """The code block in this README that contains this text."""
+    blocks = re.findall(r"^```%s$(.*?)^```$" % language, (REPO / readme).read_text(encoding="utf-8"), re.M | re.S)
+    blocks = [b for b in blocks if text in b]
+    assert len(blocks) == 1, "%d %s blocks with %r in %s" % (len(blocks), language, text, readme)
     return blocks[0].strip()
+
+
+def check_rights(key, index):
+    """The READMEs say what the key that stays on the FTP server can do."""
+    wanted = {"create_doc": True, "read": False, "index": False, "delete": False, "delete_index": False}
+    question = {"index": [{"names": [index], "privileges": list(wanted)}]}
+    found = call("POST", "/_security/user/_has_privileges", question, key)["index"][index]
+    print("The key that stays on the FTP server:", found)
+    if found != wanted:
+        raise SystemExit("the README says this key can add events, but not read, change or delete them")
 
 
 def make_keys(folder):
@@ -56,13 +66,7 @@ def make_keys(folder):
         answer = call(method, path, json.loads(body))
         key = answer["id"] + ":" + answer["api_key"]
         (pathlib.Path(folder) / name).write_text(key, encoding="ascii", newline="")
-    # The README says what the key that stays on the FTP server can do.
-    wanted = {"create_doc": True, "read": False, "index": False, "delete": False, "delete_index": False}
-    index = {"names": ["winlogbeat-test"], "privileges": list(wanted)}
-    found = call("POST", "/_security/user/_has_privileges", {"index": [index]}, key)["index"]["winlogbeat-test"]
-    print("The key that stays on the FTP server:", found)
-    if found != wanted:
-        raise SystemExit("elastic/README.md says this key can add events, but not read, change or delete them")
+    check_rights(key, "winlogbeat-test")
 
 
 def write_commands(file):
@@ -73,7 +77,12 @@ def write_commands(file):
     for number, line in enumerate(lines):
         if line.endswith(" --force"):
             line = 'cmd /c "%s --stdin < C:\\recipe\\keystore\\second.key"' % line
-        lines[number] = line + ("; if ($LASTEXITCODE) { exit 1 }" if "winlogbeat.exe" in line else "")
+        lines[number] = line
+    write_script(file, lines)
+
+
+def write_script(file, lines):
+    lines = [line + ("; if ($LASTEXITCODE) { exit 1 }" if "beat.exe" in line else "") for line in lines]
     pathlib.Path(file).write_text("\n".join(lines) + "\n", encoding="ascii", newline="\r\n")
     print("\n".join(lines))
 
@@ -151,15 +160,36 @@ def expected(events):
 
 # What Elasticsearch has --------------------------------------------------------------------------
 
-def search(text):
+def search(text, times):
     text = "\n".join(line for line in text.splitlines() if not line.startswith("//"))
-    answer = call("POST", "/_query", {"query": text, "filter": {"range": {"@timestamp": {"gte": "now-1d", "lte": "now+60d"}}}})
+    answer = call("POST", "/_query", {"query": text, "filter": {"range": {"@timestamp": times}}})
 
     def value(column, item):
         if column["type"] == "date" and item:
             return datetime.datetime.fromisoformat(item.rstrip("Z")).replace(tzinfo=datetime.timezone.utc)
         return item
     return [tuple(value(c, v) for c, v in zip(answer["columns"], row)) for row in answer["values"]]
+
+
+def compare(report, folder, searches, detections, times):
+    """Runs every search in searches.esql and detections.esql in this folder."""
+    parts = [p for p in re.split(r"\n\s*\n", (folder / "searches.esql").read_text(encoding="utf-8")) if "\nFROM " in "\n" + p]
+    assert len(parts) == len(searches), "every search in searches.esql needs its expected rows here"
+    for part in parts:
+        title = part.splitlines()[0].lstrip("/ ")
+        wanted = next(rows for start, rows in searches.items() if title.startswith(start))
+        got = search(part, times)
+        report(title, bool(wanted) and sorted(got, key=str) == sorted(wanted, key=str), "%d rows" % len(got))
+        if sorted(got, key=str) != sorted(wanted, key=str):
+            print("      expected %s\n      got      %s" % (sorted(wanted, key=str)[:5], sorted(got, key=str)[:5]))
+
+    queries = re.findall(r"^from .*?(?=^from |^//|\Z)", (folder / "detections.esql").read_text(encoding="utf-8"), re.M | re.S)
+    assert len(queries) == len(detections), "every query in detections.esql needs its expected rows here"
+    for query, wanted in zip(queries, detections):
+        got = search(query, times)
+        good = len(got) == wanted if isinstance(wanted, int) else sorted(got, key=str) == sorted(wanted, key=str)
+        number = wanted if isinstance(wanted, int) else len(wanted)
+        report("detections.esql, Event ID %s" % "/".join(re.findall(r'"(\d{4})"', query)), good and number > 0, "%d rows" % len(got))
 
 
 def documents(wanted):
@@ -198,6 +228,12 @@ def check(folder):
     report("the log holds events without names and with names", bool(both),
            "%d without, %d with; Event IDs that have both: %s" % (sum(unnamed.values()), sum(named.values()), both))
 
+    # traffic.py uses the names a%20b.txt and bell<07>name. The path in an event is the one on the server's disk.
+    shown = {e.values.get("User", "") for e in events} | {e.values.get("Path", "").split("\\")[-1] for e in events}
+    odd = sorted(name for name in shown if name.startswith(("a%", "bell")))
+    report("Windows has a%20b.txt with a space after the %, and a control character as text",
+           odd == ["a% 20b.txt", "bell\\x07name"], ", ".join(odd))
+
     found = documents(len(events))
     report("every event arrived once", sorted(str(d["winlog"]["record_id"]) for d in found) == sorted(e.record for e in events),
            "%d in Windows, %d in Elasticsearch" % (len(events), len(found)))
@@ -207,27 +243,7 @@ def check(folder):
         print("      Event ID %d: Windows %s, Elasticsearch %s" % (e.id, e.values, by_record[e.record]["winlog"].get("event_data")))
     report("every value has its name and is unchanged", not differ, "%d events differ" % len(differ) if differ else "")
 
-    searches, detections = expected(events)
-    text = (REPO / "elastic/esql/searches.esql").read_text(encoding="utf-8")
-    parts = [p for p in re.split(r"\n\s*\n", text) if "\nFROM " in "\n" + p]
-    assert len(parts) == len(searches), "every search in searches.esql needs its expected rows here"
-    for part in parts:
-        title = part.splitlines()[0].lstrip("/ ")
-        wanted = next(rows for start, rows in searches.items() if title.startswith(start))
-        got = search(part)
-        report(title, bool(wanted) and sorted(got, key=str) == sorted(wanted, key=str), "%d rows" % len(got))
-        if sorted(got, key=str) != sorted(wanted, key=str):
-            print("      expected %s\n      got      %s" % (sorted(wanted, key=str)[:5], sorted(got, key=str)[:5]))
-
-    text = (REPO / "elastic/esql/detections.esql").read_text(encoding="utf-8")
-    queries = re.findall(r"^from .*?(?=^from |^//|\Z)", text, re.M | re.S)
-    assert len(queries) == len(detections), "every query in detections.esql needs its expected rows here"
-    for query, wanted in zip(queries, detections):
-        got = search(query)
-        good = len(got) == wanted if isinstance(wanted, int) else sorted(got, key=str) == sorted(wanted, key=str)
-        number = wanted if isinstance(wanted, int) else len(wanted)
-        report("detections.esql, Event ID %s" % "/".join(re.findall(r'"(\d{4})"', query)), good and number > 0, "%d rows" % len(got))
-
+    compare(report, REPO / "elastic/esql", *expected(events), {"gte": "now-1d", "lte": "now+60d"})
     print("%d checks failed" % len(failed) if failed else "Every check passed")
     return 1 if failed else 0
 
