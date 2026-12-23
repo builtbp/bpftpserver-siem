@@ -1,0 +1,28 @@
+``` Two searches for alerts. Sigma has no words for them, so they are written by hand. ```
+``` splunk/README.md says how to make alerts of them, and how they are tested. ```
+``` They need the add-on in splunk/TA-bpftpserver. The bpftp_events event type names index=bpftpserver; change it in the add-on if you use another index. ```
+
+``` Logins from a new country: during the last day, and not from there in the 14 days before. Run it every hour. ```
+``` Many people use the accounts "anonymous" and "ftp", from anywhere. Add your own shared accounts to them. ```
+eventtype="bpftp_events" bpftp_event_id=2002 earliest=-15d latest=now NOT bpftp_user IN ("anonymous", "ftp")
+| iplocation bpftp_client_ip
+| where isnotnull(Country)
+| eval account=lower(bpftp_user)
+| stats min(_time) as first_login, values(bpftp_client_ip) as addresses, count as logins by dest, account, Country
+| eventstats min(first_login) as account_since, values(Country) as all_countries by dest, account
+| where first_login >= relative_time(now(), "-24h") AND first_login > account_since
+| table first_login, dest, account, Country, all_countries, addresses, logins
+| sort 0 - first_login
+| convert ctime(first_login)
+
+``` Admin changes outside working hours, by account and hour. Run it every 5 minutes. ```
+``` Enter your hours in the line with "start". Day 0 is Sunday, 1 is Monday. The time zone is the one of the user who owns the alert. ```
+eventtype="bpftp_admin_change" earliest=-24h latest=now
+| eval start="08:00", end="18:00", days="12345"
+| eval time=strftime(_time, "%H:%M"), day=strftime(_time, "%w"), hour=strftime(_time, "%Y-%m-%d %H:00 %z")
+| eval day=if(end <= start AND time < end, (day + 6) % 7, day)
+| where NOT like(days, "%" . day . "%") OR if(start < end, time < start OR time >= end, time < start AND time >= end)
+| stats min(_time) as first_change, count as changes, values(bpftp_page) as pages, values(bpftp_setting) as settings, values(bpftp_origin) as origins, values(bpftp_program) as programs by dest, bpftp_admin_user, hour
+| table first_change, dest, bpftp_admin_user, changes, pages, settings, origins, programs, hour
+| sort 0 - first_change
+| convert ctime(first_change)

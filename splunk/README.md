@@ -6,6 +6,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5. On 2026-12-22 version 0.4.0 of the add-on gave the right fields and search results for 898 events of a lab server with FTPS, SFTP and admin changes. They were loaded into Splunk 10.6.2.5 without a forwarder.
 > - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8004). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
+> - The two searches for [alerts](#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days. On 2026-12-22 both also ran as alerts in Splunk 10.6.2.5, every minute while events came in, and Splunk was stopped for 3 minutes in between. It reported 60 logins from a new country and 11 hours with admin changes, each of them once.
 > - Not tested: Splunk Cloud Platform, and the Common Information Model fields and tags against a data model.
 
 | Path | What it is | Where it goes |
@@ -13,6 +14,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 | [`forwarder/inputs.conf`](forwarder/inputs.conf) | Collects only this server's events, as XML | Universal Forwarder on the FTP server |
 | [`TA-bpftpserver/`](TA-bpftpserver/) | Add-on: fields, event types, tags and the [dashboard](#dashboard) | Search heads |
 | [`searches/detections.spl`](searches/detections.spl) | The [Sigma rules](../sigma/) as Splunk searches | Saved searches or alerts |
+| [`searches/country-and-hours.spl`](searches/country-and-hours.spl) | Two searches for [alerts](#alerts): logins from a new country, and admin changes outside working hours | Alerts |
 
 Builds later than 2027.0.0.1 BETA can also write a JSON Lines log and send syslog. To collect one of those instead, with the same field names and some more, see [`json-log/`](json-log/) and [`syslog/`](syslog/). Syslog needs nothing installed on the FTP server.
 
@@ -129,6 +131,50 @@ index=bpftpserver eventtype=bpftp_events bpftp_event_id=8004
 Connection numbers start again when the server restarts, so search for one within a short time range.
 
 Events 8001 to 8004 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**.
+
+## Alerts
+
+[`searches/country-and-hours.spl`](searches/country-and-hours.spl) has two searches for alerts: logins from a new country, and admin changes outside your working hours. They are not Sigma rules, because Sigma has no words for them. Make an alert of each:
+
+1. In **Search & Reporting** run one of the searches. The time range is in the search, so the one that you choose next to it does not matter.
+2. Select **Save As > Alert**, and enter a title.
+3. Fill in these fields, and leave the others as they are:
+
+   | Field | Logins from a new country | Admin changes |
+   | --- | --- | --- |
+   | **Alert type** | Run every hour | Run on Cron Schedule, `*/5 * * * *` |
+   | **Trigger** | For each result | For each result |
+   | **Throttle** | On | On |
+   | **Suppress results containing field value** | `dest,account,Country` | `dest,bpftp_admin_user,hour` |
+   | **Suppress triggering for** | 2 days | 2 days |
+
+4. Select **Add Actions**, for example **Send email** or **Add to Triggered Alerts**, and save.
+
+Both searches find everything of the last day, and Splunk suppresses what it has reported. So you get every alert once, also when Splunk was stopped for a while. An event that arrives more than a day late gives none.
+
+- **An email can say what happened** in its subject. For example, enter `New country: $result.account$ from $result.Country$ on $result.dest$`. The names are those of the columns.
+- **Splunk raises alerts for the newest 500 rows** of a run, and leaves out the others.
+- **Splunk Free** has [no alerts](https://help.splunk.com/en/splunk-enterprise/administer/admin-manual/10.0/configure-splunk-licenses/about-splunk-free).
+
+### Logins from a new country
+
+The search compares a login with the logins of the same account on the same server in the 14 days before. Splunk has its own list that says which country an address belongs to. What to know:
+
+- **It needs the logins.** The server does not write them to the Windows Event Log by default. Turn on **User Logged In** under **Settings > Logging > Events > Windows Event Log**. They are in the JSON Lines log and in syslog.
+- **It is a hint, not a proof.** A person who travels or uses a VPN gives the same alert. Its row shows the new country, all countries of the account, and the addresses.
+- **Each new country gives one alert for an account.** It can come again when the account has not logged in from there for 14 days.
+- **It stays quiet when it has nothing to compare.** That is the case for the first login of an account, and for an address without a country. Private addresses have none, and neither have hidden ones. If the server sees only the address of a proxy in your network, this search cannot find anything.
+- **Shared accounts are left out.** Many people use `anonymous` and `ftp`, from anywhere. Add the names of your own shared accounts to them.
+
+### Admin changes outside working hours
+
+- **Your hours** are in the line with `start`. In `days`, 0 is Sunday, 1 is Monday and 6 is Saturday.
+- **The time zone** is that of the Splunk user who owns the alert. Click your name, then **Preferences**, and choose it under **Time zone**. Splunk knows when the clocks change.
+- **Night shifts** work too. Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is the whole day.
+- **Holidays** are normal days.
+- **It needs event 8001**, the row **Admin changes** under **Settings > Logging > Events > Windows Event Log**. This row is on by default. The server writes the event in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial.
+- **Each alert is one Windows account on one server in one hour.** It comes with the first changes of that hour. To see the later ones too, run the search again. The search for admin changes [above](#everyday-searches) shows the values before and after.
+- **Changes through the server's admin API** have the Windows account of the server, and `programs` starts with `admin API`. If your own scripts do that at night, add `NOT bpftp_program="admin API*"` after `eventtype="bpftp_admin_change"`.
 
 ## Package checks
 

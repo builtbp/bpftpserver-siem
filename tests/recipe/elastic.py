@@ -46,7 +46,7 @@ def call(method, path, body=None, key=None):
     context = ssl.create_default_context(cafile=os.environ["ES_CA_FILE"])
     sign_in = base64.b64encode((key or "elastic:" + os.environ["ES_PASSWORD"]).encode()).decode()
     request = urllib.request.Request("https://localhost:9200" + path, method=method,
-                                     data=None if body is None else json.dumps(body).encode("utf-8"),
+                                     data=None if body is None else (body if isinstance(body, str) else json.dumps(body)).encode("utf-8"),
                                      headers={"Authorization": ("ApiKey " if key else "Basic ") + sign_in,
                                               "Content-Type": "application/json"})
     try:
@@ -186,7 +186,7 @@ def search(text, times):
 
     def value(column, item):
         if column["type"] == "date" and item:
-            return datetime.datetime.fromisoformat(item.rstrip("Z")).replace(tzinfo=datetime.timezone.utc)
+            return datetime.datetime.fromisoformat(item).astimezone(datetime.timezone.utc)
         return item
     return [tuple(value(c, v) for c, v in zip(answer["columns"], row)) for row in answer["values"]]
 
