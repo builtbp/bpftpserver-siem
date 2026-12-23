@@ -104,7 +104,7 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 
 ## Alerts that the server raises itself
 
-> **Tested with made-up events only, on 2026-12-23.** No build that you can download raises these alerts yet.
+> **Tested with the log of a real server, on 2026-12-23.** It was a test build: see [What was tested](#what-was-tested). No build that you can download raises these alerts yet.
 
 Server builds later than 2027.0.0.1 BETA watch their own log, in the Enterprise edition and in the trial. When there are too many failed logins, downloads or deletes in a short time, the server writes a security alert. You choose the alerts and their limits under **Settings > Security Options > Alerts**. An alert is an event like the others:
 
@@ -137,7 +137,10 @@ BPFTPEvents
 | order by TimeGenerated desc
 ````
 
-The [analytics rules](../analytics-rules/README.md) do not use these alerts. They count the failed logins, downloads and deletes themselves, so an attack does not raise two alerts in Microsoft Sentinel. The server counts more than they can: also the downloads and deletes that it does not log. In the Windows Event Log they are off by default. If you leave them off, use the search above to find a mass download or a mass delete.
+The [analytics rules](../analytics-rules/README.md) do not use these alerts. They count the failed logins, downloads and deletes themselves, so an attack does not raise two alerts in Microsoft Sentinel. The server can count more than they can:
+
+- **Downloads and deletes that it does not log.** In the Windows Event Log they are off by default. If you leave them off, use the search above to find a mass download or a mass delete.
+- **All addresses of an IPv6 network together.** The rules count each address by itself. An attacker with a whole network can change the address each time. Then look for 8011 and 8012 with the search above.
 
 ## Check the events of your own server
 
@@ -181,7 +184,8 @@ More was tested on Microsoft's query engine alone, with rows that were written i
 - **The same traffic, both ways.** A test build had logged 680 events in its JSON log and in the Windows log. `BPFTPEvents` gave the same values for 679 of them. The other one has a line break in a user name (see the table above).
 - **Hidden values.** 2,106 made-up events, with each combination of kept, hashed and left out names, addresses and paths, gave the values that follow from the server's source. So did the events that a test build had logged with hashes in place of these values.
 - **Copies.** 217 events that arrived as 426 copies gave the same result as without copies.
-- **The server's own alerts.** Made-up events of all eight kinds, worded as in the server's source, gave the right values both ways: as Windows events in ten forms, and as records that the server sends itself. So did the same events with names and addresses kept, hashed and left out.
+- **The server's own alerts.** A test build raised 23 alerts, of all eight kinds, and banned an IPv4 address. `BPFTPEvents` put every value of its JSON log in the right column: 72,298 values of 1,954 events. `SinceLast` was in none of them, because that takes a second alert about the same account or address. So this column was tested with made-up events only, and so were the alerts in the Windows Event Log: all eight kinds, in ten forms, with names and addresses kept, hashed and left out.
+- **The address of a ban, for a server that sends its log itself.** 13 made-up entries of the ban list gave the right `ClientIP`: for IPv4 and IPv6 clients, a network, several ranges, an address that is allowed, and a hidden address.
 - **Late events.** 145 made-up events with 240 arrivals, up to eight days late, gave the same as the tests in this repository: their own times, and each late event once.
 - **The ASIM parsers** for these events have no errors in Microsoft's tests. For the [samples](../../samples/) they return the same as the ones for Windows events, and in addition the protocol, the port and the host name of the client.
 
