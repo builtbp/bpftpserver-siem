@@ -6,8 +6,8 @@ BulletProof FTP Server can send its events over HTTPS, with nothing to install o
 >
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Ubuntu machine at GitHub and follows steps 1 to 5 below. A script sends the events in the way the server does, and each of them twice. The check compares every value and every search with the log, and makes sure that Elasticsearch has each event once. Filebeat and Elasticsearch are 9.6.0.
 >
-> - The events in that check are [samples](../../samples/): made up, in the form of the server's log. 6,581 events from the logs of lab builds of the server went through the same settings and pipeline too, on 2026-12-23, and arrived with the right values.
-> - Not tested: events 8005 and 8011 to 8018 from a real server, a server that sends to Filebeat itself, a certificate from an authority, the RPM package, the Elastic Agent, Elastic Cloud and Logstash.
+> - The events in that check are [samples](../../samples/): made up, in the form of the server's log. On 2026-12-23 a lab build of the server sent 5,179 events of its own to Filebeat and Elasticsearch 9.6.0, with FTP, FTPS and SFTP, admin changes (8001) and limited mode (5002). Each of them arrived once, with the right values. Elasticsearch was stopped for three minutes in between, and Filebeat was killed and started again three minutes later. 6,581 events from the logs of other lab builds went through the same settings and pipeline too.
+> - Not tested: events 8005 and 8011 to 8018 from a real server, a proxy or a load balancer, a certificate from an authority, the RPM package, the Elastic Agent, Elastic Cloud and Logstash.
 
 Collect the events in one way only: this one, from the [JSON Lines log](../json-log/), with [syslog](../syslog/), or from the [Windows events](../). A search over two of them would count most events twice.
 
@@ -84,6 +84,8 @@ Keep the end of the address, `?wait_for_completion_timeout=20s`. With it Filebea
 When you leave the box, the page moves what follows the port to **Path of the address**, and hides it there like a password. That is right.
 
 Select **Send a Test Event**. The page says whether the collector has taken it. In Elasticsearch its `event.code` is 8006. Then save.
+
+The collector gets the events that are checked under Settings, Logging, Events, **File Logging**. All of them are checked at first.
 
 ### 7. Search
 

@@ -13,7 +13,7 @@
 | [`BPFTPSecureProtocolError.yaml`](BPFTPSecureProtocolError.yaml) | FTPS (TLS) or SFTP (SSH) errors | Low | 1 hour |
 | [`BPFTPNewCountry.yaml`](BPFTPNewCountry.yaml) | A login from a country where the account did not log in during the 14 days before | Medium | 1 hour |
 | [`BPFTPAdminChangeOutsideHours.yaml`](BPFTPAdminChangeOutsideHours.yaml) | A change to the settings, users or groups of the server outside your working hours | Medium | 5 minutes |
-| [`BPFTPLogOutputStopped.yaml`](BPFTPLogOutputStopped.yaml) | A server that could not write one of its logs, or lost lines of it | High | 5 minutes |
+| [`BPFTPLogOutputStopped.yaml`](BPFTPLogOutputStopped.yaml) | A server that could not write one of its logs, lost lines of it, or had some refused by a collector | High | 5 minutes |
 | [`BPFTPHeartbeatMissing.yaml`](BPFTPHeartbeatMissing.yaml) | A server whose heartbeats stopped 30 minutes ago | Medium | 5 minutes |
 
 Eight of the files are generated from the [Sigma rules](../../sigma/) by [`build_analytics_rules.py`](../tools/build_analytics_rules.py). The other three are written by hand, because Sigma cannot describe what they look for: a login that is different from the ones before, the time of day where you are, and an event that did not arrive. To change a threshold in your own workspace only, edit `Threshold` in the query of the rule.
@@ -55,7 +55,7 @@ let Days = dynamic([1, 2, 3, 4, 5]);
 
 The last two rules in the table watch the logs themselves. They need a server build later than 2027.0.0.1 BETA, in the Business or Enterprise edition or in the trial. With other servers they stay quiet.
 
-- **A log output stopped.** The server writes an event when it cannot write one of its logs, and one when the log works again. You get an alert for the first, and for the second only if lines were lost. So a long outage can give two alerts, and one of less than a minute at most one. When the Windows Event Log itself fails, the first event cannot arrive. Then only the second one, or the missing heartbeats, tell you. A server that [sends its log itself](../parsers/README.md#events-that-the-server-sent-itself) never sends what the log says about log shipping, so there only the missing heartbeats tell you.
+- **A log output stopped.** The server writes an event when it cannot write one of its logs, and one when the log works again. You get an alert for the first, and for the second only if lines were lost. So a long outage can give two alerts, and one of less than a minute at most one. You also get an alert when the collector of log shipping refuses events. The server says so at most once in 10 minutes. When the Windows Event Log itself fails, the first event cannot arrive. Then only the second one, or the missing heartbeats, tell you. A server that [sends its log itself](../parsers/README.md#events-that-the-server-sent-itself) never sends what the log says about log shipping, so there only the missing heartbeats tell you.
 - **The heartbeats stopped.** The server writes a heartbeat to the Windows Event Log every 5 minutes, and log shipping sends one of its own. When none has arrived for 30 minutes, the server is down, its events do not reach Microsoft Sentinel, or somebody turned the heartbeats off. Each silence gives one alert, also when you stop a server on purpose.
 
 You can change the 5 minutes in the server under **Settings > Logging > Log Health**. The rule finds the interval itself and waits for three of them, but at least 30 minutes:
