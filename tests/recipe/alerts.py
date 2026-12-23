@@ -100,9 +100,9 @@ HOURS = (("08:00", "18:00", "12345"), ("22:00", "06:00", "12345"), ("08:00", "08
 
 
 def make_changes():
-    """A change every quarter of an hour, and one just before it, also on the days when the clocks change. And a few by one account."""
+    """A change every quarter of an hour, and one just before it, for a whole week and on the days when the clocks change. And a few by one account."""
     changes = []
-    for day in "2026-03-07", "2026-03-28", "2026-10-24", "2026-10-31", "2026-12-14":
+    for day in "2026-03-07", "2026-03-28", "2026-10-24", "2026-10-31", "2026-12-14", "2026-12-18":  # four days from each
         for quarter in range(4 * 24 * 4):
             when = datetime.datetime.fromisoformat(day + "T00:00:00+00:00") + quarter * HOUR / 4
             for moment in when - datetime.timedelta(milliseconds=1), when:
