@@ -22,6 +22,8 @@
 
 Base rules and the correlation rules built on them share a file, so `sigma-cli` can resolve them.
 
+Two more alerts are not here, because Sigma has no words for what they compare: a login from a country that is new for the account, and an admin change outside your working hours. They are searches for [Splunk](../splunk/README.md#alerts) and [Elastic](../elastic/README.md#alerts), and [rules for Microsoft Sentinel](../sentinel/analytics-rules/).
+
 Two exceptions keep normal use from raising an alert:
 
 - **Refused SSH keys** (event 2003 with the method `publickey`) are not counted as failed logins. An SSH client usually offers all its keys before the password, and the server writes an event for each key it refuses.

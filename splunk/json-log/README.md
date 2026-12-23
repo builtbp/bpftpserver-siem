@@ -7,6 +7,7 @@ Send BulletProof FTP Server's JSON Lines log to Splunk with a Universal Forwarde
 > **What is tested.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 4 below. A script writes the log in the way the server does, renames included, while the forwarder reads it. The check compares every value and every search with the log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
 > - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs were read into Splunk 10.6.2.5 on 2026-12-22, without a forwarder, and gave the right values: 3,144 lines, and 1,619 lines of a newer build, with admin changes (8001), limited mode (5002) and hidden values.
+> - The two searches for [alerts](../README.md#alerts) are tested with Windows events and with [syslog](../syslog/).
 > - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
 Use this log, [syslog](../syslog/) or the Windows events, not two of them: most events are in all three, and a search would count them twice.
@@ -24,7 +25,7 @@ Use this log, [syslog](../syslog/) or the Windows events, not two of them: most 
 4. On the FTP server install the Universal Forwarder. Put [`inputs.conf`](inputs.conf) in an app such as `etc/apps/bpftpserver_inputs/local/`, and the `outputs.conf` of the [Windows events](../README.md#set-it-up) next to it. If the server keeps its settings or its log in another folder, change the path in `inputs.conf`. Then restart the forwarder.
 5. Search `index=bpftpserver sourcetype=bpftpserver:json | stats count by bpftp_log_action`. It lists the kinds of events that have arrived.
 
-Then use the [searches](../README.md#everyday-searches), the [dashboard](../README.md#dashboard) and the [detections](../searches/detections.spl) of the Windows events.
+Then use the [searches](../README.md#everyday-searches), the [dashboard](../README.md#dashboard), the [detections](../searches/detections.spl) and the [alerts](../README.md#alerts) of the Windows events.
 
 ## Good to know
 

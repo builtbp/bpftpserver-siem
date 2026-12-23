@@ -7,6 +7,7 @@ Send BulletProof FTP Server's syslog messages to Elasticsearch, with nothing to 
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Ubuntu machine at GitHub and follows steps 1 to 5 below. A script sends the messages in the way the server does. The check compares every value and every search with the messages. Filebeat and Elasticsearch are 9.6.0.
 >
 > - The messages in that check are [samples](../../samples/): made up, in the form of the server's [syslog messages](#value-names).
+> - The two searches for [alerts](../README.md#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days.
 > - Not tested: step 6 with a running server, the RPM package, UDP, TCP without TLS, RFC 3164, the Elastic Agent, Elastic Cloud and Logstash.
 
 Collect the events in one way only: with syslog, from the JSON Lines log, or from the Windows log. A search over two of them would count most events twice.
@@ -76,7 +77,7 @@ The collector gets the events that are checked under Settings, Logging, Events, 
 
 ### 7. Search
 
-Make a login with a wrong password. In Kibana open Discover, and select **Query in ES|QL** if you see that button (a new Kibana starts in this mode). Run the first search in [`searches.esql`](../json-log/searches.esql). The rules are in [`detections.esql`](../json-log/detections.esql).
+Make a login with a wrong password. In Kibana open Discover, and select **Query in ES|QL** if you see that button (a new Kibana starts in this mode). Run the first search in [`searches.esql`](../json-log/searches.esql). The rules are in [`detections.esql`](../json-log/detections.esql), and two searches for [alerts](../README.md#alerts) in [`country-and-hours.esql`](../json-log/country-and-hours.esql).
 
 Nothing there? If the FTP server cannot reach the collector, it writes event 8002 with the reason to its other logs. If a message arrived and could not be stored, the search in [step 6 of the JSON Lines recipe](../json-log/README.md#6-search) says why.
 

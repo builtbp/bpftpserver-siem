@@ -1,0 +1,30 @@
+// Two searches for alerts. Sigma has no words for them, so they are written by hand.
+// elastic/README.md says how to make alerts of them, and how they are tested.
+// They need events collected with elastic/winlogbeat/winlogbeat.yml, and Elasticsearch 9.5 or later.
+
+// Logins from a new country: during the last day, and not from there in the 14 days before. Run it every hour, over the last 15 days.
+// Many people use the accounts "anonymous" and "ftp", from anywhere. Add your own shared accounts to them.
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "2002"
+| EVAL account = TO_LOWER(winlog.event_data.User)
+| WHERE account NOT IN ("anonymous", "ftp")
+| STATS first_login = MIN(@timestamp), logins = COUNT(*) BY server = winlog.computer_name, account, address = winlog.event_data.ClientIP
+| IP_LOCATION place = address
+| EVAL country = place.country_name
+| WHERE country IS NOT NULL
+| INLINE STATS account_since = MIN(first_login), all_countries = VALUES(country) BY server, account
+| STATS first_login = MIN(first_login), logins = SUM(logins), addresses = VALUES(address), account_since = MIN(account_since), all_countries = VALUES(all_countries) BY server, account, country
+| WHERE first_login >= NOW() - 1 day AND account_since < first_login
+| KEEP first_login, server, account, country, all_countries, addresses, logins
+
+// Admin changes outside working hours, by account and hour. Run it every 5 minutes, over the last day.
+// Enter your time zone in the first line, and your hours in the line with "start". Day 0 is Sunday, 1 is Monday.
+SET time_zone = "America/New_York";
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "8001"
+| EVAL start = "08:00", end = "18:00", days = "12345"
+| EVAL time = DATE_FORMAT("HH:mm", @timestamp), day = DATE_EXTRACT("day_of_week", @timestamp) % 7
+| EVAL day = CASE(end <= start AND time < end, (day + 6) % 7, day)
+| WHERE NOT CONTAINS(days, TO_STRING(day)) OR CASE(start < end, time < start OR time >= end, time < start AND time >= end)
+| STATS changes = COUNT(*), first_change = MIN(@timestamp), pages = VALUES(winlog.event_data.Page), settings = VALUES(winlog.event_data.Setting), origins = VALUES(winlog.event_data.Origin), programs = VALUES(winlog.event_data.Program) BY server = winlog.computer_name, user = winlog.event_data.User, hour = DATE_TRUNC(1 hour, @timestamp)
+| KEEP first_change, server, user, changes, pages, settings, origins, programs, hour

@@ -40,13 +40,13 @@ TAGS = {"authentication": {2002, 2003}, "change": FILE_CHANGES | {8001}, "endpoi
 
 
 def call(path, form=None):
-    """Asks Splunk's management port: a POST with a form, or else a GET."""
+    """Asks Splunk's management port: a POST with a form or with bytes, or else a GET."""
     sign_in = base64.b64encode(("admin:" + os.environ["SPLUNK_PASSWORD"]).encode()).decode()
-    request = urllib.request.Request("https://localhost:8089" + path, urllib.parse.urlencode(form).encode("ascii") if form else None,
-                                     {"Authorization": "Basic " + sign_in})
+    data = form if isinstance(form, bytes) else urllib.parse.urlencode(form).encode("ascii") if form else None
+    request = urllib.request.Request("https://localhost:8089" + path, data, {"Authorization": "Basic " + sign_in})
     # Splunk made its own certificate when it was installed, on this same machine.
     with urllib.request.urlopen(request, context=ssl._create_unverified_context(), timeout=120) as reply:
-        return json.load(reply)
+        return json.loads(reply.read() or "null")
 
 
 def run(text):

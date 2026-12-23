@@ -15,6 +15,7 @@ on:
       - "sigma/**"
       - "samples/json-log/**"
       - "samples/syslog/**"
+      - "tools/make_samples.py"
       - "tests/recipe/**"
       - ".github/workflows/elastic-recipe.yml"
 
@@ -43,7 +44,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install -q paramiko
+      - run: pip install -q paramiko tzdata
       - name: Make a password for this run
         run: |
           $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
@@ -108,6 +109,9 @@ jobs:
       - name: Compare Elasticsearch with the Windows log
         timeout-minutes: 6
         run: python tests/recipe/elastic.py check C:\recipe
+      - name: The searches for alerts, with made-up logins and admin changes
+        timeout-minutes: 10
+        run: python tests/recipe/alerts.py elastic
 
       # One event per line, as XML. All made up: a throwaway machine, loopback addresses and test accounts.
       - name: Keep the server's events
@@ -215,6 +219,9 @@ jobs:
       - name: Compare Elasticsearch with the messages
         timeout-minutes: 6
         run: python tests/recipe/elastic_syslog.py check samples/syslog
+      - name: The searches for alerts, with made-up logins and admin changes
+        timeout-minutes: 10
+        run: python tests/recipe/alerts.py elastic localhost 6514 "$(cat "$RUNNER_TEMP/fingerprint")"
       - name: What went wrong
         if: failure()
         run: |

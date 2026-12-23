@@ -1,0 +1,28 @@
+``` Two searches for alerts. Sigma has no words for them, so they are written by hand. ```
+``` splunk/README.md says how to make alerts of them, and how they are tested. ```
+``` They need the add-on in splunk/TA-bpftpserver. The bpftp_events event type names index=bpftpserver; change it in the add-on if you use another index. ```
+
+``` Logins from a new country: the account did not log in from there in the last 14 days. Run it every hour. ```
+``` Many people use the accounts "anonymous" and "ftp", from anywhere. Add your own shared accounts to them. ```
+eventtype="bpftp_events" bpftp_event_id=2002 earliest=-14d latest=now NOT bpftp_user IN ("anonymous", "ftp")
+| iplocation bpftp_client_ip
+| eval account=lower(bpftp_user), arrived=max(_time, _indextime)
+| where isnotnull(Country) AND arrived < relative_time(now(), "-1m")
+| stats min(_time) as first_login, min(arrived) as arrived, values(bpftp_client_ip) as addresses, count as logins by dest, account, Country
+| eval is_new=if(arrived >= relative_time(now(), "-61m"), 1, 0)
+| eventstats values(eval(if(is_new=0, Country, null()))) as known_countries by dest, account
+| where is_new=1 AND isnotnull(known_countries)
+| table first_login, dest, account, Country, known_countries, addresses, logins
+| convert ctime(first_login)
+
+``` Admin changes outside working hours, by account. Run it every 5 minutes. ```
+``` Enter your hours in the line with "start". Day 0 is Sunday, 1 is Monday. The time zone is the one of the user who owns the alert. ```
+eventtype="bpftp_admin_change" earliest=-24h latest=now
+| eval start="08:00", end="18:00", days="12345"
+| eval arrived=max(_time, _indextime), time=strftime(_time, "%H:%M"), day=strftime(_time, "%w")
+| where arrived >= relative_time(now(), "-6m") AND arrived < relative_time(now(), "-1m")
+| eval day=if(end <= start AND time < end, (day + 6) % 7, day)
+| where NOT like(days, "%" . day . "%") OR if(start < end, time < start OR time >= end, time < start AND time >= end)
+| stats min(_time) as first_change, count as changes, values(bpftp_page) as pages, values(bpftp_setting) as settings, values(bpftp_origin) as origins, values(bpftp_program) as programs by dest, bpftp_admin_user
+| table first_change, dest, bpftp_admin_user, changes, pages, settings, origins, programs
+| convert ctime(first_change)

@@ -7,6 +7,7 @@ Send BulletProof FTP Server's syslog messages to Splunk, with nothing to install
 > **What is tested.** For every change to this folder, the **Splunk recipe** check starts with a new Ubuntu 24.04 machine at GitHub and follows steps 1 to 5 below. A script sends the messages in the way the server does. The check compares every value and every search with the messages. rsyslog is 8.2312.0, and Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
 > - The messages in that check are [samples](../../samples/): made up, in the form of the server's syslog messages.
+> - The two searches for [alerts](../README.md#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days.
 > - The rsyslog settings were also tried on Ubuntu 22.04, Debian 12 and Rocky Linux 9, on 2026-12-22. Every message was in the file, unchanged.
 > - Not tested: step 6 with a running server, the RPM package of the forwarder, UDP, TCP without TLS, RFC 3164, Splunk Connect for Syslog, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
@@ -110,7 +111,7 @@ The collector gets the events that are checked under Settings, Logging, Events, 
 
 Search `index=bpftpserver sourcetype=bpftpserver:syslog | stats count by bpftp_log_action`. It lists the kinds of events that have arrived.
 
-Then use the [searches](../README.md#everyday-searches), the [dashboard](../README.md#dashboard) and the [detections](../searches/detections.spl) of the Windows events.
+Then use the [searches](../README.md#everyday-searches), the [dashboard](../README.md#dashboard), the [detections](../searches/detections.spl) and the [alerts](../README.md#alerts) of the Windows events.
 
 Nothing there? If the FTP server cannot reach the collector, it writes event 8002 with the reason to its other logs. If `/var/log/bpftpserver` on the collector has a file with the messages, look at the forwarder's own log, `/opt/splunkforwarder/var/log/splunk/splunkd.log`.
 

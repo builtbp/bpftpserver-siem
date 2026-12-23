@@ -59,7 +59,7 @@ KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (
 KIND_BY_THOUSAND = {2: (4, 2, 0), 3: (4, 3, 0), 4: (3, 4, 0), 5: (2, 5, 0), 6: (2, 6, 0)}
 
 
-def event_xml(record_id, when, event_id, values, named=True):
+def event_xml(record_id, when, event_id, values, named=True, computer=COMPUTER):
     names = NAMES.get(event_id, ACTIVITY)
     assert len(values) == len(names), event_id
     level, task, version = KIND.get(event_id) or KIND_BY_THOUSAND[event_id // 1000]
@@ -76,7 +76,7 @@ def event_xml(record_id, when, event_id, values, named=True):
         "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System>%s<Level>%d</Level><Task>%d</Task>"
         "<Opcode>0</Opcode><Keywords>%s</Keywords><TimeCreated SystemTime='%s0Z'/><EventRecordID>%d</EventRecordID><Correlation/>"
         "<Execution %s/><Channel>Application</Channel><Computer>%s</Computer>%s</System><EventData>%s</EventData></Event>"
-        % (head, level, task, keywords, when.strftime("%Y-%m-%dT%H:%M:%S.%f"), record_id, execution, COMPUTER, security, data)
+        % (head, level, task, keywords, when.strftime("%Y-%m-%dT%H:%M:%S.%f"), record_id, execution, computer, security, data)
     )
 
 
@@ -407,7 +407,7 @@ def syslog_value(text, limit=None):
     return text
 
 
-def syslog_message(line, limit=TCP_LIMIT):
+def syslog_message(line, limit=TCP_LIMIT, computer=COMPUTER):
     """A line of the JSON Lines log as the message that the server sends for the same event."""
     when = dt.datetime.fromisoformat(line["time"].replace("Z", "+00:00")).astimezone(ZONE)
     client = bool(line["session"])
@@ -428,7 +428,7 @@ def syslog_message(line, limit=TCP_LIMIT):
         return "[bpftp@67896 %s]" % " ".join('%s="%s"' % pair for pair in known if pair[1])
 
     header = "<%d>1 %s %s bpftpserver 4312 %s " % (LOCAL0 * 8 + SEVERITY[line["level"]], when.isoformat(timespec="milliseconds"),
-                                                    COMPUTER, line["action"][:32])
+                                                    computer, line["action"][:32])
     room = limit - len(header.encode("utf-8"))
     named = element()
     if len(named.encode("utf-8")) > room:  # the long values become shorter together, until the message fits
