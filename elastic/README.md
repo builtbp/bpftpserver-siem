@@ -6,7 +6,7 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested on 2026-12-17 and 2026-12-18 with lab builds of the server.
 > - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8004). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
-> - The two searches for [alerts](#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days. On 2026-12-22 both also ran as rules in Kibana 9.6.0, every minute while events came in. Kibana sent one message for each of 80 logins from a new country, and one for each of 6 accounts that changed settings.
+> - The two searches for [alerts](#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days. On 2026-12-22 both also ran as rules in Kibana 9.6.0, every minute while events came in. Kibana sent one message for each of 71 logins from a new country, and one for each of 12 hours with admin changes.
 > - Not tested: the Elastic Agent, Elastic Cloud and Logstash.
 
 | File | What it is |
@@ -155,6 +155,7 @@ Both searches find everything of the last day, and Kibana remembers what it has 
 
 - **Kibana needs an encryption key** to save a rule. It is [`xpack.encryptedSavedObjects.encryptionKey`](https://www.elastic.co/docs/explore-analyze/alerting/alerts/alerting-setup) in `kibana.yml`.
 - **With Elastic's free license** Kibana can write an alert to its own log or to an index, but not send it by email or to a chat. You can also see the alerts under **Stack Management > Alerts**.
+- **Kibana raises alerts for the newest 1,000 rows** of a run, and leaves out the others.
 
 ### Logins from a new country
 

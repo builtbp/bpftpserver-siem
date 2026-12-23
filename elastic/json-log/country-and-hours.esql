@@ -1,6 +1,7 @@
 // Two searches for alerts. Sigma has no words for them, so they are written by hand.
 // elastic/README.md says how to make alerts of them, and how they are tested.
 // They need events collected with elastic/json-log/filebeat.yml or elastic/syslog/filebeat.yml, and Elasticsearch 9.5 or later.
+// LIMIT asks for as many rows as Elasticsearch gives. Without it there are 1,000 at most.
 
 // Logins from a new country: during the last day, and not from there in the 14 days before. Run it every hour, over the last 15 days.
 // Many people use the accounts "anonymous" and "ftp", from anywhere. Add your own shared accounts to them.
@@ -16,6 +17,8 @@ FROM logs-bpftpserver.log-*
 | STATS first_login = MIN(first_login), logins = SUM(logins), addresses = VALUES(address), account_since = MIN(account_since), all_countries = VALUES(all_countries) BY server, account, country
 | WHERE first_login >= NOW() - 1 day AND account_since < first_login
 | KEEP first_login, server, account, country, all_countries, addresses, logins
+| SORT first_login DESC
+| LIMIT 10000
 
 // Admin changes outside working hours, by account and hour. Run it every 5 minutes, over the last day.
 // Enter your time zone in the first line, and your hours in the line with "start". Day 0 is Sunday, 1 is Monday.
@@ -28,3 +31,5 @@ FROM logs-bpftpserver.log-*
 | WHERE NOT CONTAINS(days, TO_STRING(day)) OR CASE(start < end, time < start OR time >= end, time < start AND time >= end)
 | STATS changes = COUNT(*), first_change = MIN(@timestamp), pages = VALUES(bpftpserver.data.page), settings = VALUES(bpftpserver.data.setting), origins = VALUES(bpftpserver.data.origin), programs = VALUES(bpftpserver.data.program) BY server = host.name, user = user.name, hour = DATE_TRUNC(1 hour, @timestamp)
 | KEEP first_change, server, user, changes, pages, settings, origins, programs, hour
+| SORT first_change DESC
+| LIMIT 10000
