@@ -87,6 +87,7 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 
 | | Windows events | Sent by the server |
 | --- | --- | --- |
+| Which events, under **Settings > Logging > Events** in the server | The list **Windows Event Log**. Logins and file activity are off by default | The list **File Logging**. Everything is on by default |
 | `Protocol` | Only for a failed login | For every event of a client |
 | `RenderedDescription` | The event as a sentence | The line in the server's own log |
 | A line break or another control character in a value | Written as text, for example `\x0A` | The character itself |

@@ -115,6 +115,8 @@ If the server cannot send later, it cannot tell you here. It says so in its othe
 
 Several servers can use the same rule and the same app. With an app for each server, you can lock out one of them without the others: take the role away from its app. In our tests, Azure went on accepting events for up to 21 minutes after that.
 
+**Which events the server sends** is set under **Settings > Logging > Events**, in the list **File Logging**. The list for the Windows Event Log does not count here. All rows are on by default, so logins, uploads, downloads and deletes arrive without a change. A busy server sends a lot of events this way, and Microsoft charges for each GB. A row that you turn off is missing in the server's own log files too. To leave out events only here, use the tab **Rules for Each Output** on the same page.
+
 The table gets the events only. On the page of the server, leave **Also send the lines without an event ID** off. The rule leaves such lines out, for example the commands of a client, so they would only use your connection. What is different from the events that the agent collects is in the [notes on the parsers](parsers/README.md#events-that-the-server-sent-itself).
 
 ## Deploy again

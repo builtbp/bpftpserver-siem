@@ -24,7 +24,7 @@ Two exceptions come from the Sigma rules too. Refused SSH keys are not counted a
 
 This rule compares a login with the earlier logins of the same account on the same server. Microsoft Sentinel itself knows the country of an address. What to know:
 
-- **It needs the logins.** The server does not write them to the Windows Event Log by default. Turn on **User Logged In** under **Settings > Logging > Events > Windows Event Log**.
+- **It needs the logins.** The server does not write them to the Windows Event Log by default. Turn on **User Logged In** under **Settings > Logging > Events > Windows Event Log**. A server that [sends its log itself](../parsers/README.md#events-that-the-server-sent-itself) sends them by default.
 - **It is a hint, not a proof.** A person who travels or uses a VPN gives the same alert. The alert shows the new country and the ones that are known for the account.
 - **Each new country gives one alert for an account.** It can come again when the account has not logged in from there for 14 days.
 - **It stays quiet when it has nothing to compare.** That is the case for the first login of an account, and for an address without a country. Private addresses have none, and neither have hidden ones and a few public ones. If the server sees only the address of a proxy in your network, this rule cannot find anything.
@@ -84,7 +84,7 @@ The [template](../DEPLOY.md) installs the rules, with the function and the workb
 
 1. Install [`BPFTPEvents`](../parsers/README.md#install-bpftpevents) first. Every rule reads from it.
 2. In Microsoft Sentinel, open **Analytics**, choose **Create > Scheduled query rule** and copy the values from the file. The files use the format of [Microsoft's own rules](https://github.com/Azure/Azure-Sentinel), which the portal cannot import.
-3. The rules for mass downloads, mass deletes and new countries need events that are off by default in the server. Turn on file activity and **User Logged In** under **Settings > Logging > Events > Windows Event Log**.
+3. The rules for mass downloads, mass deletes and new countries need events that are off by default in the server. Turn on file activity and **User Logged In** under **Settings > Logging > Events > Windows Event Log**. A server that sends its log itself sends them by default.
 4. Enter [your working hours](#admin-changes-outside-working-hours) in the first lines of `BPFTPAdminChangeOutsideHours.yaml`, or leave this rule out.
 
 ## Late events
