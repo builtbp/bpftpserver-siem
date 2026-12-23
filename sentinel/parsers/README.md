@@ -1,6 +1,6 @@
 # Parsers
 
-> **Tested in Microsoft Sentinel, on 2026-12-21 and 22**, also with events that the Azure Monitor Agent collected from a real server. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 to 23**, also with events of a real server: collected by the Azure Monitor Agent, and sent by the server itself. See [What was tested](#what-was-tested).
 
 | File | What it returns |
 | --- | --- |
@@ -81,7 +81,7 @@ The [notes on the analytics rules](../analytics-rules/README.md#if-the-server-hi
 
 ## Events that the server sent itself
 
-> **Tested in Azure with a script in place of the server, on 2026-12-22, and not with a server yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
+> **Tested with a real server, on 2026-12-23.** It was a test build: see [What was tested](#what-was-tested). Log shipping needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
 
 With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are in the table `BPFTPServer_CL`. It has a column for each field of the server's JSON log, with the same name. Only `time` is called `event_time` there, because Azure allows no column with the name `time`. `BPFTPEvents` returns these events in the same columns as the Windows events, so the rules, the workbook and your searches need no change. A few things are different:
 
@@ -121,7 +121,7 @@ The column `RenderedDescription`, the event as a sentence, can be empty after th
 
 ## What was tested
 
-In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
+In a Microsoft Sentinel workspace, on 2026-12-21 to 23:
 
 - **With the Azure Monitor Agent.** It collected 898 events that a test build newer than 2027.0.0.1 BETA wrote on Windows Server 2022, for FTP, FTPS and SFTP clients and for changes of settings. `BPFTPEvents` gave the same values as the event in the Windows log for each of them, with and without value names. `_Im_Authentication` and `_Im_FileEvent` returned their logins and files.
 - **With events that were put in by hand.** `BPFTPEvents` put every value in the right column. This was checked with 857 events that 2027.0.0.1 BETA wrote for FTP clients, with 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and with made-up events of every kind, with and without value names. The real events are logins, failed logins, refused SSH keys, uploads, downloads, renames, deletes, refused requests, a ban, FTPS and SFTP errors, and limited mode. The events about log outputs (8002 to 8004) are made up: no build that you can download writes them yet.
@@ -130,9 +130,10 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 - Each filter parameter returns the same events as a filter on the full result.
 - `_Im_Authentication`, `_ASim_Authentication`, `_Im_FileEvent` and `_ASim_FileEvent` return the server's events, with the lines above added to the custom parsers.
 
-The events that a server sends itself were tested without a server. A script sent made-up records to the table, the way the server will:
+The events that a server sends itself were tested with a real server, and with a script that sent made-up records in the same way:
 
-- **The values.** More than 1,000 records arrived. The table had every value as it was sent, also with accents, quotes, line breaks and a text of 70,000 characters. Only numbers above 9,007,199,254,740,992 lose their last digits. `BPFTPEvents` and the ASIM parsers gave the same values for them as the tests in this repository.
+- **A real server.** A test build sent 1,608 events of 26 kinds, for FTP, FTPS and SFTP clients. `BPFTPEvents` and the ASIM parsers gave the same values for them as the tests in this repository: 150,399 values were compared. A login, an upload, a download and a login with a wrong password were there for each protocol.
+- **Odd values, with the script.** More than 1,000 records arrived. The table had every value as it was sent, also with accents, quotes, line breaks and a text of 70,000 characters. Only numbers above 9,007,199,254,740,992 lose their last digits. `BPFTPEvents` and the ASIM parsers gave the same values for them as the tests in this repository.
 - **Copies.** 217 records were sent twice. The table had both copies, and `BPFTPEvents` returned each one once.
 - **A late event.** One record was three days old when it was sent. The table had the time of its arrival, and `BPFTPEvents` returned its own time.
 

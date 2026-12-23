@@ -1,6 +1,6 @@
 # Deploy to Microsoft Sentinel
 
-> **Tested in Microsoft Sentinel, on 2026-12-21 and 22**, also with a real server that the Azure Monitor Agent collects events from. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 to 23**, also with real servers: one that the Azure Monitor Agent collects events from, and one that sends its log itself. See [What was tested](#what-was-tested).
 
 [`azuredeploy.json`](azuredeploy.json) installs everything in this folder into a workspace that you already have:
 
@@ -61,9 +61,9 @@ Which events the server writes is a setting of the server. See [Before you start
 
 ## Without an agent: log shipping
 
-> **Tested in Azure with a script in place of the server, on 2026-12-22, and not with a server yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
+> **Tested with a real server, on 2026-12-23.** It was a test build: see [What was tested](#what-was-tested). Log shipping needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
 
-The server can send its log to Azure itself. Then it needs neither Azure Arc nor the Azure Monitor Agent. The events go into a table of their own, `BPFTPServer_CL`. The rules, the workbook and `BPFTPEvents` read that table too. The events are also smaller on your Azure bill: a finished download counted as 0.3 KB in our tests, and as 1.6 KB with the agent.
+The server can send its log to Azure itself. Then it needs neither Azure Arc nor the Azure Monitor Agent. The events go into a table of their own, `BPFTPServer_CL`. The rules, the workbook and `BPFTPEvents` read that table too. The events are also smaller on your Azure bill: a finished download counted as 0.4 KB in our tests, and as 1.6 KB with the agent.
 
 Use only one of the two ways for a server. With both, every event is there twice, and the analytics rules count it twice.
 
@@ -97,6 +97,8 @@ Use only one of the two ways for a server. With both, every event is there twice
    | Data collection rule ID | The output `dataCollectionRuleId` |
    | Stream | Leave it as it is |
 
+   The server must reach the ingestion address and `login.microsoftonline.com` on port 443. If it needs a proxy for that, enter it on the same page, under **Proxy (Optional)**.
+
    Choose **Send a Test Event**. If Azure takes it, turn on **Send the log events to this collector** and save. If not, the page says why.
 6. Wait a few minutes. Then look for your server in the workspace, under **Logs**. The test event has the number 8006:
 
@@ -109,9 +111,9 @@ Use only one of the two ways for a server. With both, every event is there twice
 
 [Microsoft's tutorial](https://learn.microsoft.com/azure/azure-monitor/logs/tutorial-logs-ingestion-portal) shows steps 3 and 4 with pictures.
 
-If the server cannot send later, it cannot tell you here. It says so in its other logs and under **Settings > Logging > Log Health**, and the analytics rule for missing heartbeats raises an alert after 30 minutes.
+If the server cannot send later, it cannot tell you here. It says so in its other logs and under **Settings > Logging > Log Health**, and the analytics rule for missing heartbeats raises an alert after 30 minutes. Until it can send again, the server keeps up to 50,000 events or 64 MB in memory. More than that are lost, and so is what still waits when the server stops. If no event may be missing, use the agent: then the events wait in the Windows Event Log.
 
-Several servers can use the same rule and the same app. With an app for each server, you can lock out one of them without the others.
+Several servers can use the same rule and the same app. With an app for each server, you can lock out one of them without the others: take the role away from its app. In our tests, Azure went on accepting events for up to 21 minutes after that.
 
 The table gets the events only. On the page of the server, leave **Also send the lines without an event ID** off. The rule leaves such lines out, for example the commands of a client, so they would only use your connection. What is different from the events that the agent collects is in the [notes on the parsers](parsers/README.md#events-that-the-server-sent-itself).
 
@@ -128,7 +130,7 @@ You can deploy again at any time, for example to get a newer version of these fi
 
 ## What was tested
 
-In a Microsoft Sentinel workspace, on 2026-12-21 and 22, with the Azure CLI:
+In a Microsoft Sentinel workspace, on 2026-12-21 to 23, with the Azure CLI:
 
 - **First deployment.** The workspace had no function `BPFTPEvents` and had never seen the rules. This worked three times out of three, in less than a minute each time.
 - **Second deployment.** It replaced everything without a conflict. Afterwards the functions, the rules, the workbook and the data collection rule in the workspace were the same as the files here.
@@ -140,6 +142,10 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22, with the Azure CLI:
 - **The link.** It opens the template in the Azure portal, with a field for each parameter in the table above, except `logShipping`, which is newer. The form was not sent: the deployments above were done with the Azure CLI.
 - **Log shipping, with a script in place of the server.** With `logShipping=true`, the table, the data collection rule and the parsers were there, and every output had its value. The script sent more than 1,000 made-up records to the address, with a user account that had the role from step 4. The first ones were there after 2 to 3 minutes, and every valid record had the values that were sent. Two later deployments, one of them without `logShipping`, kept the address, the ID, the role, and a retention that we had set for the table. Where none of this was there yet, a deployment without `logShipping` made none of it.
 
-Not tested: a server that is a virtual machine in Azure, a server that sends its log itself, and the sign-in of an app (step 3).
+- **Log shipping, with a real server.** On 2026-12-23 a test build ran on Windows 10 and sent its log to Azure. It signed in as an app that had only the role from step 4, on this one rule. The app, its secret and its role were made with the Azure CLI, not in the portal. The server ran ten times with different settings, while FTP, FTPS and SFTP clients logged in, transferred files and made mistakes. Its own JSON log had 1,582 events that it had to send. Each of them arrived once, with the same values. Unless an event had to wait, it was usually there within 10 seconds. The slowest one took 30. One run took almost two hours, longer than the 60 minutes for which one sign-in is good. Another one went through a proxy that asks for a name and a password.
+- **Wrong settings.** With a wrong client secret, and with a wrong rule ID, the settings page and the server's log said which of the two it was. With the right value, everything that had waited arrived.
+- **An app without its role.** After we took the role away, Azure went on accepting events for 21 minutes. 25 minutes after we took it, the server's log said that the app may not write to the rule. When the role was back, Azure needed 15 minutes to accept events again. Then everything that had waited arrived, and nothing was lost.
+
+Not tested: a server that is a virtual machine in Azure.
 
 For every change, [`tests/test_sentinel_deployment.py`](../tests/test_sentinel_deployment.py) checks that the template holds exactly the functions, rules and workbook in this folder, that the rules wait for the functions, and that everything goes into the workspace you name. [`build_azuredeploy.py`](tools/build_azuredeploy.py) generates the template from those files.

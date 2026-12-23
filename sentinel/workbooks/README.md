@@ -1,6 +1,6 @@
 # Workbook
 
-> **Tested in Microsoft Sentinel, on 2026-12-21 and 22**, also with events that the Azure Monitor Agent collected from a real server. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 to 23**, also with events of a real server: collected by the Azure Monitor Agent, and sent by the server itself. See [What was tested](#what-was-tested).
 
 [`BulletProofFTPServer.json`](BulletProofFTPServer.json) shows what happened on your FTP servers. Pick a time range at the top, and one server, several or all.
 
@@ -33,11 +33,12 @@ The [template](../DEPLOY.md) installs the workbook, with the function and the ru
 
 ## What was tested
 
-In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
+In a Microsoft Sentinel workspace, on 2026-12-21 to 23:
 
 - The queries of 12 of the 13 tiles, tables and charts gave the right numbers, for all servers, for one, for two, and for a server without events. They ran on 857 events that 2027.0.0.1 BETA wrote for FTP clients, on 692 that a newer test build wrote for FTP, FTPS and SFTP clients, and on a few made-up ones. Each result was compared with a separate count of the same events.
 - The same check gave the right numbers for the events that the Azure Monitor Agent collected from a test build on Windows Server 2022: the 898 of the test, and one that the server's setup had written.
-- These 12 were looked at in the Azure portal with the light theme, and in the Microsoft Defender portal with the dark theme. Every tile, table and chart was there. Both pickers were tried in the Azure portal.
+- For 1,608 events that a test build [sent itself](../DEPLOY.md#without-an-agent-log-shipping), all 13 gave the same rows as the tests in this repository.
+- The 12 were looked at in the Azure portal with the light theme, and in the Microsoft Defender portal with the dark theme. Every tile, table and chart was there. Both pickers were tried in the Azure portal.
 - The 13th, the table of log outputs, gave the right rows for made-up events, and was looked at with such events in the Azure portal. No build that you can download writes these events yet.
 - The [template](../DEPLOY.md) installs the workbook.
 

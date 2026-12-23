@@ -31,7 +31,7 @@ Send BulletProof FTP Server's Windows events to Microsoft Sentinel with the Azur
 
 ## Without an agent
 
-> **Tested in Azure with a script in place of the server, on 2026-12-22, and not with a server yet.** It needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
+> **Tested with a real server, on 2026-12-23.** It was a test build. 1,582 events were compared with the server's own log: each arrived once, with the same values. Log shipping needs the Enterprise edition or the trial, in a server build later than 2027.0.0.1 BETA. No build that you can download has it yet.
 
 The server can also send its log straight to Azure, without Azure Arc and without the Azure Monitor Agent. The template, the rules and the workbook are the same. See [log shipping](DEPLOY.md#without-an-agent-log-shipping).
 

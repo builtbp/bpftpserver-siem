@@ -8,7 +8,7 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 >
 > - **Elastic:** the [recipe](elastic/) is tested from start to finish with the server build you can download, for every change (the **Elastic recipe** check). The ones for the [JSON Lines log](elastic/json-log/), for [syslog](elastic/syslog/) and for [HTTPS](elastic/https/) are tested with made-up events.
 > - **Splunk:** the [recipe](splunk/) is tested from start to finish with the server build you can download, for every change (the **Splunk recipe** check). The ones for the [JSON Lines log](splunk/json-log/), for [syslog](splunk/syslog/) and for [HTTPS](splunk/https/) are tested with made-up events.
-> - **Microsoft Sentinel:** the [template](sentinel/), with its parsers, rules and workbook, was tested with a real server and the Azure Monitor Agent, on 2026-12-22. The server was a test build, newer than the one you can download.
+> - **Microsoft Sentinel:** the [template](sentinel/), with its parsers, rules and workbook, was tested with a real server: on 2026-12-22 with the Azure Monitor Agent, and on 2026-12-23 with a server that sent its log to Azure itself. Both were test builds, newer than the one you can download.
 > - **Sigma rules, samples and the add-on package:** checked for every change (the **Validate** check).
 
 ## What's here

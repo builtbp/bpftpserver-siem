@@ -1,6 +1,6 @@
 # Analytics rules
 
-> **Tested in Microsoft Sentinel, on 2026-12-21 and 22.** All eleven rules ran on Sentinel's own schedule and raised the alerts they should. The first seven also ran on events that the Azure Monitor Agent collected from a real server. The last four ran on the schedule with made-up events only. See [What was tested](#what-was-tested).
+> **Tested in Microsoft Sentinel, on 2026-12-21 to 23.** All eleven rules ran on Sentinel's own schedule and raised the alerts they should. The first seven also ran on events of a real server, collected by the Azure Monitor Agent and sent by the server itself. The last four ran on the schedule with made-up events only. See [What was tested](#what-was-tested).
 
 | File | Alerts on | Severity | Runs every |
 | --- | --- | --- | --- |
@@ -128,7 +128,7 @@ SecurityAlert
 
 ## What was tested
 
-In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
+In a Microsoft Sentinel workspace, on 2026-12-21 to 23:
 
 - **With a real server.** On 2026-12-22 the Azure Monitor Agent collected the events of a test build on Windows Server 2022, while FTP, FTPS and SFTP clients guessed passwords, downloaded and deleted many files, and sent broken handshakes. Each of the first seven rules raised one alert: for 24 failed logins for 11 accounts, 13 of them for one account, 133 downloads, 62 deletes, a ban, limited mode, and a TLS and an SSH error. A separate count of the events gave the same numbers, with one exception: see the next point. The rules that run every 5 minutes needed 7 to 9 minutes from the first event, and the hourly rule 53 minutes. Two refused SSH keys before a right password raised nothing.
 - **The number of events in an alert.** In that run, the alert about the two errors said `Events: 1`, because Sentinel shows equal values once. The rules on single events now give the total. Copies of the changed rules ran in the workspace on the same events, and a fourth copy on 12 refused requests of five kinds. Each alert showed the right number.
@@ -142,6 +142,7 @@ In a Microsoft Sentinel workspace, on 2026-12-21 and 22:
 - **Logins from a new country, with made-up events only.** A copy of the rule ran on Sentinel's schedule, with the logins written into its query. Eight first logins from a country gave eight alerts, also two countries in one hour, a name in capital letters, and a login that arrived three hours late. Known countries, the first login of an account, private and hidden addresses, `anonymous`, and an account whose last login was 15 days old gave none. On the query engine, 144 hourly runs over the logins of more than 60 accounts gave the same 82 alerts as a separate count.
 - **Admin changes outside working hours.** A copy of the rule ran on the schedule too, with made-up changes. Seven of them were after the end of the working day and gave the six alerts that should come, because two were by one account in one run. Two changes before the end gave none, also one that arrived after it. On the query engine, the answer was right for 119,808 times in 13 combinations of time zone, hours and days, around both changes of the clocks. The real server had written 78 admin changes. With a time zone where it was night, the rule found all of them, and with two where it was day, none.
 - **Events that a server sends itself, with a script in place of the server.** On 2026-12-22 the rules also ran on made-up records in the table for [log shipping](../DEPLOY.md#without-an-agent-log-shipping). Each of the eleven rules raised the alert that it should. The records of 12 failed logins and 120 downloads were there twice, and the alerts said 12 and 120.
+- **Events that a real server sent itself.** On 2026-12-23 a test build sent its log to Azure, while clients guessed passwords, downloaded and deleted many files, and sent broken handshakes. Each of the first seven rules raised one alert, with the numbers of the server's own log: 27 failed logins for 11 accounts, 14 of them for one account, 135 downloads, 62 deletes, a ban, limited mode, and a TLS and an SSH error. The rules that run every 5 minutes needed 8 to 9 minutes from the last event, and the hourly rule 34.
 - **After days without a connection, on the query engine only.** The made-up events of four quiet days arrived at once. As records that the server sent itself, they raised no alert, and a real burst among them raised one. With the times that Azure gives to events of the agent, five rules raised a false alert, and four an alert with the wrong time.
 - **Speed.** With a million made-up events a day, a query usually took 1 to 4 seconds. The slowest of 63 runs took 22 seconds. The rule for new countries looks back 14 days: with a million logins in that time it took 4 to 8 seconds, and with four million 15.
 
