@@ -288,7 +288,7 @@ def outputs():
             "workingHoursStart": {"type": "string", "defaultValue": "08:00", "allowedValues": times, "metadata": {
                 "description": "When your working hours start. Only used with a time zone."}},
             "workingHoursEnd": {"type": "string", "defaultValue": "18:00", "allowedValues": times, "metadata": {
-                "description": "When they end. An end before the start is on the next day. The same time as the start means the whole day."}},
+                "description": "When they end. An end before the start is on the next day. The same time as the start means a working day of 24 hours, which starts at that time."}},
             "workingDays": {"type": "string", "defaultValue": next(iter(DAYS)), "allowedValues": list(DAYS), "metadata": {
                 "description": "The days on which your working hours start."}},
             "logShipping": {"type": "bool", "defaultValue": False, "metadata": {

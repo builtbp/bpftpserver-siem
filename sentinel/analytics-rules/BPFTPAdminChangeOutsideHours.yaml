@@ -27,7 +27,7 @@ query: |
   // Frequency and LookBack must match the rule's schedule. If you change one, change the other.
   let Frequency = 5m;
   let LookBack = 1d;
-  // Hours that end before they start go on after midnight, and belong to the day on which they started. Equal hours are the whole day.
+  // Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is a working day of 24 hours, which starts at that time.
   let Length = iff(Start == End, 1d, (End - Start) % 1d);
   BPFTPEvents
   | where TimeGenerated >= ago(LookBack) and EventID == 8001

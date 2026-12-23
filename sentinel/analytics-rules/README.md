@@ -43,7 +43,7 @@ let Days = dynamic([1, 2, 3, 4, 5]);
 ````
 
 - **The time zone** is a name from [Microsoft's list](https://learn.microsoft.com/kusto/query/timezone). The rule knows when the clocks change. If Microsoft Sentinel does not know the name, for example `Pacific Standard Time`, every change raises an alert that says so.
-- **Night shifts** work too. Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is the whole day.
+- **Night shifts** work too. Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is a working day of 24 hours, which starts at that time.
 - **Holidays** are normal days for this rule.
 - **It needs event 8001.** The server writes it in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial.
 - **One alert** covers all changes of a Windows account on a server that arrived since the last run, because one save can write many events. It shows their number, the first of them with the values before and after, and from where and with which program they were made. A password is never part of it.
