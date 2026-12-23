@@ -58,6 +58,8 @@ In BulletProof FTP Server open **Settings > Logging > Log Shipping**. Fill in th
 
 Select **Send a Test Event**. The page says whether Splunk has taken it, and what to search for. Then save.
 
+Splunk gets the events that are checked under Settings, Logging, Events, **File Logging**. All of them are checked at first.
+
 ### 6. Search
 
 Search `index=bpftpserver eventtype=bpftp_events | stats count by bpftp_event_id`. It lists the Event IDs that have arrived. 8006 is the test event.
