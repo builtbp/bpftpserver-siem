@@ -16,7 +16,7 @@ from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" a
 from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" and event.code=="5002"
 
 // BulletProof FTP Server Log Output Stopped (rules/bpftp_log_output_stopped.yml)
-from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" and (event.code in ("8002", "8003")) and not message like "*No record was lost*"
+from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" and (event.code in ("8002", "8003", "8005")) and not message like "*No record was lost*"
 
 // BulletProof FTP Server Mass Delete by One User (rules/bpftp_mass_delete.yml)
 from * metadata _id, _index, _version | where event.dataset=="bpftpserver.log" and event.code=="3021"
