@@ -46,7 +46,7 @@ def event(text, computer):
                  "change": "Action", "old_value": "OldValue", "new_value": "NewValue"}
         values = {names[name]: value for name, value in data.items() if name in names}
         values["Setting"] = "/".join(data[name] for name in ("account", "setting") if name in data)
-    elif 8002 <= number <= 8004:
+    elif 8002 <= number <= 8005:
         values = {name.title().replace("_", ""): value for name, value in data.items()}
         values["Detail"] = line["message"]
     else:

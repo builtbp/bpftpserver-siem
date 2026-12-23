@@ -72,9 +72,9 @@ FROM logs-bpftpserver.log-*
 | KEEP @timestamp, user.name, bpftpserver.data.page, bpftpserver.data.setting, bpftpserver.data.change, message
 | SORT @timestamp DESC
 
-// A log output stopped or lost lines, or works again (8002, 8003)
+// A log output stopped or lost lines (8002), works again (8003), or its collector refused events (8005)
 FROM logs-bpftpserver.log-*
-| WHERE event.code IN ("8002", "8003")
+| WHERE event.code IN ("8002", "8003", "8005")
 | KEEP @timestamp, event.code, bpftpserver.data.output, bpftpserver.data.lost, message
 | SORT @timestamp DESC
 

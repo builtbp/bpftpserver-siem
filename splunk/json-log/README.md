@@ -6,9 +6,9 @@ Send BulletProof FTP Server's JSON Lines log to Splunk with a Universal Forwarde
 >
 > **What is tested.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 4 below. A script writes the log in the way the server does, renames included, while the forwarder reads it. The check compares every value and every search with the log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
-> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs were read into Splunk 10.6.2.5 on 2026-12-22, without a forwarder, and gave the right values: 3,144 lines, and 1,619 lines of a newer build, with admin changes (8001), limited mode (5002) and hidden values.
+> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs were read into Splunk 10.6.2.5 on 2026-12-22, without a forwarder, and gave the right values: 3,144 lines, and 1,619 lines of a newer build, with admin changes (8001), limited mode (5002) and hidden values. On 2026-12-23 so did a log of 4,815 lines in which a server reported an outage of one of its outputs (8002, 8003) and its heartbeat (8004).
 > - The two searches for [alerts](../README.md#alerts) are tested with Windows events and with [syslog](../syslog/).
-> - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
+> - Not tested: event 8005 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
 Collect the events in one way only: from this log, [sent by the server itself](../https/), with [syslog](../syslog/), or from the [Windows events](../). A search over two of them would count most events twice.
 
@@ -69,6 +69,6 @@ Then use the [searches](../README.md#everyday-searches), the [dashboard](../READ
 | `duration_ms` | `bpftp_duration_ms` |
 | `reason` | `bpftp_reason`, and `reason` for a failed login |
 | `message` | `bpftp_detail`. `bpftp_message` for 5002, 6010 and 6011. Some texts start with a word such as `LOGIN-ERROR:`, which Windows does not have |
-| `data` | For an admin change and the state of a log, the [fields of the Windows events](../README.md#fields). An admin change by the admin API also has `bpftp_api_user` and `bpftp_api_from`, which are in `bpftp_program` in Windows |
+| `data` | For an admin change and the state of a log, the [fields of the Windows events](../README.md#fields). An admin change by the admin API also has `bpftp_api_user` and `bpftp_api_from`, which are in `bpftp_program` in Windows. Event 8005 also has `bpftp_refused`, the number of refused events, which is only in the text in Windows |
 
 A value that the server does not know has no field. For a value that a later build adds, use `json_extract(_raw, "name")` in a search.

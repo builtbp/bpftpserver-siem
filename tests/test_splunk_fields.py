@@ -90,6 +90,11 @@ EXPECTED = {
                         "Version 2027.0.0.1.",
         "bpftp_output": "eventlog", "bpftp_state": "working", "bpftp_written": 1234, "bpftp_waiting": 0, "bpftp_dropped": 0,
         "bpftp_version": "2027.0.0.1", "action": "unknown", "severity": "informational"},
+    (8005, 0): {
+        "bpftp_detail": "Log shipping: the collector refused 2 events (logs.example.com did not accept the request (status 400)). "
+                        "They are kept and tried again later.",
+        "bpftp_output": "https", "bpftp_state": "working", "bpftp_written": 8260, "bpftp_waiting": 2, "bpftp_dropped": 0,
+        "bpftp_lost": 0, "bpftp_reason": "logs.example.com did not accept the request (status 400)", "action": "unknown", "severity": "medium"},
 }
 
 

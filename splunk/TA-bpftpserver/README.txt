@@ -132,6 +132,8 @@ Release notes
   - The events that the server sends to Splunk itself, over HTTPS. A new field
     bpftp_record_id is the same for each copy of an event, and the dashboard
     counts such an event once.
+  - Event 8005: the system that the server sends its events to has refused
+    some of them. It is on the dashboard, with a severity of medium.
 
 0.6.0
   - Events of other programs in the Windows Application log keep the fields that

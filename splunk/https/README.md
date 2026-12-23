@@ -60,7 +60,7 @@ Select **Send a Test Event**. The page says whether Splunk has taken it, and wha
 
 ### 6. Search
 
-Search `index=bpftpserver eventtype=bpftp_events | stats count by bpftp_event_id`. It lists the Event IDs that have arrived.
+Search `index=bpftpserver eventtype=bpftp_events | stats count by bpftp_event_id`. It lists the Event IDs that have arrived. 8006 is the test event.
 
 Then use the [searches](../README.md#everyday-searches), the [dashboard](../README.md#dashboard), the [detections](../searches/detections.spl) and the [alerts](../README.md#alerts) of the Windows events.
 
@@ -76,6 +76,7 @@ Then use the [searches](../README.md#everyday-searches), the [dashboard](../READ
 
   `keepempty=true` keeps the events that came another way and have no such ID. The data models of Splunk count both copies.
 - **When Splunk does not accept the token or the index,** the server keeps the events and tries again every minute. The page and event 8002 in the other logs say why.
+- **When Splunk refuses single events,** the server keeps up to 1,000 of them and tries them again, one a minute. Event 8005 in its other logs says why.
 - **Heartbeat.** The server sends event 8004 every 5 minutes. One of the [searches](../README.md#everyday-searches) lists the servers that have stopped doing so.
 - **It ends with the trial or the license.** The last event of the server is then 5002 (limited mode).
 - **Hidden values.** A rule for this output can send a hash in place of a user name, an address or a path (Settings, Logging, Events, **Rules for Each Output**). It arrives in the same field, as `hash:` and the hash.

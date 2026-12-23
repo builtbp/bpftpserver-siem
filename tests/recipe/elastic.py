@@ -26,7 +26,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 Event = collections.namedtuple("Event", "record time id named values computer", defaults=[None])
 LATER = {8001: "User Machine Origin Program Page Setting Action OldValue NewValue".split(),
-         **dict.fromkeys((8002, 8003, 8004), "Detail Output State Written Waiting Dropped Lost DurationSeconds Reason Version".split())}
+         **dict.fromkeys((8002, 8003, 8004, 8005), "Detail Output State Written Waiting Dropped Lost DurationSeconds Reason Version".split())}
 
 
 class Report:
@@ -169,7 +169,7 @@ def expected(events):
         "FTPS or SFTP": secure,
         "Running in limited": limited,
         "Admin changes": rows([8001], "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
-        "A log output stopped": rows([8002, 8003], "id", "Output", "Lost", "Detail"),
+        "A log output stopped": rows([8002, 8003, 8005], "id", "Output", "Lost", "Detail"),
         "Servers without": [(max(times), computer) for computer, times in heartbeats.items()],
     }
     stopped = [e for e in by_id[8002] + by_id[8003] if "No record was lost" not in e.values["Detail"]]
