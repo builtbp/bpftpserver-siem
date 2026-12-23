@@ -13,7 +13,7 @@ import sys
 import unittest
 import xml.etree.ElementTree as ET
 
-from test_elastic_json import sample
+from test_elastic_json import LOGS, sample
 from test_splunk_extractions import JSON_LOG
 from test_splunk_json import log_fields
 
@@ -35,7 +35,7 @@ class SplunkHttps(unittest.TestCase):
     maxDiff = None
 
     def test_an_event_has_the_fields_of_the_line_in_the_log_and_its_record_id(self):
-        for name in "basic-lines", "detection-traffic", "odd-lines":
+        for name in LOGS:
             lines = [text for text, line in sample(name) if line]
             events = send_https.numbered(lines, name)
             self.assertEqual(len(events), len(lines))

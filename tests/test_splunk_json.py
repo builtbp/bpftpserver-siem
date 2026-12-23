@@ -15,7 +15,7 @@ import re
 import sys
 import unittest
 
-from test_elastic_json import make_samples, sample
+from test_elastic_json import LOGS, make_samples, sample
 from test_splunk_extractions import JSON_LOG, PROPS, events, load_extracts, settings
 from test_splunk_fields import add_on_fields, load_evals
 
@@ -26,7 +26,8 @@ import splunk_json  # noqa: E402
 EXTRACTS, EVALS = load_extracts(JSON_LOG), load_evals(JSON_LOG)
 # What a Windows event does not have.
 ONLY_IN_THE_LOG = {"bpftp_log_action", "bpftp_category", "bpftp_level", "bpftp_logged_in", "bpftp_anonymous", "bpftp_group", "bpftp_client_port",
-                   "bpftp_client_host", "bpftp_command", "bpftp_duration_ms", "bpftp_api_user", "bpftp_api_from", "bpftp_refused"}
+                   "bpftp_client_host", "bpftp_command", "bpftp_duration_ms", "bpftp_api_user", "bpftp_api_from", "bpftp_refused",
+                   "bpftp_banned_address", "bpftp_banned_by"}
 
 
 def log_fields(text):
@@ -45,7 +46,7 @@ class SplunkJson(unittest.TestCase):
 
     def test_the_log_gives_the_fields_of_the_windows_events(self):
         compared = 0
-        for xml, log in ("basic-events", "basic-lines"), ("detection-traffic", "detection-traffic"):
+        for xml, log in ("basic-events", "basic-lines"), ("detection-traffic", "detection-traffic"), ("security-alerts", "security-alerts"):
             # The heartbeats are of two outputs, and a 1000 has no number in the log.
             windows = [f for f in map(add_on_fields, events(xml + ".xml")) if f["bpftp_event_id"] not in ("0", "1000", "8004")]
             lines = [f for f in (log_fields(text) for text, _ in sample(log)) if "bpftp_event_id" in f and f["bpftp_event_id"] != "8004"]
@@ -59,7 +60,7 @@ class SplunkJson(unittest.TestCase):
                 # The text has a word such as "LOGIN-ERROR:" before it, and these events have a result in the log.
                 allowed = {"2003": {"bpftp_detail"}, "5002": {"bpftp_message", "action"}, "6010": {"bpftp_message", "action"},
                            "6011": {"bpftp_message", "action"}, "8002": {"bpftp_detail", "action"}, "8003": {"bpftp_detail", "action"},
-                           "8005": {"bpftp_detail", "action"},
+                           "8005": {"bpftp_detail", "action"}, **{str(alert): {"bpftp_detail"} for alert in range(8011, 8019)},
                            "8001": {"bpftp_program"} if "bpftp_api_user" in found else set()}
                 self.assertLessEqual(different, allowed.get(number, set()), (number, {n: (wanted[n], found.get(n)) for n in different}))
                 compared += 1
@@ -67,7 +68,7 @@ class SplunkJson(unittest.TestCase):
 
     def test_every_line_has_the_fields_that_the_check_in_splunk_expects(self):
         broken = 0
-        for name in "basic-lines", "detection-traffic", "odd-lines":
+        for name in LOGS:
             for text, line in sample(name):
                 found = log_fields(text)
                 if not line:
@@ -93,6 +94,13 @@ class SplunkJson(unittest.TestCase):
             "bpftp_user": "hash:da881843ac447a1d1f61efda2637f345", "user": "hash:da881843ac447a1d1f61efda2637f345",
             "src": "hash:e92fa3675eab251ea92c1b32ccf7d4fe", "bpftp_path": old + " -> " + new, "file_path": new})
 
+    def test_who_is_hidden_in_a_ban_and_in_an_alert(self):
+        found = {f["bpftp_event_id"]: f for f in (log_fields(text) for text, line in sample("odd-lines") if line.get("event_id") in (4015, 8011))}
+        self.assertEqual((found["4015"]["bpftp_banned_address"], found["4015"]["bpftp_banned_by"]), ("hash:e92fa3675eab251ea92c1b32ccf7d4fe", "server"))
+        self.assertEqual({n: found["8011"][n] for n in ("user", "src", "bpftp_count", "signature")}, {
+            "user": "hash:da881843ac447a1d1f61efda2637f345", "src": "hash:e92fa3675eab251ea92c1b32ccf7d4fe", "bpftp_count": 10,
+            "signature": "ALERT_BRUTE_FORCE"})
+
     def test_the_page_says_what_becomes_of_every_name(self):
         table = splunk_json.README.split("## Field names")[1]
         self.assertEqual(re.findall(r"^\| `(\w+)` \|", table, re.M), list(make_samples.JSON_LINE))
@@ -108,7 +116,7 @@ class SplunkJson(unittest.TestCase):
         rule = transforms[props["TRANSFORMS-bpftp_protocol"]]
         self.assertEqual((rule["DEST_KEY"], rule["FORMAT"]), ("queue", "nullQueue"))
         dropped = 0
-        for name in "basic-lines", "detection-traffic", "odd-lines":
+        for name in LOGS:
             for text, line in sample(name):
                 drops = re.search(rule["REGEX"], text) is not None
                 self.assertEqual(drops, line.get("action", "").startswith("FTPClient_Protocol_"), text[:200])
@@ -147,7 +155,8 @@ class SplunkJson(unittest.TestCase):
         self.assertIn("sourcetype=%s " % JSON_LOG, splunk_json.LINES)
         self.assertIn(search, (PROPS.parent.parent / "README.txt").read_text(encoding="utf-8"))
         self.assertEqual(settings("EVAL", JSON_LOG).keys() - settings("EVAL").keys(), {
-            "bpftp_group", "bpftp_client_host", "bpftp_command", "bpftp_api_user", "bpftp_api_from", "bpftp_refused"})
+            "bpftp_group", "bpftp_client_host", "bpftp_command", "bpftp_api_user", "bpftp_api_from", "bpftp_refused",
+            "bpftp_banned_address", "bpftp_banned_by"})
 
 
 if __name__ == "__main__":

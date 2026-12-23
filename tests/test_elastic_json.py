@@ -28,11 +28,13 @@ README = (elastic_json.FOLDER / "README.md").read_text(encoding="utf-8")
 SETTINGS = yaml.safe_load((elastic_json.FOLDER / "filebeat.yml").read_text(encoding="utf-8"))
 INPUT, OUTPUT = SETTINGS["filebeat.inputs"][0], SETTINGS["output.elasticsearch"]
 KINDS = elastic_json.event_kinds()
+LOGS = sorted(file.stem for file in (ROOT / "samples" / "json-log").glob("*.jsonl"))
 # The types that the Elastic Common Schema expects in each category.
 ECS_TYPES = {
     "authentication": {"start", "end", "info"},
     "configuration": {"access", "change", "creation", "deletion", "info"},
     "file": {"access", "change", "creation", "deletion", "info"},
+    "intrusion_detection": {"allowed", "denied", "info"},
     "network": {"access", "allowed", "connection", "denied", "end", "info", "protocol", "start"},
 }
 
@@ -74,7 +76,7 @@ class ElasticJson(unittest.TestCase):
 
     def test_only_commands_and_the_list_of_admin_changes_stay_behind(self):
         left_out = 0
-        for name in "basic-lines", "detection-traffic", "odd-lines":
+        for name in LOGS:
             for text, line in sample(name):
                 dropped = any(re.search(pattern, text) for pattern in INPUT["exclude_lines"])
                 self.assertEqual(dropped, line.get("action", "").startswith("FTPClient_Protocol_"), text[:200])
@@ -99,13 +101,14 @@ class ElasticJson(unittest.TestCase):
             for category in kind.get("category", []):
                 self.assertLessEqual(set(kind["type"]), ECS_TYPES[category], event_id)
             self.assertTrue(kind.get("category") or kind["type"] in (["error"], ["info"]), event_id)
+        self.assertEqual({event_id: kind["kind"] for event_id, kind in KINDS.items() if "kind" in kind}, dict.fromkeys(map(str, range(8011, 8019)), "alert"))
 
     def test_the_readme_says_what_becomes_of_every_name(self):
         self.assertEqual(re.findall(r"^\| `(\w+)` \|", README, re.M), list(make_samples.JSON_LINE))
 
     def test_every_sample_line_has_the_values_of_the_log_in_order(self):
         names = list(make_samples.JSON_LINE)
-        for name in "basic-lines", "detection-traffic", "odd-lines":
+        for name in LOGS:
             for text, line in sample(name):
                 if line:
                     self.assertEqual(list(line)[:len(names)], names, text[:200])
@@ -144,6 +147,20 @@ class ElasticJson(unittest.TestCase):
                 self.assertEqual([line["message"].split(": ", 1)[1]] + [data.get(name, "") for name in (
                     "output", "state", "written", "waiting", "dropped", "lost", "duration_seconds")] + [line["reason"], ""], values)
 
+    def test_the_alerts_have_the_values_of_the_windows_events(self):
+        found = []
+        for _, line in sample("security-alerts"):
+            data = {name: str(value) for name, value in line["data"].items()}
+            if line["event_id"] == 4015:
+                self.assertIn("[-%s]" % data["banned_address"], line["message"])
+                continue
+            start, sentence = line["message"].split(": ", 1)
+            self.assertEqual((start, line["result"], line["logged_in"]), ("SECURITY ALERT", "", False))
+            found.append((line["event_id"], [line["user"], line["client_ip"], sentence] + [
+                data.get(name, "") for name in ("count", "minutes", "total_bytes", "since_last", "held_alerts")]))
+        self.assertEqual({number for number, _ in found}, set(range(8011, 8019)))
+        self.assertEqual(found, [item for item in windows_values("security-alerts") if item[0] != 4015])
+
     def test_the_document_of_an_upload(self):
         """elastic_json.document() says what the check in Elasticsearch must find. Here is one in full."""
         [text] = [text for text, line in sample("basic-lines") if line["event_id"] == 3002]
@@ -158,6 +175,16 @@ class ElasticJson(unittest.TestCase):
             "file.path": path, "file.directory": "C:\\ftp\\alice\\outbound", "file.name": "invoices-2026-11.csv", "file.extension": "csv",
             "bpftpserver.category": "file", "bpftpserver.result": "success", "bpftpserver.session": "[000006]",
             "bpftpserver.logged_in": True, "bpftpserver.anonymous": False})
+
+    def test_the_document_of_an_alert(self):
+        [text] = [text for text, line in sample("security-alerts") if line["event_id"] == 8014]
+        self.assertEqual(elastic_json.document(text, KINDS), {
+            "@timestamp": "2026-11-29T15:16:58.000Z", "event.kind": "alert", "event.module": "bpftpserver", "event.dataset": "bpftpserver.log",
+            "event.action": "ALERT_MASS_DOWNLOAD", "event.code": "8014", "event.category": ["intrusion_detection"], "event.type": ["info"],
+            "log.level": "warning", "message": json.loads(text)["message"], "user.name": "svc-export", "related.user": ["svc-export"],
+            "source.address": "198.51.100.60", "source.ip": "198.51.100.60", "related.ip": ["198.51.100.60"],
+            "bpftpserver.category": "audit", "bpftpserver.logged_in": False, "bpftpserver.anonymous": False,
+            "bpftpserver.data.count": 100, "bpftpserver.data.minutes": 10, "bpftpserver.data.total_bytes": 2457600})
 
     def test_the_file_of_a_folder_change_and_of_a_rename(self):
         found = {line["event_id"]: elastic_json.document(text, KINDS) for text, line in sample("basic-lines")}

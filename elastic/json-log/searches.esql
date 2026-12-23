@@ -78,6 +78,12 @@ FROM logs-bpftpserver.log-*
 | KEEP @timestamp, event.code, bpftpserver.data.output, bpftpserver.data.lost, message
 | SORT @timestamp DESC
 
+// Security alerts that the server raised itself (8011 to 8017), and its test alert (8018)
+FROM logs-bpftpserver.log-*
+| WHERE event.kind == "alert"
+| KEEP @timestamp, event.code, user.name, source.address, message
+| SORT @timestamp DESC
+
 // Servers without a heartbeat for 15 minutes (8004). There is one every 5 minutes. Use a range of a day or more
 FROM logs-bpftpserver.log-*
 | WHERE event.code == "8004"

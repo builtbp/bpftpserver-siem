@@ -49,6 +49,10 @@ def event(text, computer):
     elif 8002 <= number <= 8005:
         values = {name.title().replace("_", ""): value for name, value in data.items()}
         values["Detail"] = line["message"]
+    elif number in splunk.ALERTS:
+        names = {"user": "User", "client_ip": "ClientIP", "message": "Detail", "count": "Count", "minutes": "Minutes", "total_bytes": "Bytes",
+                 "since_last": "SinceLast", "held_alerts": "HeldAlerts"}
+        values = {names[name]: value for name, value in {**line, **data}.items() if name in names}
     else:
         names = {"user": "User", "client_ip": "ClientIP", "session": "SessionID", "message": "Detail", "bytes": "Bytes", "result": "Result"}
         if number == 2003:
@@ -66,7 +70,7 @@ def event(text, computer):
     if fields["action"] == "unknown" and line.get("result") in ("success", "failure"):
         fields["action"] = line["result"]
     fields.update({field: line[name] for field, name in MORE.items() if name in line})
-    fields.update({"bpftp_" + name: data.get(name) for name in ("api_user", "api_from")})
+    fields.update({"bpftp_" + name: data.get(name) for name in ("api_user", "api_from", "banned_address", "banned_by")})
     return found, {name: value for name, value in fields.items() if value is not None}
 
 
