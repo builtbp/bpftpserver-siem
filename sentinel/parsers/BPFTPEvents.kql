@@ -180,7 +180,7 @@ let FromServer = () {
             IsAlert, replace_regex(message, @'^SECURITY ALERT: ', ''),
             message),
         Bytes = case(IsAlert, tolong(data.total_bytes), bytes < 0 or event_id == 2003, long(null), bytes),
-        Result = iff(IsAdmin or IsOutput or IsMessage, '', result),
+        Result = iff(IsAdmin or IsOutput or IsMessage or IsAlert, '', result),
         Protocol = protocol,
         Method = auth_method,
         Machine = tostring(data.machine),

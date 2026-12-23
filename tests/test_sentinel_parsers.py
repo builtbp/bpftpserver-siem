@@ -356,6 +356,12 @@ class ServerRecords(unittest.TestCase):
         (row,) = self.read(records=[record(8006, [text, "https", "", "", "", "", "", "", "", ""])])
         self.assertEqual([row[c] for c in ("Activity", "Detail", "Output", "EventLevelName", "User", "Written")], ["Test event", text, "https", "Information", "", None])
 
+    def test_events_without_a_result(self):
+        """Only logins and what clients do have a result. Another record can hold one too, but the Windows event has no such value."""
+        for event_id in (5002, 6010, 6011, *range(8001, 8007), *range(8011, 8019)):
+            (row,) = self.read(records=[{**record(event_id, ["text"]), "result": "failure"}])
+            self.assertEqual((row["EventID"], row["Result"]), (event_id, ""))
+
     def test_hard_values(self):
         cases = []
         for event_id in (3024, 2003, 8001, 8002, 8014, 5002):
