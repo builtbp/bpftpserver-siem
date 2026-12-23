@@ -11,9 +11,9 @@ Send BulletProof FTP Server's syslog messages to Splunk, with nothing to install
 > - The rsyslog settings were also tried on Ubuntu 22.04, Debian 12 and Rocky Linux 9, on 2026-12-22. Every message was in the file, unchanged.
 > - Not tested: events 8002 to 8004 from a real server, step 6 with a running server, the RPM package of the forwarder, UDP, TCP without TLS, RFC 3164, Splunk Connect for Syslog, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
-Collect the events in one way only: with syslog, from the [JSON Lines log](../json-log/), or from the [Windows events](../). A search over two of them would count most events twice.
+Collect the events in one way only: with syslog, [sent by the server itself](../https/), from the [JSON Lines log](../json-log/), or from the [Windows events](../). A search over two of them would count most events twice.
 
-Take the JSON Lines log if you can install the forwarder on the FTP server. Every edition writes it, no value is shortened, and the forwarder sends what it missed when Splunk or the network was away. Syslog needs the Business or Enterprise edition or the trial, and keeps at most 1,024 messages for a collector that does not answer.
+Take the JSON Lines log if you can install the forwarder on the FTP server. Every edition writes it, no value is shortened, and the forwarder sends what it missed when Splunk or the network was away. Syslog needs the Business or Enterprise edition or the trial, and keeps at most 1,024 messages for a collector that does not answer. With the Enterprise edition the server can also send the events [itself](../https/), without this other machine.
 
 | Path | What it is | Where it goes |
 | --- | --- | --- |

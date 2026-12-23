@@ -1,12 +1,13 @@
 BulletProof FTP Server Add-on
-Version 0.6.0
+Version 0.7.0
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
 uploaded, downloaded or deleted, why a login failed, and what an administrator
 changed. It has a dashboard, and it maps the events to the Splunk Common
 Information Model (CIM). It does the same for the JSON Lines log and the syslog
-messages of later builds of the server.
+messages of later builds of the server, and for the events that they send to
+Splunk themselves.
 
 BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows:
 https://bpftpserver.com/
@@ -47,8 +48,10 @@ Installation
 
 The same steps with more detail: https://bpftpserver.com/docs/siem/splunk
 
-To collect the server's JSON Lines log or its syslog messages in place of the
-Windows events, follow one of these:
+Later builds of the server can send the events to Splunk themselves, over HTTPS
+or as syslog messages, and write a JSON Lines log. To use one of these in place
+of the Windows events, follow one of these:
+https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/https
 https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/json-log
 https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/syslog
 
@@ -81,6 +84,7 @@ This search lists the Event IDs that have arrived:
 Failed logins by address:
 
        index=bpftpserver eventtype=bpftp_events bpftp_event_id=2003
+       | dedup bpftp_record_id keepempty=true
        | stats count, dc(bpftp_user) as accounts by bpftp_client_ip
        | sort - count
 
@@ -106,8 +110,9 @@ Troubleshooting
 Data and privacy
 
 The add-on has no scripts and no inputs of its own. It collects nothing and
-sends nothing. From the JSON Lines log it leaves out the commands of the clients
-and the answers of the server, so Splunk does not index them.
+sends nothing. From the JSON Lines log, and from what the server sends itself, it
+leaves out the commands of the clients and the answers of the server, so Splunk
+does not index them.
 
 
 Support
@@ -122,6 +127,11 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.7.0
+  - The events that the server sends to Splunk itself, over HTTPS. A new field
+    bpftp_record_id is the same for each copy of an event, and the dashboard
+    counts such an event once.
 
 0.6.0
   - Events of other programs in the Windows Application log keep the fields that

@@ -6,6 +6,7 @@ name: Splunk recipe
 # json-log: follows splunk/json-log/README.md. No build that customers can download writes the JSON log
 # yet, so a script writes the samples to it as the server does.
 # syslog: follows splunk/syslog/README.md on a Linux machine. A script sends the samples as the server does.
+# https: the same for splunk/https/README.md.
 # All of a job, Splunk Enterprise with its trial license included, is on one throwaway machine.
 on:
   workflow_dispatch:
@@ -151,25 +152,33 @@ jobs:
         if: failure()
         run: tests/recipe/what_failed.ps1
 
-  syslog:
+  from-the-server:
+    name: ${{ matrix.way }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {way: syslog, send: send_syslog.py, port: 6514, samples: samples/syslog}
+          - {way: https, send: send_https.py splunk, port: 8088, samples: samples/json-log}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: README steps 1 to 5, Splunk Enterprise, the add-on, rsyslog, its certificate and the Universal Forwarder
+      # syslog: rsyslog with its certificate and the Universal Forwarder. https: the token and the fingerprint.
+      - name: README, from the first step to the settings of the server, with Splunk Enterprise and the add-on
         timeout-minutes: 20
-        run: tests/recipe/install_splunk.sh
-      - name: The messages, as the server sends them
-        run: python tests/recipe/send_syslog.py localhost 6514 "$(cat "$RUNNER_TEMP/fingerprint")" samples/syslog/*.log
-      - name: Compare Splunk with the messages
+        run: tests/recipe/install_splunk.sh ${{ matrix.way }}
+      - name: The samples, as the server sends them
+        run: python tests/recipe/${{ matrix.send }} localhost ${{ matrix.port }} "$(cat "$RUNNER_TEMP/fingerprint")" ${{ matrix.samples }}/*
+      - name: Compare Splunk with the samples
         timeout-minutes: 8
-        run: python tests/recipe/splunk_syslog.py check samples/syslog
+        run: python tests/recipe/splunk_${{ matrix.way }}.py check ${{ matrix.samples }}
       - name: The searches for alerts, with made-up logins and admin changes
         timeout-minutes: 10
-        run: python tests/recipe/alerts.py splunk localhost 6514 "$(cat "$RUNNER_TEMP/fingerprint")"
+        run: python tests/recipe/alerts.py splunk ${{ matrix.way }} localhost ${{ matrix.port }} "$(cat "$RUNNER_TEMP/fingerprint")"
       - name: What went wrong
         if: failure()
         run: |

@@ -4,34 +4,42 @@
 
 ``` BulletProof FTP Server Address Banned (rules/bpftp_address_banned.yml) ```
 eventtype="bpftp_events" bpftp_event_id=4015 NOT bpftp_detail="*[+*"
+| dedup bpftp_record_id keepempty=true
 
 ``` BulletProof FTP Server Brute Force Against One Account; BulletProof FTP Server Password Spray (rules/bpftp_credential_attacks.yml) ```
 eventtype="bpftp_events" bpftp_event_id=2003 NOT bpftp_auth_method="publickey"
+| dedup bpftp_record_id keepempty=true
 | bin _time span=5m
 | stats count as event_count by _time bpftp_client_ip bpftp_user
 | search event_count >= 10
 eventtype="bpftp_events" bpftp_event_id=2003 NOT bpftp_auth_method="publickey"
+| dedup bpftp_record_id keepempty=true
 | bin _time span=10m
 | stats dc(bpftp_user) as value_count by _time bpftp_client_ip
 | search value_count >= 5
 
 ``` BulletProof FTP Server Running in Limited Mode (rules/bpftp_license_limited_mode.yml) ```
 eventtype="bpftp_events" bpftp_event_id=5002
+| dedup bpftp_record_id keepempty=true
 
 ``` BulletProof FTP Server Log Output Stopped (rules/bpftp_log_output_stopped.yml) ```
 eventtype="bpftp_events" bpftp_event_id IN (8002, 8003) NOT bpftp_detail="*No record was lost*"
+| dedup bpftp_record_id keepempty=true
 
 ``` BulletProof FTP Server Mass Delete by One User (rules/bpftp_mass_delete.yml) ```
 eventtype="bpftp_events" bpftp_event_id=3021
+| dedup bpftp_record_id keepempty=true
 | bin _time span=10m
 | stats count as event_count by _time bpftp_user
 | search event_count >= 50
 
 ``` BulletProof FTP Server Mass Download by One User (rules/bpftp_mass_download.yml) ```
 eventtype="bpftp_events" bpftp_event_id=3012
+| dedup bpftp_record_id keepempty=true
 | bin _time span=10m
 | stats count as event_count by _time bpftp_user
 | search event_count >= 100
 
 ``` BulletProof FTP Server FTPS or SFTP Error (rules/bpftp_secure_protocol_error.yml) ```
 eventtype="bpftp_events" bpftp_event_id IN (6001, 6002)
+| dedup bpftp_record_id keepempty=true

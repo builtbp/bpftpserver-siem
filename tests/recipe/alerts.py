@@ -1,11 +1,12 @@
 """The recipe test for the two searches for alerts, in country-and-hours.spl and country-and-hours.esql.
 
-    python alerts.py splunk [HOST PORT FINGERPRINT]
-    python alerts.py elastic [HOST PORT FINGERPRINT]
+    python alerts.py splunk [syslog|https HOST PORT FINGERPRINT]
+    python alerts.py elastic [syslog|https HOST PORT FINGERPRINT]
 
-It makes up logins and admin changes, and sends them to this syslog collector. Without a collector it puts them
-into Splunk or Elasticsearch itself, in the form that Windows events have there. Then it runs both searches as if
-it was a different time each time, and compares the rows with those that it works out in its own way.
+It makes up logins and admin changes, and sends them to this collector: as syslog messages, or over HTTPS and then
+each of them twice. Without a collector it puts them into Splunk or Elasticsearch itself, in the form that Windows
+events have there. Then it runs both searches as if it was a different time each time, and compares the rows with
+those that it works out in its own way.
 It asks the product for addresses in different countries, so none are written here.
 """
 import collections
@@ -19,6 +20,7 @@ import urllib.parse
 import zoneinfo
 
 import elastic
+import send_https
 import send_syslog
 import splunk
 from elastic import REPO
@@ -157,6 +159,13 @@ def as_syslog(collector, events):
     send_syslog.send(*collector, [message.encode("utf-8") for message in messages])
 
 
+def over_https(way, collector, events):
+    """Sends the events to the collector as the server does when every answer gets lost once."""
+    for server in SERVERS:
+        lines = [make_samples.json_event(when, number, data) for computer, when, number, data in map(values, events) if computer == server]
+        send_https.send(way, *collector, send_https.numbered(lines, server), server)
+
+
 # The products ------------------------------------------------------------------------------------
 
 def as_list(value):
@@ -169,6 +178,8 @@ def replaced(text, old, new):
 
 
 class Splunk:
+    https_way, https_copies = "splunk", 2
+
     def __init__(self, collector):
         text = (REPO / "splunk/searches/country-and-hours.spl").read_text(encoding="utf-8")
         self.country, self.hours = re.findall(r"^eventtype=.*?(?=^```|\Z)", text, re.M | re.S)
@@ -217,6 +228,8 @@ class Splunk:
 
 
 class Elastic:
+    https_way, https_copies = "filebeat", 1  # the record ID is the ID of the document
+
     def __init__(self, collector):
         folder, self.index, self.server = ("json-log", "logs-bpftpserver.log-*", "host.name") if collector else ("esql", "winlogbeat-*", "winlog.computer_name")
         text = (REPO / "elastic" / folder / "country-and-hours.esql").read_text(encoding="utf-8")
@@ -272,13 +285,19 @@ def compare(report, name, wrong, checked):
         print("      %s\n      expected %s\n      got      %s" % (what, [r for r in wanted if r not in got][:3], [r for r in got if r not in wanted][:3]))
 
 
-def check(report, product, collector):
+def check(report, product, way=None, *collector):
     countries = find_addresses(product.lookup)
     today = datetime.datetime.now(UTC).replace(microsecond=0)
     logins, changes = make_logins(*countries, today), make_changes()
-    as_syslog(collector, logins + changes) if collector else product.put(logins + changes)
-    count = product.arrived(len(logins + changes))
-    assert count == len(logins + changes), "%d of %d events arrived" % (count, len(logins + changes))
+    if way == "https":
+        over_https(product.https_way, collector, logins + changes)
+    elif way == "syslog":
+        as_syslog(collector, logins + changes)
+    else:
+        product.put(logins + changes)
+    wanted = len(logins + changes) * (product.https_copies if way == "https" else 1)
+    count = product.arrived(wanted)
+    assert count == wanted, "%d of %d events arrived" % (count, wanted)
 
     wrong, alerts, runs = [], set(), [today + n * HOUR / 2 + SECOND for n in range(-16, 64)]
     for now in runs:
@@ -299,9 +318,9 @@ def check(report, product, collector):
 
 
 if __name__ == "__main__":
-    product = {"splunk": Splunk, "elastic": Elastic}.get(sys.argv[1]) if len(sys.argv) in (2, 5) else None
+    product = {"splunk": Splunk, "elastic": Elastic}.get(sys.argv[1]) if sys.argv[2:] == [] or sys.argv[2] in ("syslog", "https") else None
     if not product:
         sys.exit(__doc__)
     report = elastic.Report()
-    check(report, product(sys.argv[2:]), sys.argv[2:])
+    check(report, product(sys.argv[2:]), *sys.argv[2:])
     sys.exit(report.end())

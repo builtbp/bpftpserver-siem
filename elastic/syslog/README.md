@@ -10,9 +10,9 @@ Send BulletProof FTP Server's syslog messages to Elasticsearch, with nothing to 
 > - The two searches for [alerts](../README.md#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days.
 > - Not tested: events 8002 to 8004 from a real server, step 6 with a running server, the RPM package, UDP, TCP without TLS, RFC 3164, the Elastic Agent, Elastic Cloud and Logstash.
 
-Collect the events in one way only: with syslog, from the JSON Lines log, or from the Windows log. A search over two of them would count most events twice.
+Collect the events in one way only: with syslog, [sent by the server itself](../https/), from the [JSON Lines log](../json-log/), or from the [Windows events](../). A search over two of them would count most events twice.
 
-Take the [JSON Lines log](../json-log/) if you can install Filebeat on the FTP server. Every edition writes it, no value is shortened, and Filebeat sends what it missed when Elasticsearch or the network was away. Syslog needs the Business or Enterprise edition or the trial, and keeps at most 1,024 messages for a collector that does not answer.
+Take the [JSON Lines log](../json-log/) if you can install Filebeat on the FTP server. Every edition writes it, no value is shortened, and Filebeat sends what it missed when Elasticsearch or the network was away. Syslog needs the Business or Enterprise edition or the trial, and keeps at most 1,024 messages for a collector that does not answer. With the Enterprise edition the server can also send the events over [HTTPS](../https/): it keeps up to 50,000 of them, shortens no value, and sends an event again when it gets no answer.
 
 ## Set it up
 

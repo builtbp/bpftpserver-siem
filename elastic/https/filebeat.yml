@@ -1,0 +1,48 @@
+# Receive the events that BulletProof FTP Server sends over HTTPS with Filebeat, and send them to Elasticsearch.
+# The steps are in elastic/https/README.md in https://github.com/builtbp/bpftpserver-siem
+# The four ${...} values come from the Filebeat keystore, so this file holds no secret.
+
+filebeat.inputs:
+  - type: http_endpoint
+    id: bpftpserver
+    # Every machine that can reach this port can try to sign in. Let only the FTP server in: step 5 in the README.
+    listen_address: 0.0.0.0
+    listen_port: 8443
+    url: /bpftpserver
+    ssl:
+      certificate: /etc/filebeat/https.crt
+      key: /etc/filebeat/https.key  # only root can read it, and the service runs as root
+    basic_auth: true
+    username: bpftpserver
+    password: "${HTTPS_PASSWORD}"
+    # This keeps the text of an event. The pipeline reads it like a line of the JSON Lines log.
+    preserve_original_event: true
+    # Filebeat does not use a pipeline from output.elasticsearch for an event that has an ID of its own, so it is here.
+    pipeline: bpftpserver
+    # The event has the name of the FTP server. Without this, host.name is the machine that Filebeat runs on.
+    publisher_pipeline.disable_host: true
+    processors:
+      # Commands of the clients and answers of the server. The server sends them only if you tell it to.
+      - drop_event.when.regexp:
+          json.action: '^FTPClient_Protocol_'
+      - copy_fields:
+          fields:
+            # The server sends events again when an answer gets lost. With this ID Elasticsearch keeps each of them once.
+            - {from: json.record_id, to: "@metadata._id"}
+            - {from: json.computer, to: host.name}
+      - drop_fields:
+          fields: [json]
+
+# The server waits for the answer until Elasticsearch has the events. Without this, Filebeat waits 10 seconds for more of them.
+queue.mem.flush.timeout: 0s
+
+output.elasticsearch:
+  hosts: ["https://${ES_HOST}:9200"]
+  "api_key": "${ES_API_KEY}"
+  ssl:
+    ca_trusted_fingerprint: "${ES_CA_FINGERPRINT}"
+  index: logs-bpftpserver.log-default
+
+# Elasticsearch already has an index template for logs-*.
+setup.template.enabled: false
+setup.ilm.enabled: false

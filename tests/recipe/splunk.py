@@ -27,6 +27,7 @@ EVENTS = "index=bpftpserver eventtype=bpftp_events "
 COLUMNS = ("_time _raw host sourcetype bpftp_* action user src session_id object_path file_path file_name bytes reason "
            "authentication_method")
 # bpftp_p1 to bpftp_p10 are the values before the add-on names them, and bpftp_computer is for "dest".
+ONCE = "| dedup bpftp_record_id keepempty=true "  # the server can send an event again, and only then it has this ID
 NOT_COMPARED = re.compile(r"_|host$|sourcetype$|bpftp_(p\d+|computer)$")
 MESSAGES = (0, 1000, 5002, 6010, 6011)
 CHANGES = {"added": "created", "changed": "modified", "removed": "deleted"}
@@ -210,7 +211,7 @@ class Report(elastic.Report):
         """Runs every search of the README, the dashboard and the detections."""
         ids = collections.Counter(e.id for e in events)
         for column, expected in ("eventtype", EVENT_TYPES), ("tag", TAGS):
-            got = table(EVENTS + "| stats count by %s bpftp_event_id | table %s bpftp_event_id count" % (column, column))
+            got = table(EVENTS + ONCE + "| stats count by %s bpftp_event_id | table %s bpftp_event_id count" % (column, column))
             self.rows(column + "s", [row for row in got if row[0] in expected],
                       [(name, str(i), str(ids[i])) for name, wanted in expected.items() for i in wanted if ids[i]])
 

@@ -27,8 +27,8 @@ SEVERITY = {3: "Error", 4: "Warning", 6: "Informational", 7: "Debug"}
 ADDED = ("agent.", "ecs.", "input.", "log.source.", "event.ingested")
 
 
-def command(text, folder=None):
-    block = elastic.readme_block("bash", text, README)
+def command(text, folder=None, readme=README):
+    block = elastic.readme_block("bash", text, readme)
     return re.sub(r"(keystore add (\w+))$", lambda found: "%s --stdin < '%s/%s'" % (found.group(1), folder, found.group(2)), block, flags=re.M)
 
 

@@ -262,63 +262,63 @@
       "type": "ds.search",
       "name": "tiles",
       "options": {
-        "query": "eventtype=bpftp_events | stats count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\" count(eval(bpftp_event_id==\"3002\")) as \"Uploads\" count(eval(bpftp_event_id==\"3012\")) as \"Downloads\" count(eval(match(bpftp_event_id, \"^40(0[1-6]|1[0-46])$\"))) as \"Refused or blocked\""
+        "query": "eventtype=bpftp_events | dedup bpftp_record_id keepempty=true | stats count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\" count(eval(bpftp_event_id==\"3002\")) as \"Uploads\" count(eval(bpftp_event_id==\"3012\")) as \"Downloads\" count(eval(match(bpftp_event_id, \"^40(0[1-6]|1[0-46])$\"))) as \"Refused or blocked\""
       }
     },
     "ds_logins": {
       "type": "ds.search",
       "name": "logins",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id IN (2002, 2003) | timechart count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\""
+        "query": "eventtype=bpftp_events bpftp_event_id IN (2002, 2003) | dedup bpftp_record_id keepempty=true | timechart count(eval(bpftp_event_id==\"2002\")) as \"Logins\" count(eval(bpftp_event_id==\"2003\" AND coalesce(bpftp_auth_method, \"\")!=\"publickey\")) as \"Failed logins\""
       }
     },
     "ds_addresses": {
       "type": "ds.search",
       "name": "addresses",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | stats count as Failed dc(bpftp_user) as Accounts values(bpftp_protocol) as Protocol max(_time) as _time by bpftp_client_ip | sort 100 - Failed | eval \"Last one\"=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Address Failed Accounts Protocol \"Last one\""
+        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | dedup bpftp_record_id keepempty=true | stats count as Failed dc(bpftp_user) as Accounts values(bpftp_protocol) as Protocol max(_time) as _time by bpftp_client_ip | sort 100 - Failed | eval \"Last one\"=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Address Failed Accounts Protocol \"Last one\""
       }
     },
     "ds_spray": {
       "type": "ds.search",
       "name": "spray",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | bin _time span=10m | stats dc(bpftp_user) as Accounts by _time bpftp_client_ip | where Accounts >= 5 | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Time Address Accounts"
+        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | dedup bpftp_record_id keepempty=true | bin _time span=10m | stats dc(bpftp_user) as Accounts by _time bpftp_client_ip | where Accounts >= 5 | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Time Address Accounts"
       }
     },
     "ds_blocked": {
       "type": "ds.search",
       "name": "blocked",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id>=4010 bpftp_event_id<=4016 | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval What=case(bpftp_event_id!=\"4015\", \"Refused\", like(bpftp_detail, \"%[+%\"), \"Allowed\", true(), \"Banned\") | rename bpftp_detail as Text | table Time What Text"
+        "query": "eventtype=bpftp_events bpftp_event_id>=4010 bpftp_event_id<=4016 | dedup bpftp_record_id keepempty=true | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval What=case(bpftp_event_id!=\"4015\", \"Refused\", like(bpftp_detail, \"%[+%\"), \"Allowed\", true(), \"Banned\") | rename bpftp_detail as Text | table Time What Text"
       }
     },
     "ds_downloads": {
       "type": "ds.search",
       "name": "downloads",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id IN (3012, 3013) | stats sum(bpftp_bytes) as bytes by bpftp_user | eval MB=round(bytes/1024/1024, 1) | sort 10 - MB | rename bpftp_user as Account | table Account MB"
+        "query": "eventtype=bpftp_events bpftp_event_id IN (3012, 3013) | dedup bpftp_record_id keepempty=true | stats sum(bpftp_bytes) as bytes by bpftp_user | eval MB=round(bytes/1024/1024, 1) | sort 10 - MB | rename bpftp_user as Account | table Account MB"
       }
     },
     "ds_files": {
       "type": "ds.search",
       "name": "files",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id IN (3021, 3022) | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval What=if(bpftp_event_id==\"3021\", \"Deleted\", \"Renamed\") | rename bpftp_user as Account bpftp_path as File | table Time What Account File"
+        "query": "eventtype=bpftp_events bpftp_event_id IN (3021, 3022) | dedup bpftp_record_id keepempty=true | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval What=if(bpftp_event_id==\"3021\", \"Deleted\", \"Renamed\") | rename bpftp_user as Account bpftp_path as File | table Time What Account File"
       }
     },
     "ds_admin": {
       "type": "ds.search",
       "name": "admin",
       "options": {
-        "query": "eventtype=bpftp_admin_change | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_admin_user as \"Windows account\" bpftp_origin as From bpftp_page as Page bpftp_setting as Setting bpftp_change_action as Change bpftp_old_value as Before bpftp_new_value as After | table Time \"Windows account\" From Page Setting Change Before After"
+        "query": "eventtype=bpftp_admin_change | dedup bpftp_record_id keepempty=true | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_admin_user as \"Windows account\" bpftp_origin as From bpftp_page as Page bpftp_setting as Setting bpftp_change_action as Change bpftp_old_value as Before bpftp_new_value as After | table Time \"Windows account\" From Page Setting Change Before After"
       }
     },
     "ds_problems": {
       "type": "ds.search",
       "name": "problems",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id IN (5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 9001, 9002, 9004) | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval Text=coalesce(bpftp_message, bpftp_detail) | rename bpftp_event_id as \"Event ID\" bpftp_client_ip as Address | table Time \"Event ID\" Address Text"
+        "query": "eventtype=bpftp_events bpftp_event_id IN (5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 9001, 9002, 9004) | dedup bpftp_record_id keepempty=true | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | eval Text=coalesce(bpftp_message, bpftp_detail) | rename bpftp_event_id as \"Event ID\" bpftp_client_ip as Address | table Time \"Event ID\" Address Text"
       }
     }
   },
