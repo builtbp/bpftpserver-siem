@@ -139,6 +139,20 @@ class RuleFiles(unittest.TestCase):
             with self.subTest(change), self.assertRaises(SystemExit):
                 convert({**good, **change})
 
+    def test_a_count_that_cannot_be_converted_is_an_error(self):
+        """The query counts the events of an account in fixed windows. For anything else it would count something wrong."""
+        events, settings = {"title": "Events", "detection": {"selection": {"EventID": 2003}, "condition": "selection"}}, {"every": "5m", "total": "FailedLogins", "add": {}}
+        good = {"type": "event_count", "rules": ["events"], "group-by": ["ClientIP", "User"], "timespan": "5m", "condition": {"gte": 10}}
+        convert = lambda correlation: build_analytics_rules.count_query({"title": "A rule", "correlation": correlation}, settings, {"events": events})  # noqa: E731
+        self.assertIn("    by WindowStart, ClientIP, Name\n", convert(good)[0])
+        distinct = {"type": "value_count", "group-by": ["ClientIP"], "condition": {"gte": 5, "field": "User"}}
+        self.assertIn(" = count_distinct(Name),\n", convert({**good, **distinct})[0])
+        for change in ({"group-by": ["ClientIP"]}, {**distinct, "condition": {"gte": 5, "field": "Path"}},  # No account in it.
+                       {"timespan": "1d"}, {"timespan": "13h"}, {"timespan": "30s"}, {"condition": {"gt": 10}}, {"condition": {"gte": 10, "field": "User"}},
+                       {"type": "value_count"}, {"type": "temporal"}, {"rules": ["events", "events"]}, {"aliases": {}}):
+            with self.subTest(change), self.assertRaises(SystemExit):
+                convert({**good, **change})
+
     def test_microsofts_format(self):
         """https://learn.microsoft.com/azure/sentinel/isv/sentinel-analytic-rules-creation"""
         for name, rule in RULES.items():
@@ -257,18 +271,16 @@ class Detections(unittest.TestCase):
         anna, others = [("ANNA", 1), ("anna", 1), ("Anna", 1)], [("bob", 1), ("carol", 1), ("dave", 1), ("erin", 1)]
         download, delete = RULES["BPFTPMassDownload"], RULES["BPFTPMassDelete"]
         for rule, count, rows, expected in (
-                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 4)), 10),
-                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 3), ("bob", 5)), None),
-                (SPRAY, "AccountCount", many(failed, *anna, *others), 5),
-                (SPRAY, "AccountCount", many(failed, *anna, *others[:3]), None),
-                (download, "Downloads", many(file(3012), ("CONTOSO\\Anna", 60), ("contoso\\anna", 40)), 100),
-                (delete, "DeletedFiles", many(file(3021), ("ANNA", 20), ("anna", 30)), 50)):
+                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 4)), [("anna", 10)]),
+                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 3), ("bob", 5)), []),
+                (SPRAY, "AccountCount", many(failed, *anna, *others), [(None, 5)]),  # An alert about an address, not about an account.
+                (SPRAY, "AccountCount", many(failed, *anna, *others[:3]), []),
+                (download, "Downloads", many(file(3012), ("CONTOSO\\Anna", 60), ("contoso\\anna", 40)), [("contoso\\anna", 100)]),
+                (delete, "DeletedFiles", many(file(3021), ("ANNA", 20), ("anna", 30)), [("anna", 50)])):
             with self.subTest(rule["name"], expected=expected):
                 alerts = [alert for _, alert in run(rule, rows)]
-                self.assertEqual([alert[count] for alert in alerts], [expected] if expected else [])
-                for alert in alerts:
-                    self.assertNotIn("Name", alert)
-                    self.assertIn(alert.get("User", "anna").lower().removeprefix("contoso\\"), "anna")
+                self.assertEqual([(alert["User"].lower() if "User" in alert else None, alert[count]) for alert in alerts], expected)
+                self.assertFalse([alert for alert in alerts if "Name" in alert])
 
     def test_a_ban_with_a_hidden_address(self):
         """Nothing of its text is left: not the address, and not the mark that says whether the address is banned or allowed."""
