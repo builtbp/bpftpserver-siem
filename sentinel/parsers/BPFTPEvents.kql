@@ -117,16 +117,24 @@ let Shown = (Value: string, Hash: string) {
 let Inside = (Value: string, Hash: string) {
     coalesce(Shown(replace_strings(Value, dynamic(['\\', '"']), dynamic(['\\\\', '\\"'])), Hash), '-')
 };
-// The server's own records have a field for each value.
-let FromServer = () {
+// The server's own records.
+let ServerRecords = () {
     // The first part has no rows, only the columns that are read here. So a workspace without the table gives no error.
     union isfuzzy=true
-        (datatable(TimeGenerated: datetime, event_id: int, level: string, result: string, session: string, protocol: string,
+        (datatable(TimeGenerated: datetime, event_time: datetime, event_id: int, level: string, result: string, session: string, protocol: string,
             user: string, client_ip: string, auth_method: string, path: string, target_path: string, bytes: long, reason: string,
             message: string, data: dynamic, computer: string, record_id: string) []),
         (union BPFTPServer*_CL)
     | where event_id != 0
     | extend IngestionTime = ingestion_time()
+};
+// They have a field for each value.
+let FromServer = () {
+    // Azure replaces the time of an event that is more than two days old with the time when it arrived. Here it gets its own time back.
+    // The others are read as they are, so a filter on TimeGenerated still reads only a part of the table.
+    union
+        (ServerRecords() | where isnull(event_time) or event_time >= TimeGenerated),
+        (ServerRecords() | where event_time < TimeGenerated | extend TimeGenerated = event_time)
     // The server sends a record again when it got no answer, so one can arrive twice. The first copy counts.
     // All copies have the same time, event ID and computer, so a filter on these still reads only a part of the table.
     | summarize arg_min(IngestionTime, *) by record_id, TimeGenerated, event_id, computer

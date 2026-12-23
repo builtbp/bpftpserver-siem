@@ -21,6 +21,7 @@ Notes: |
   - Every record names the protocol, so LogonProtocol has a value for logins and logoffs too.
   - A record also has the port of the client, and its host name if the server looks that up.
   - The server sends a record again when it got no answer, so one can arrive twice. A parser for ASIM must not leave out the second copy. Both copies have the same EventOriginalUid.
+  - Azure puts the time of the arrival into TimeGenerated when an event is more than two days old. EventStartTime and EventEndTime have the time of the event.
   - The server can be set to send a hash in place of user names and addresses, or nothing. The hash of an address is in SrcDvcId, with the type "Other", and SrcIpAddr is empty.
 ParserName: ASimAuthenticationBuiltBPBulletProofFTPServerLogShipping
 EquivalentBuiltInParser: _ASim_Authentication_BuiltBPBulletProofFTPServerLogShipping
@@ -56,6 +57,9 @@ ParserQuery: |
       SrcDvcId = Shown('', tostring(data.client_ip_hash))
   | project
       TimeGenerated,
+      // -- Azure replaces TimeGenerated when an event is more than two days old. event_time keeps the time of the event.
+      EventStartTime = coalesce(event_time, TimeGenerated),
+      EventEndTime = coalesce(event_time, TimeGenerated),
       EventID = event_id,
       EventType,
       EventResult,
@@ -119,8 +123,6 @@ ParserQuery: |
   | invoke _ASIM_ResolveSrcFQDN('client_host')
   | extend
       EventCount = int(1),
-      EventStartTime = TimeGenerated,
-      EventEndTime = TimeGenerated,
       EventVendor = 'BuiltBP',
       EventProduct = 'BulletProof FTP Server',
       EventSchema = 'Authentication',

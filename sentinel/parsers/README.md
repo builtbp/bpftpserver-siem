@@ -94,8 +94,8 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 | Event 1000, for example when the server could not start | Yes | No |
 
 - **An event can arrive twice.** When the server gets no answer, it sends the event again. `BPFTPEvents` leaves out the second copy. The ASIM parsers return both, because [Microsoft's rules](https://learn.microsoft.com/azure/sentinel/normalization-develop-parsers) for such a parser forbid it to remove records. Both copies have the same `EventOriginalUid`.
-- **An event can arrive late.** Azure replaces the time of an event that is more than two days old with the time when it arrived. The column `event_time` of the table keeps the right time. `BPFTPEvents` cannot see that two copies of such an event are the same.
-- **Many events need a filter.** To find second copies, `BPFTPEvents` has to compare all the events that it reads. With millions of them, filter by time, `EventID` or `Computer` first. In a test with five million made-up events, a count over one day took one second, and one over all of them 4 to 10. A search for one user without a time took 25 seconds, and a list of the newest 100 without a time failed.
+- **An event can arrive late.** When it is more than two days old, Azure puts the time of its arrival into `TimeGenerated`. The column `event_time` of the table keeps its own time, and `BPFTPEvents` returns that one. So the clock of the server has to be right. The ASIM parsers have the own time of an event in `EventStartTime`. A time range that you choose in the portal or in the workbook goes by the arrival.
+- **Many events need a filter.** To find second copies, `BPFTPEvents` has to compare all the events that it reads. With millions of them, filter by time, `EventID` or `Computer` first. In a test with five million made-up events, a search in one day took 3 to 7 seconds, and a count over all of them 2 to 15. A search for one user without a time took 29 seconds, and a list of the newest 100 without a time failed.
 
 ## Check the events of your own server
 
@@ -131,12 +131,14 @@ The events that a server sends itself were tested without a server. A script sen
 
 - **The values.** More than 1,000 records arrived. The table had every value as it was sent, also with accents, quotes, line breaks and a text of 70,000 characters. Only numbers above 9,007,199,254,740,992 lose their last digits. `BPFTPEvents` and the ASIM parsers gave the same values for them as the tests in this repository.
 - **Copies.** 217 records were sent twice. The table had both copies, and `BPFTPEvents` returned each one once.
+- **A late event.** One record was three days old when it was sent. The table had the time of its arrival, and `BPFTPEvents` returned its own time.
 
 More was tested on Microsoft's query engine alone, with rows that were written into the query:
 
 - **The same traffic, both ways.** A test build had logged 680 events in its JSON log and in the Windows log. `BPFTPEvents` gave the same values for 679 of them. The other one has a line break in a user name (see the table above).
 - **Hidden values.** 2,106 made-up events, with each combination of kept, hashed and left out names, addresses and paths, gave the values that follow from the server's source. So did the events that a test build had logged with hashes in place of these values.
 - **Copies.** 217 events that arrived as 426 copies gave the same result as without copies.
+- **Late events.** 145 made-up events with 240 arrivals, up to eight days late, gave the same as the tests in this repository: their own times, and each late event once.
 - **The ASIM parsers** for these events have no errors in Microsoft's tests. For the [samples](../../samples/) they return the same as the ones for Windows events, and in addition the protocol, the port and the host name of the client.
 
 For every change, [`tests/test_sentinel_parsers.py`](../../tests/test_sentinel_parsers.py) also runs the published queries on the [samples](../../samples/) and on made-up events. It uses [`kql_lite.py`](../tools/kql_lite.py), a small interpreter written for these tests, not a Kusto engine.

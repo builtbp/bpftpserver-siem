@@ -383,6 +383,22 @@ class ServerRecords(unittest.TestCase):
         others = [{**row, "TimeGenerated": START - dt.timedelta(hours=1)}, {**row, "computer": "ftp02"}, {**row, "record_id": "x"}, {**row, "event_id": 2004}]
         self.assertEqual(len(self.read(records=[row] + others)), 5)
 
+    def test_an_event_that_arrived_days_late_keeps_its_time(self):
+        """Azure replaces the time of a record that is more than two days old. So the copies of one record can have several times."""
+        hours = [dt.timedelta(hours=n) for n in (47, 49, 72)]
+        copies = [{**record(*REAL_EVENTS[2], START, START + late), "record_id": "x"} for late in hours]
+        self.assertEqual([row["TimeGenerated"] for row in copies], [START, START + hours[1], START + hours[2]])
+        for number in (1, 2, 3):
+            for arrived in itertools.permutations(copies, number):
+                (row,) = self.read(records=arrived)
+                self.assertEqual((row["TimeGenerated"], row["IngestionTime"]), (START, min(r[INGESTED] for r in arrived)))
+
+    def test_a_time_that_cannot_be_right(self):
+        """The time of the arrival stays when the record says a time that is more than a day ahead, or none."""
+        ahead = record(*REAL_EVENTS[2], START + dt.timedelta(days=3), START)
+        none = {**record(*REAL_EVENTS[2]), "event_time": None}
+        self.assertEqual([row["TimeGenerated"] for row in self.read(records=[ahead, none])], [START, START])
+
     def test_a_record_without_an_event_id_is_left_out(self):
         self.assertEqual(self.read(records=[record_row({**dict.fromkeys(RECORD_FIELDS, ""), "event_id": 0, "data": {}, "bytes": -1}, START)]), [])
 
@@ -617,6 +633,15 @@ class AsimOutput(unittest.TestCase):
             self.assertTrue(all(r["SrcPortNumber"] >= 50000 for r in rows))
             self.assertEqual({(r["SrcHostname"], r["SrcFQDN"]) for r in rows}, {("", ""), ("pc7", ""), ("pc7", "pc7.example.net")})
             self.assertLessEqual({"FTP"}, {r["LogonProtocol" if schema == "Authentication" else "NetworkApplicationProtocol"] for r in rows})
+
+    def test_an_event_that_arrived_days_late(self):
+        """Azure replaced its TimeGenerated. The filter on time, and Microsoft's own rules, go by that."""
+        arrived = START + dt.timedelta(days=3)
+        workspace = open_workspace([], records=[record(event_id, ["alice", "", "", "/a"], START, arrived) for event_id in (2002, 3012)])
+        for suffix in SCHEMAS.values():
+            for call in ("ASim%s" + SHIPPING, "vim%s" + SHIPPING + "(starttime=datetime(%s))" % arrived.strftime("%Y-%m-%d")):
+                (row,) = workspace.query(call % suffix).rows
+                self.assertEqual([row[name] for name in ("TimeGenerated", "EventStartTime", "EventEndTime")], [arrived, START, START], call)
 
     def test_pack_and_disabled(self):
         for suffix, keys in ((name + end, keys) for name, keys in ((AUTHENTICATION, {"Method", "Result"}), (FILE_EVENT, {"Result"})) for end in ("", SHIPPING)):

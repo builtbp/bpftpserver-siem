@@ -22,6 +22,7 @@ Notes: |
   - Every record names the protocol. It is in NetworkApplicationProtocol.
   - A record also has the port of the client, and its host name if the server looks that up.
   - The server sends a record again when it got no answer, so one can arrive twice. A parser for ASIM must not leave out the second copy. Both copies have the same EventOriginalUid.
+  - Azure puts the time of the arrival into TimeGenerated when an event is more than two days old. EventStartTime and EventEndTime have the time of the event.
   - The server can be set to send a hash in place of user names, addresses and paths, or nothing. The hash of an address is in SrcDvcId, with the type "Other", and SrcIpAddr is empty. The hash of a path is in TargetFilePath, without a type and a file name.
   - The filter srcipaddr_has_any_prefix finds IPv4 addresses only, as in other ASIM parsers.
   - The filter hashes_has_any returns nothing, because the records hold no file hash.
@@ -151,6 +152,9 @@ ParserQuery: |
   // -- Filtering version only: end
   | project
       TimeGenerated,
+      // -- Azure replaces TimeGenerated when an event is more than two days old. event_time keeps the time of the event.
+      EventStartTime = coalesce(event_time, TimeGenerated),
+      EventEndTime = coalesce(event_time, TimeGenerated),
       EventID,
       EventType,
       EventSubType,
@@ -187,8 +191,6 @@ ParserQuery: |
   | invoke _ASIM_ResolveSrcFQDN('client_host')
   | extend
       EventCount = int(1),
-      EventStartTime = TimeGenerated,
-      EventEndTime = TimeGenerated,
       EventVendor = 'BuiltBP',
       EventProduct = 'BulletProof FTP Server',
       EventSchema = 'FileEvent',

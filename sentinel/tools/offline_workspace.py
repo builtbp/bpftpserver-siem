@@ -43,6 +43,12 @@ MESSAGE_IDS = (0, 1000, 5002, 6010, 6011)
 LEVELS = {2: "Error", 3: "Warning", 4: "Information"}
 
 
+def arrival(when, ingested=None):
+    """TimeGenerated, and when the row arrived. Azure replaces a time that is more than two days old, or more than a day ahead."""
+    ingested = ingested or when + dt.timedelta(minutes=1)
+    return {"TimeGenerated": when if -dt.timedelta(days=1) <= ingested - when <= dt.timedelta(days=2) else ingested, INGESTED: ingested}
+
+
 def names_for(event_id):
     return MESSAGE if event_id in MESSAGE_IDS else \
         {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, 8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT}.get(event_id, ACTIVITY)
@@ -63,11 +69,10 @@ def event(event_id, values, when=START, ingested=None, data=None, level=4, **for
     """One row of the Event table. The values follow the event contract, in order."""
     row = dict.fromkeys(EVENT_COLUMNS, "")
     row.update({
-        "TimeGenerated": when, "Computer": "ftp01.example.com", "EventLog": "Application", "Source": PROVIDER,
+        "Computer": "ftp01.example.com", "EventLog": "Application", "Source": PROVIDER,
         "EventID": event_id, "EventLevel": level, "EventLevelName": LEVELS[level], "EventCategory": 0, "Type": "Event",
         "EventData": event_data(event_id, values, **form) if data is None else data,
-        "RenderedDescription": "rendered text",
-        INGESTED: ingested or when + dt.timedelta(minutes=1),
+        "RenderedDescription": "rendered text", **arrival(when, ingested),
     })
     return row
 
@@ -125,7 +130,7 @@ def record_row(fields, when=None, ingested=None):
     when = when or dt.datetime.fromisoformat(fields["time"].replace("Z", "+00:00"))
     fields = {name: value for name, value in fields.items() if name != "time"}
     return {**dict.fromkeys(RECORD_COLUMNS, ""), "computer": "ftp01.example.com", "record_id": "0123456789abcdef-%d" % next(NUMBERS), **fields,
-            "event_time": when, "TimeGenerated": when, "Type": "BPFTPServer_CL", INGESTED: ingested or when + dt.timedelta(minutes=1)}
+            "event_time": when, "Type": "BPFTPServer_CL", **arrival(when, ingested)}
 
 
 def record(event_id, values, when=START, ingested=None, level=4, protocol=""):
