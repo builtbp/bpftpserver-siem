@@ -65,6 +65,11 @@ class DashboardTest(unittest.TestCase):
         # What the chart leaves out before it counts would be missing from the logins too.
         self.assertRegex(searches[1], r"^eventtype=bpftp_events bpftp_event_id IN \(2002, 2003\) \|")
 
+    def test_a_name_in_several_spellings_is_one_account(self):
+        """A failed login has the name as the client typed it."""
+        for name in "addresses", "spray":
+            self.assertIn(" dc(eval(lower(bpftp_user))) as Accounts ", self.queries["ds_" + name])
+
     def test_tables_fill_their_panel(self):
         # Splunk stretches the columns over the whole panel only when exactly one of them has no width.
         for panel in self.panels:

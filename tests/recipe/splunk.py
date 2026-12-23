@@ -134,6 +134,9 @@ def wanted_rows(events):
     def newest(*ids):  # the dashboard's tables show 100 events
         return sorted(of(*ids), key=lambda e: e.time, reverse=True)[:100]
 
+    def accounts_of(found):  # a failed login has the name as the client typed it
+        return str(len({e.values["User"].lower() for e in found if "User" in e.values}))
+
     def minute(when):
         return when.strftime("%Y-%m-%d %H:%M")
 
@@ -146,12 +149,11 @@ def wanted_rows(events):
     accounts = collections.defaultdict(set)
     for (address, user), found in by(failed, "ClientIP", "User"):
         for e in found:
-            accounts[elastic.period(e.time, 10), address].add(user)
+            accounts[elastic.period(e.time, 10), address].add(user.lower())
     dashboard = {
         "tiles": [tuple(str(len(chosen)) for chosen in (of(2002), failed, of(3002), of(3012), refused))],
         "logins": [(str(len(of(2002))), str(len(failed)))],
-        "addresses": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
-                             several(e.values["Protocol"] for e in found), minute(max(e.time for e in found)))
+        "addresses": [key + (str(len(found)), accounts_of(found), several(e.values["Protocol"] for e in found), minute(max(e.time for e in found)))
                       for key, found in by(failed, "ClientIP")],
         "spray": [(minute(start), address, str(len(users))) for (start, address), users in accounts.items() if len(users) >= 5],
         "blocked": [(minute(e.time), "Refused" if e.id != 4015 else "Allowed" if "[+" in e.values["Detail"] else "Banned", e.values.get("Detail"))
@@ -164,8 +166,8 @@ def wanted_rows(events):
                      for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 8005, 9001, 9002, 9004)],
     }
     readme = {
-        "Failed logins by address": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
-                                            several(e.values["Protocol"] for e in found)) for key, found in by(of(2003), "ClientIP")],
+        "Failed logins by address": [key + (str(len(found)), accounts_of(found), several(e.values["Protocol"] for e in found))
+                                     for key, found in by(of(2003), "ClientIP")],
         "Who logged in": [key + (str(len(found)), ctime(max(e.time for e in found)))
                           for key, found in by(of(2002), "User", "ClientIP")],
         "Bytes downloaded by user": [(user, str(size), files, str(round(size / 1024 ** 2, 1))) for user, size, files in sizes],

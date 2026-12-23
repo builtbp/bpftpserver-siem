@@ -135,6 +135,11 @@ def groups(events, minutes, limit, *fields):
     return [(count,) + key for key, count in found.items() if count >= limit]
 
 
+def lower_case(event):
+    """A failed login has the name as the client typed it. "Admin" and "admin" count as one account."""
+    return event._replace(values={name: value.lower() if name == "User" else value for name, value in event.values.items()})
+
+
 def expected(events):
     by_id = collections.defaultdict(list)
     for event in events:
@@ -143,7 +148,7 @@ def expected(events):
     def rows(ids, *fields):
         return [(e.time,) + tuple(str(e.id) if f == "id" else e.values.get(f) for f in fields) for i in ids for e in by_id[i]]
 
-    logins = [e for e in by_id[2003] if e.values.get("Method") != "publickey"]
+    logins = [lower_case(e) for e in by_id[2003] if e.values.get("Method") != "publickey"]
     accounts = collections.defaultdict(set)
     for e in logins:
         accounts[period(e.time, 10), e.values.get("ClientIP")] |= {e.values["User"]} if "User" in e.values else set()
@@ -180,6 +185,28 @@ def expected(events):
     return searches, detections
 
 
+def panels(events):
+    """What each panel of the dashboard should show."""
+    def number(chosen, *fields):
+        found = collections.Counter(tuple(e.values.get(f) for f in fields) for e in chosen)
+        return [(count,) + key for key, count in found.items()]
+
+    failed = [lower_case(e) for e in events if e.id == 2003]
+    sizes = collections.Counter()
+    for e in events:
+        if e.id in (3012, 3013):
+            sizes[e.values.get("User")] += int(e.values.get("Bytes", 0))
+    return {
+        "Events from the server": [(len(events),)],
+        "Failed logins": [(len(failed),)],
+        "Events by ID": [(count, str(i)) for i, count in collections.Counter(e.id for e in events).items()],
+        "Failed logins by address and account": number(failed, "ClientIP", "User"),
+        "Password spray: 5 or more accounts in 10 minutes": [(users, address, start) for users, start, address in expected(events)[0]["Password spray"]],
+        "Bytes downloaded by account": [(sizes[user], count, user) for count, user in number([e for e in events if e.id in (3012, 3013)], "User")],
+        "Deleted files": number([e for e in events if e.id == 3021], "User", "Path"),
+    }
+
+
 # What Elasticsearch has --------------------------------------------------------------------------
 
 def search(text, times):
@@ -191,6 +218,13 @@ def search(text, times):
             return datetime.datetime.fromisoformat(item).astimezone(datetime.timezone.utc)
         return item
     return [tuple(value(c, v) for c, v in zip(answer["columns"], row)) for row in answer["values"]]
+
+
+def same_rows(report, name, got, wanted):
+    got, wanted = sorted(got, key=str), sorted(wanted, key=str)
+    report(name, bool(wanted) and got == wanted, "%d rows" % len(got))
+    if got != wanted:
+        print("      expected %s\n      got      %s" % (wanted[:5], got[:5]))
 
 
 def compare(report, folder, searches, detections, times):
@@ -205,10 +239,7 @@ def compare(report, folder, searches, detections, times):
             early, part = [part.replace("NOW()", '"%s"::datetime' % (first + datetime.timedelta(minutes=m)).isoformat().replace("+00:00", "Z"))
                            for m in (14, 60 * 24)]
             report(title + ", before that", not search(early, times))
-        got = search(part, times)
-        report(title, bool(wanted) and sorted(got, key=str) == sorted(wanted, key=str), "%d rows" % len(got))
-        if sorted(got, key=str) != sorted(wanted, key=str):
-            print("      expected %s\n      got      %s" % (sorted(wanted, key=str)[:5], sorted(got, key=str)[:5]))
+        same_rows(report, title, search(part, times), wanted)
 
     queries = re.findall(r"^from .*?(?=^from |^//|\Z)", (folder / "detections.esql").read_text(encoding="utf-8"), re.M | re.S)
     assert len(queries) == len(detections), "every query in detections.esql needs its expected rows here"
@@ -217,6 +248,18 @@ def compare(report, folder, searches, detections, times):
         good = len(got) == wanted if isinstance(wanted, int) else sorted(got, key=str) == sorted(wanted, key=str)
         number = wanted if isinstance(wanted, int) else len(wanted)
         report("detections.esql, Event ID %s" % "/".join(re.findall(r'"(\d{4})"', query)), good and number > 0, "%d rows" % len(got))
+
+
+def compare_dashboard(report, wanted, times):
+    """Runs the search of every panel of the dashboard."""
+    saved = [json.loads(line) for line in (REPO / "elastic/dashboard/bpftpserver.ndjson").read_text(encoding="utf-8").splitlines()]
+    (board,) = [item["attributes"] for item in saved if item.get("type") == "dashboard"]
+    found = {panel["embeddableConfig"]["title"]: panel["embeddableConfig"]["attributes"]["state"] for panel in json.loads(board["panelsJSON"])}
+    assert set(found) == set(wanted), "every panel of the dashboard needs its expected rows here"
+    for title, state in found.items():
+        layers = [layer["query"] for source in state["datasourceStates"].values() for layer in source.get("layers", {}).values()]
+        assert layers == [state["query"]], title  # Kibana keeps the search in two places
+        same_rows(report, "dashboard, " + title, search(state["query"]["esql"], times), wanted[title])
 
 
 def documents(wanted):
@@ -264,7 +307,9 @@ def check(folder):
         print("      Event ID %d: Windows %s, Elasticsearch %s" % (e.id, e.values, by_record[e.record]["winlog"].get("event_data")))
     report("every value has its name and is unchanged", not differ, "%d events differ" % len(differ) if differ else "")
 
-    compare(report, REPO / "elastic/esql", *expected(events), {"gte": "now-1d", "lte": "now+60d"})
+    times = {"gte": "now-1d", "lte": "now+60d"}
+    compare(report, REPO / "elastic/esql", *expected(events), times)
+    compare_dashboard(report, panels(events), times)
     return report.end()
 
 

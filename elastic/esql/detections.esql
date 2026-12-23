@@ -6,9 +6,11 @@ from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof
 
 // BulletProof FTP Server Brute Force Against One Account; BulletProof FTP Server Password Spray (rules/bpftp_credential_attacks.yml)
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003" and not winlog.event_data.Method=="publickey"
+| eval winlog.event_data.User=to_lower(winlog.event_data.User)
 | eval timebucket=date_trunc(5minutes, @timestamp) | stats event_count=count() by timebucket, winlog.event_data.ClientIP, winlog.event_data.User
 | where event_count >= 10
 from * metadata _id, _index, _version | where winlog.provider_name=="BulletProof FTP Server" and winlog.event_id=="2003" and not winlog.event_data.Method=="publickey"
+| eval winlog.event_data.User=to_lower(winlog.event_data.User)
 | eval timebucket=date_trunc(10minutes, @timestamp) | stats value_count=count_distinct(winlog.event_data.User) by timebucket, winlog.event_data.ClientIP
 | where value_count >= 5
 

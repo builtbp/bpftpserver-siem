@@ -193,11 +193,12 @@ def limits(password):
     if "SFTP" in PROTOCOLS:
         garbage(SFTP_PORT)
     # Wrong passwords go last. After a few of them the server refuses this address for a while, and
-    # still logs each attempt.
-    for _ in range(done["failed_logins_one_account"]):
-        refused(ftp_login, "recipe-victim", WRONG)
+    # still logs each attempt. The searches count two spellings of a name as one account.
+    for n in range(done["failed_logins_one_account"]):
+        refused(ftp_login, ("recipe-victim", "Recipe-Victim")[n % 2], WRONG)
     for n in range(done["accounts_tried"]):
-        refused(ftp_login, "recipe-guess-%d" % n, WRONG)
+        for name in "recipe-guess-%d", "Recipe-Guess-%d":
+            refused(ftp_login, name % n, WRONG)
     return done
 
 

@@ -29,6 +29,8 @@ Two exceptions keep normal use from raising an alert:
 - **Refused SSH keys** (event 2003 with the method `publickey`) are not counted as failed logins. An SSH client usually offers all its keys before the password, and the server writes an event for each key it refuses.
 - **An allowed address** is not a ban. The server writes event 4015 for every rule added to its IP list: the text shows `[-address]` for a ban, `[!address]` for a temporary block and `[+address]` for an address that is allowed.
 
+**A name in several spellings is one account.** A failed login has the name as the client typed it. The queries for Splunk and Elastic make it lower case before they count, so `admin` and `Admin` are the same account, as in the server's own alerts.
+
 ## Time windows
 
 The correlation rules count events in **fixed windows** aligned to the clock (Splunk `bin _time span=5m`, ES|QL `DATE_TRUNC`), which is what the Sigma backends generate. A burst that straddles a window boundary is split in two, so it can stay under the threshold in both halves. Any burst of at least twice the threshold minus one inside one window length always trips the rule, and sustained attacks trip it in every window.
@@ -37,6 +39,7 @@ If you need a sliding window in Splunk, replace the `bin` and `stats` lines with
 
 ````spl
 eventtype="bpftp_events" bpftp_event_id=2003 NOT bpftp_auth_method="publickey"
+| eval bpftp_user=lower(bpftp_user)
 | sort 0 _time
 | streamstats time_window=5m count as event_count by bpftp_client_ip bpftp_user
 | where event_count >= 10

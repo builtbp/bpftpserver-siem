@@ -40,3 +40,9 @@ transformations:
     rule_conditions:
       - type: logsource
         product: bpftpserver
+# A failed login has the name as the client typed it. "Admin" and "admin" count as one account, as in the server's own alerts.
+postprocessing:
+  - id: bpftp_elastic_account_case
+    type: replace
+    pattern: '^(from [^\n]* winlog\.event_id=="2003" [^\n]*)'
+    replacement: '\1\n| eval winlog.event_data.User=to_lower(winlog.event_data.User)'

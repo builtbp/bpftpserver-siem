@@ -172,8 +172,11 @@ def attack_rows():
     # Brute force: 12 failed logins for one account from one address in 2 minutes.
     for i in range(12):
         add(0, 10 * i, login_failed("admin", "203.0.113.50", "[%06d]" % (100 + i), "FTP"))
-    # Password spray: one address tries 8 accounts in 4 minutes.
-    for i, user in enumerate(["dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory"]):
+    # Three more, with the name typed in another way. It is the same account.
+    for i, user in enumerate(["Admin", "ADMIN", "Admin"]):
+        add(2, 10 * i, login_failed(user, "203.0.113.50", "[%06d]" % (112 + i), "FTP"))
+    # Password spray: one address tries 8 accounts in 4 minutes, the first of them twice.
+    for i, user in enumerate(["dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory", "Dave"]):
         add(5, 30 * i, login_failed(user, "203.0.113.51", "", "SFTP"))
     # Mass download: 120 finished downloads by one user in 6 minutes.
     for i in range(120):

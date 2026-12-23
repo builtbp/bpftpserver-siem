@@ -37,3 +37,9 @@ transformations:
     rule_conditions:
       - type: logsource
         product: bpftpserver
+# A failed login has the name as the client typed it. "Admin" and "admin" count as one account, as in the server's own alerts.
+postprocessing:
+  - id: bpftp_elastic_json_account_case
+    type: replace
+    pattern: '^(from [^\n]* event\.code=="2003" [^\n]*)'
+    replacement: '\1\n| eval user.name=to_lower(user.name)'

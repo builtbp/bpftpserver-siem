@@ -100,7 +100,7 @@ Event types and data models: `bpftp_authentication` (Authentication: 2002, 2003)
 ``` Failed logins by address ```
 index=bpftpserver eventtype=bpftp_events bpftp_event_id=2003
 | dedup bpftp_record_id keepempty=true
-| stats count, dc(bpftp_user) as accounts, values(bpftp_protocol) as protocols by bpftp_client_ip
+| stats count, dc(eval(lower(bpftp_user))) as accounts, values(bpftp_protocol) as protocols by bpftp_client_ip
 | sort - count
 
 ``` Who logged in, from where ```
@@ -155,6 +155,8 @@ index=bpftpserver eventtype=bpftp_events bpftp_event_id=8004
 ````
 
 Connection numbers start again when the server restarts, so search for one within a short time range.
+
+A failed login has the name as the client typed it. With `lower()`, the first search counts `admin` and `Admin` as one account.
 
 The line with `dedup` is for a server that sends its events [itself](https/README.md#good-to-know): Splunk can get one twice. It changes nothing for events that come another way.
 
