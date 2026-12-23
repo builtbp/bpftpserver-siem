@@ -142,6 +142,8 @@ The [analytics rules](../analytics-rules/README.md) do not use these alerts. The
 - **Downloads and deletes that it does not log.** In the Windows Event Log they are off by default. If you leave them off, use the search above to find a mass download or a mass delete.
 - **All addresses of an IPv6 network together.** The rules count each address by itself. An attacker with a whole network can change the address each time. Then look for 8011 and 8012 with the search above.
 
+The rules do not know the accounts and addresses that you enter on that page under **Not Counted**. They count them too.
+
 ## Check the events of your own server
 
 Turn on every event, then log in, fail a login, and upload, download, rename and delete a file. This shows the newest event of each kind, with its values in their columns:
