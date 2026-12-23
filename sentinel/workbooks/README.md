@@ -15,7 +15,7 @@
 | | Log outputs: the latest report about the text log, the JSON log, the Windows Event Log and syslog | Yes, in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial |
 | | Admin changes: who changed which setting, with the old and the new value | Yes, in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial |
 
-To see the events that are not logged by default, turn them on in the server under **Settings > Logging > Events > Windows Event Log**. A section without events says which setting it needs.
+To see the events that are not logged by default, turn them on in the server under **Settings > Logging > Events > Windows Event Log**. A section without events says which setting it needs. A server that [sends its log itself](../DEPLOY.md#without-an-agent-log-shipping) uses the list **File Logging** there, and sends all of these events by default.
 
 Each table shows up to 100 rows: the highest counts, or the latest events.
 
