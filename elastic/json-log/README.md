@@ -8,7 +8,7 @@ Send BulletProof FTP Server's JSON Lines log to Elasticsearch with Filebeat. A p
 >
 > - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs went through the same settings and pipeline too, and arrived without a wrong value: 3,140 lines on 2026-12-21, and 1,619 lines of a newer build on 2026-12-22, with admin changes (8001), limited mode (5002) and hidden values. On 2026-12-23 so did a log of 4,815 lines in which a server reported an outage of one of its outputs (8002, 8003) and its heartbeat (8004).
 > - The two searches for [alerts](../README.md#alerts) are tested in the recipes for [syslog](../syslog/) and [HTTPS](../https/), which have the same pipeline.
-> - Not tested: event 8005 from a real server, a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
+> - Not tested: events 8005 and 8011 to 8018 from a real server, a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
 
 Collect the events in one way only: from this log, [sent by the server itself](../https/), with [syslog](../syslog/), or from the [Windows events](../). A search over two of them would count most events twice.
 
@@ -115,7 +115,7 @@ FROM logs-bpftpserver.log-*::failures
 | `time` | `@timestamp` |
 | `action` | `event.action` |
 | `event_id` | `event.code`, as text. The numbers are those of the [Windows events](https://bpftpserver.com/docs/siem/elastic#field-reference). Nothing if the event has no number |
-| `category` | `bpftpserver.category`. `event.category` and `event.type` have the words of the schema |
+| `category` | `bpftpserver.category`. `event.category` and `event.type` have the words of the schema. `event.kind` is `event`, or `alert` for an alert that the server raised itself (8011 to 8018) |
 | `level` | `log.level` |
 | `result` | `bpftpserver.result`, and `event.outcome`: `success`, or `failure` for anything else |
 | `session` | `bpftpserver.session` |
@@ -135,6 +135,6 @@ FROM logs-bpftpserver.log-*::failures
 | `duration_ms` | `event.duration`, in nanoseconds |
 | `reason` | `event.reason` |
 | `message` | `message` |
-| `data` | `bpftpserver.data`, with the names it has in the log. For an admin change (8001) `user.name` has `admin_user` too |
+| `data` | `bpftpserver.data`, with the names it has in the log. For an admin change (8001) `user.name` has `admin_user` too. For a ban (4015) `banned_address` is there |
 
 A value that the server does not know is left out. A value that a later build adds arrives as `bpftpserver.` and its name in the log.
