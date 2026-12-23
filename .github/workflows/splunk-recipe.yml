@@ -67,7 +67,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Stop-Process -Name bpftpserver -Force
 
-      - name: README steps 2 to 4, Splunk Enterprise, the Universal Forwarder and the add-on
+      - name: README steps 2 to 4, Splunk Enterprise, the add-on and the Universal Forwarder
         timeout-minutes: 25
         run: tests/recipe/install_splunk.ps1
 
@@ -143,6 +143,10 @@ jobs:
         run: |
           pip install -q tzdata
           python tests/recipe/alerts.py splunk
+      # The last step: it adds a second app to this Splunk.
+      - name: An event of another program, next to another add-on for Windows events
+        timeout-minutes: 6
+        run: python tests/recipe/other_programs.py
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1

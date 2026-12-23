@@ -7,12 +7,13 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5. On 2026-12-22 version 0.4.0 of the add-on gave the right fields and search results for 898 events of a lab server with FTPS, SFTP and admin changes. They were loaded into Splunk 10.6.2.5 without a forwarder.
 > - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8004). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - The two searches for [alerts](#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days. On 2026-12-22 both also ran as alerts in Splunk 10.6.2.5, every minute while events came in, and Splunk was stopped for 3 minutes in between. It reported 60 logins from a new country and 11 hours with admin changes, each of them once.
-> - Not tested: Splunk Cloud Platform, and the Common Information Model fields and tags against a data model.
+> - Events of other programs in the Application log keep the fields that another add-on gives them. The check has a small stand-in for Splunk's own Add-on for Microsoft Windows, with settings of the same kind.
+> - Not tested: Splunk's Add-on for Microsoft Windows itself, indexers that are not also search heads, a heavy forwarder, Splunk Cloud Platform, and the Common Information Model fields and tags against a data model.
 
 | Path | What it is | Where it goes |
 | --- | --- | --- |
 | [`forwarder/inputs.conf`](forwarder/inputs.conf) | Collects only this server's events, as XML | Universal Forwarder on the FTP server |
-| [`TA-bpftpserver/`](TA-bpftpserver/) | Add-on: fields, event types, tags and the [dashboard](#dashboard) | Search heads |
+| [`TA-bpftpserver/`](TA-bpftpserver/) | Add-on: fields, event types, tags and the [dashboard](#dashboard) | Search heads, and the Splunk that gets the events from the forwarder: your indexers, or a heavy forwarder |
 | [`searches/detections.spl`](searches/detections.spl) | The [Sigma rules](../sigma/) as Splunk searches | Saved searches or alerts |
 | [`searches/country-and-hours.spl`](searches/country-and-hours.spl) | Two searches for [alerts](#alerts): logins from a new country, and admin changes outside working hours | Alerts |
 
@@ -24,7 +25,8 @@ Builds later than 2027.0.0.1 BETA can also write a JSON Lines log and send syslo
 
 1. In BulletProof FTP Server open Settings, Logging, Events, and keep "Write to the Windows Event Log" checked. Connections and file activity are off by default. Turn on the rows you want searches for.
 2. In Splunk create an index named `bpftpserver`. If you use another name, change it in `forwarder/inputs.conf` and in the `bpftp_events` event type in `TA-bpftpserver/default/eventtypes.conf`. Also turn on receiving on port 9997: **Settings > Forwarding and receiving**.
-3. On the FTP server install the Universal Forwarder. Put `forwarder/inputs.conf` in an app such as `etc/apps/bpftpserver_inputs/local/`, and this `outputs.conf` next to it, with the name of your Splunk host. Then restart the forwarder.
+3. Install the add-on before the first event arrives, because Splunk uses a part of it while it reads the events: **Apps > Manage > Install App From File**. It goes on your search heads, and on your indexers or the heavy forwarder that gets the events. `python3 tools/package_splunk_ta.py` builds the package `dist/TA-bpftpserver-<version>.tgz`. You can also copy the folder `TA-bpftpserver` to `etc/apps/`. It is not on [Splunkbase](SPLUNKBASE.md) yet.
+4. On the FTP server install the Universal Forwarder. Put `forwarder/inputs.conf` in an app such as `etc/apps/bpftpserver_inputs/local/`, and this `outputs.conf` next to it, with the name of your Splunk host. Then restart the forwarder.
 
 ```ini
 [tcpout]
@@ -34,7 +36,6 @@ defaultGroup = splunk
 server = SPLUNK-HOST:9997
 ```
 
-4. On your search heads install the add-on: **Apps > Manage > Install App From File**. `python3 tools/package_splunk_ta.py` builds the package `dist/TA-bpftpserver-<version>.tgz`. You can also copy the folder `TA-bpftpserver` to `etc/apps/`. It is not on [Splunkbase](SPLUNKBASE.md) yet.
 5. Search `index=bpftpserver eventtype=bpftp_events | stats count by bpftp_event_id`. It lists the Event IDs that have arrived.
 
 ## Dashboard
@@ -52,6 +53,8 @@ The add-on has a dashboard. In **Search & Reporting > Dashboards** change the fi
 ## Fields
 
 The server writes the values of each event in a fixed order, and the add-on names them.
+
+The events have the source type `bpftpserver:eventlog`. The add-on sets it when an event arrives. An event that arrived before the add-on was there, or before its version 0.6.0, has the source type of other Windows events. It has the `bpftp_` fields and `dest`, and every search on this page finds it. It does not have the other fields below, such as `user` and `src`. If it shows one, Splunk found it in the text of the event, for example in a file name.
 
 | Field | Events | Meaning |
 | --- | --- | --- |
