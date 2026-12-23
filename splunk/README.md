@@ -170,7 +170,7 @@ The search compares a login with the logins of the same account on the same serv
 
 - **Your hours** are in the line with `start`. In `days`, 0 is Sunday, 1 is Monday and 6 is Saturday.
 - **The time zone** is that of the Splunk user who owns the alert. Click your name, then **Preferences**, and choose it under **Time zone**. Splunk knows when the clocks change.
-- **Night shifts** work too. Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is the whole day.
+- **Night shifts** work too. Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is a working day of 24 hours, which starts at that time.
 - **Holidays** are normal days.
 - **It needs event 8001**, the row **Admin changes** under **Settings > Logging > Events > Windows Event Log**. This row is on by default. The server writes the event in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial.
 - **Each alert is one Windows account on one server in one hour.** It comes with the first changes of that hour. To see the later ones too, run the search again. The search for admin changes [above](#everyday-searches) shows the values before and after.

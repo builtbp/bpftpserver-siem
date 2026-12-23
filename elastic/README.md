@@ -171,7 +171,7 @@ The search compares a login with the logins of the same account on the same serv
 ### Admin changes outside working hours
 
 - **Your time zone** is in the first line of the search, and **your hours** are in the line with `start`. In `days`, 0 is Sunday, 1 is Monday and 6 is Saturday. Elasticsearch knows when the clocks change.
-- **Night shifts** work too. Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is the whole day.
+- **Night shifts** work too. Hours that end before they start go on after midnight, and belong to the day on which they started. The same time twice is a working day of 24 hours, which starts at that time.
 - **Holidays** are normal days.
 - **It needs event 8001**, the row **Admin changes** under **Settings > Logging > Events > Windows Event Log**. This row is on by default. The server writes the event in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. Until the first one has arrived, Kibana says `Unknown column`. So change a setting of the server first, and then create the rule.
 - **Each alert is one Windows account on one server in one hour.** Kibana sends it with the first change. To see how many there are and what they were about, run the search in Discover.
