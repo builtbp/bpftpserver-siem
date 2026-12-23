@@ -5,7 +5,8 @@
     python sentinel/tools/build_azuredeploy.py --check  fail if it is out of date
 
 sentinel/azuredeploy.json holds a copy of the functions in sentinel/parsers, the rules in
-sentinel/analytics-rules and the workbook, and the data collection rule that is defined here.
+sentinel/analytics-rules and the workbook. The two data collection rules, and the table for the
+records that the server sends itself, are defined here.
 sentinel/DEPLOY.md explains how to use it. Needs PyYAML (requirements-dev.txt).
 """
 
@@ -20,12 +21,16 @@ from generated_files import finish
 SENTINEL = pathlib.Path(__file__).resolve().parents[1]
 OUTPUT = SENTINEL / "azuredeploy.json"
 PRODUCT = "BulletProof FTP Server"
-VERSION = "0.3.0.0"
+VERSION = "0.4.0.0"
 WORKSPACE_TYPE = "Microsoft.OperationalInsights/workspaces"
 WORKSPACE = "resourceId('%s', parameters('workspace'))" % WORKSPACE_TYPE
 # The events to collect: only this server's, from the Windows Application log.
 XPATH = "Application!*[System[Provider[@Name='BulletProof FTP Server']]]"
 SCHEMA = "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#"
+COLLECTION_TYPE, COLLECTION_VERSION = "Microsoft.Insights/dataCollectionRules", "2024-03-11"
+NESTED_TYPE, NESTED_NAME = "Microsoft.Resources/deployments", "concat('bpftpserver-', uniqueString(%s))" % WORKSPACE
+# A rule with an address of its own can have a name of 30 characters, so there is no room for the name of the workspace: the last 13 are a code for it.
+SHIPPING_RULE = "concat('bpftpserver-logs-', uniqueString(parameters('workspaceId')))"
 DURATIONS = {"m": "PT%sM", "h": "PT%sH", "d": "P%sD"}
 # This rule needs the customer's working hours: the first lines of its query. The template fills them in.
 HOURS_RULE = "fa8d8845-70bd-4a6e-94ad-b6289288b6ac"
@@ -39,6 +44,19 @@ let Days = dynamic([1, 2, 3, 4, 5]);
 # No quotes, no spaces around it, and no backslash: that would end the text in the query in the wrong place.
 TIME_ZONE = r"[trim(replace(replace(parameters('workingTimeZone'), '''', ''), '\', '/'))]"
 DAYS = {"Monday to Friday": "1, 2, 3, 4, 5", "Monday to Saturday": "1, 2, 3, 4, 5, 6", "Sunday to Thursday": "0, 1, 2, 3, 4", "Every day": "0, 1, 2, 3, 4, 5, 6"}
+# The records that the server sends itself have these fields: those of its JSON Lines log, and at the end the two that it adds for a
+# collector.
+RECORD_FIELDS = {
+    "time": "datetime", "action": "string", "event_id": "int", "category": "string", "level": "string", "result": "string", "session": "string",
+    "protocol": "string", "user": "string", "logged_in": "boolean", "anonymous": "boolean", "group": "string", "client_ip": "string",
+    "client_port": "int", "client_host": "string", "auth_method": "string", "command": "string", "path": "string", "target_path": "string",
+    "bytes": "long", "duration_ms": "long", "reason": "string", "message": "string", "data": "dynamic", "computer": "string", "record_id": "string"}
+TABLE, STREAM = "BPFTPServer_CL", "Custom-BPFTPServer"
+# The table has a column for each field, and TimeGenerated. Azure refuses a column with the name "time", so that field has another name there.
+TABLE_COLUMNS = {"TimeGenerated": "datetime", **{"event_time" if name == "time" else name: kind for name, kind in RECORD_FIELDS.items()}}
+# What Azure does with a record before it stores it. Lines of the log without an event ID, such as the commands of a client, are left out.
+TRANSFORMATION = "source | where event_id != 0 | extend TimeGenerated = ['time'] | project-rename event_time = ['time']"
+LOG_SHIPPING = "[parameters('logShipping')]"  # The table, its rule and its parsers are there only for those who ask for them.
 SAME_NAME = ("description", "severity", "query", "triggerThreshold", "tactics", "entityMappings", "customDetails",
              "alertDetailsOverride", "eventGroupingSettings", "incidentConfiguration")
 OTHER_NAME = {"id", "name", "queryFrequency", "queryPeriod", "triggerOperator", "relevantTechniques", "kind"}
@@ -136,36 +154,76 @@ def workbook(content):
     }
 
 
-def collection_rule():
-    """Tells the Azure Monitor Agent what to collect. It collects nothing until a server is added to it.
+def rule_name(prefix):
+    """The name of a data collection rule, as an expression without its brackets.
 
     Every workspace needs its own rule. Otherwise a deployment to a second workspace in the same resource group sends the
     events of the first one there. The name of a rule can have 64 characters and the name of a workspace 63, so a long
     name is cut and gets a code that no other workspace has.
     """
-    workspace = "parameters('workspace')"
-    cut = "concat(take(%s, 31), '-', uniqueString(parameters('workspaceId')))" % workspace
+    room, workspace = 64 - len(prefix), "parameters('workspace')"
+    cut = "concat(take(%s, %d), '-', uniqueString(parameters('workspaceId')))" % (workspace, room - 14)
+    return "concat('%s', if(greater(length(%s), %d), %s, %s))" % (prefix, workspace, room, cut, workspace)
+
+
+def collection_rule(name, kind, about, **properties):
     return {
-        "type": "Microsoft.Insights/dataCollectionRules",
-        "apiVersion": "2024-03-11",
-        "name": "[concat('bpftpserver-events-', if(greater(length(%s), 45), %s, %s))]" % (workspace, cut, workspace),
+        "type": COLLECTION_TYPE,
+        "apiVersion": COLLECTION_VERSION,
+        "name": "[%s]" % name,
         "location": "[parameters('region')]",
-        "kind": "Windows",
+        "kind": kind,
         "properties": {
-            "description": "%s events from the Windows Application log" % PRODUCT,
-            "dataSources": {"windowsEventLogs": [{"name": "bpftpserver", "streams": ["Microsoft-Event"], "xPathQueries": [XPATH]}]},
+            "description": about,
+            **properties,
             "destinations": {"logAnalytics": [{"name": "workspace", "workspaceResourceId": "[parameters('workspaceId')]"}]},
-            "dataFlows": [{"streams": ["Microsoft-Event"], "destinations": ["workspace"]}],
         },
     }
 
 
-def in_the_region_of_the_workspace(resources):
-    """A collection rule must be in the region of its workspace. A template can read that region only for a nested deployment."""
+def rule_for_the_agent():
+    """Tells the Azure Monitor Agent what to collect. It collects nothing until a server is added to it."""
+    return collection_rule(
+        rule_name("bpftpserver-events-"), "Windows", "%s events from the Windows Application log" % PRODUCT,
+        dataSources={"windowsEventLogs": [{"name": "bpftpserver", "streams": ["Microsoft-Event"], "xPathQueries": [XPATH]}]},
+        dataFlows=[{"streams": ["Microsoft-Event"], "destinations": ["workspace"]}])
+
+
+def columns(kinds):
+    return [{"name": name, "type": kind} for name, kind in kinds.items()]
+
+
+def table():
+    """For the records that the server sends itself. "dateTime" is how this API writes the type."""
+    kinds = {name: kind.replace("datetime", "dateTime") for name, kind in TABLE_COLUMNS.items()}
     return {
-        "type": "Microsoft.Resources/deployments",
+        "type": WORKSPACE_TYPE + "/tables",
+        "apiVersion": "2025-07-01",
+        "name": "[concat(parameters('workspace'), '/%s')]" % TABLE,
+        "condition": LOG_SHIPPING,
+        "properties": {"schema": {"name": TABLE, "columns": columns(kinds)}},
+    }
+
+
+def rule_for_log_shipping():
+    """Gives the server an address for its records, and says into which table they go."""
+    return {**collection_rule(
+        SHIPPING_RULE, "Direct", "Records that %s sends itself" % PRODUCT,
+        streamDeclarations={STREAM: {"columns": columns(RECORD_FIELDS)}},
+        dataFlows=[{"streams": [STREAM], "destinations": ["workspace"], "transformKql": TRANSFORMATION, "outputStream": "Custom-" + TABLE}]),
+        "condition": LOG_SHIPPING}
+
+
+def in_the_region_of_the_workspace(resources, outputs):
+    """A collection rule must be in the region of its workspace. A template can read that region only for a nested deployment.
+
+    Its rule for log shipping waits for the table. Without log shipping there is no table, and Azure leaves the dependency out by itself.
+    """
+    return {
+        "type": NESTED_TYPE,
         "apiVersion": "2025-04-01",
-        "name": "[concat('bpftpserver-', uniqueString(%s))]" % WORKSPACE,
+        "name": "[%s]" % NESTED_NAME,
+        "dependsOn": ["[resourceId('%s/tables', parameters('workspace'), '%s')]" % (WORKSPACE_TYPE, TABLE)],
         "properties": {
             "mode": "Incremental",
             "expressionEvaluationOptions": {"scope": "inner"},
@@ -173,22 +231,38 @@ def in_the_region_of_the_workspace(resources):
                 "workspace": {"value": "[parameters('workspace')]"},
                 "workspaceId": {"value": "[%s]" % WORKSPACE},
                 "region": {"value": "[reference(%s, '2025-07-01', 'Full').location]" % WORKSPACE},
+                "logShipping": {"value": LOG_SHIPPING},
             },
             "template": {
                 "$schema": SCHEMA,
                 "contentVersion": VERSION,
-                "parameters": {name: {"type": "string"} for name in ("workspace", "workspaceId", "region")},
+                "parameters": {**{name: {"type": "string"} for name in ("workspace", "workspaceId", "region")}, "logShipping": {"type": "bool"}},
                 "resources": resources,
+                "outputs": outputs,
             },
         },
     }
 
 
+def values_for_the_server():
+    """What the settings page of the server asks for, and the name of the rule. Twice: from the rule itself, and from the nested deployment."""
+    rule = "reference(resourceId('%s', %s), '%s')" % (COLLECTION_TYPE, SHIPPING_RULE, COLLECTION_VERSION)
+    inside = {"dataCollectionRuleName": SHIPPING_RULE, "ingestionAddress": rule + ".endpoints.logsIngestion", "dataCollectionRuleId": rule + ".immutableId"}
+    outside = {name: "reference(%s).outputs.%s.value" % (NESTED_NAME, name) for name in inside}
+    outside["tenantId"] = "subscription().tenantId"
+    inside, outside = ({name: {"condition": LOG_SHIPPING, "type": "string", "value": "[%s]" % value} for name, value in values.items()} for values in (inside, outside))
+    return inside, {**outside, "streamName": {"condition": LOG_SHIPPING, "type": "string", "value": STREAM}}
+
+
 def outputs():
     parsers = [yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted((SENTINEL / "parsers").glob("*.yaml"))]
+    shipping = [{**function(p["ParserName"], p["ParserQuery"], p["ParserParams"]), "condition": LOG_SHIPPING}
+                for p in parsers if p["ParserName"].endswith("LogShipping")]
+    parsers = [p for p in parsers if not p["ParserName"].endswith("LogShipping")]
     functions = [function("BPFTPEvents", (SENTINEL / "parsers" / "BPFTPEvents.kql").read_text(encoding="utf-8"))]
     functions += [function(p["ParserName"], p["ParserQuery"], p["ParserParams"]) for p in parsers]
     names = ["BPFTPEvents"] + [p["ParserName"] for p in parsers]
+    inside, outside = values_for_the_server()
     after_functions = ["[resourceId('%s/savedSearches', parameters('workspace'), '%s')]" % (WORKSPACE_TYPE, name) for name in names]
     rules = [rule(yaml.safe_load(path.read_text(encoding="utf-8")), after_functions)
              for path in sorted((SENTINEL / "analytics-rules").glob("*.yaml"))]
@@ -200,7 +274,7 @@ def outputs():
         "contentVersion": VERSION,
         "metadata": {
             "title": "%s for Microsoft Sentinel" % PRODUCT,
-            "description": "Functions, analytics rules, a workbook and a data collection rule. sentinel/DEPLOY.md says how to use it and "
+            "description": "Functions, analytics rules, a workbook and data collection rules. sentinel/DEPLOY.md says how to use it and "
                            "what was tested. GENERATED by sentinel/tools/build_azuredeploy.py. Do not edit.",
         },
         "parameters": {
@@ -214,12 +288,17 @@ def outputs():
             "workingHoursStart": {"type": "string", "defaultValue": "08:00", "allowedValues": times, "metadata": {
                 "description": "When your working hours start. Only used with a time zone."}},
             "workingHoursEnd": {"type": "string", "defaultValue": "18:00", "allowedValues": times, "metadata": {
-                "description": "When they end. An end before the start is on the next day. The same time as the start means the whole day."}},
+                "description": "When they end. An end before the start is on the next day. The same time as the start means a working day of 24 hours, which starts at that time."}},
             "workingDays": {"type": "string", "defaultValue": next(iter(DAYS)), "allowedValues": list(DAYS), "metadata": {
                 "description": "The days on which your working hours start."}},
+            "logShipping": {"type": "bool", "defaultValue": False, "metadata": {
+                "description": "Also make the table %s and a second data collection rule, for servers that send their log themselves, without the "
+                               "Azure Monitor Agent (Settings > Logging > Log shipping). This needs the role Log Analytics Contributor too." % TABLE}},
         },
         "variables": {"timeZone": TIME_ZONE, "dayNumbers": DAYS, "restOfTheHoursQuery": rest},
-        "resources": functions + rules + [in_the_region_of_the_workspace([workbook(book), collection_rule()])],
+        "resources": [table()] + functions + shipping + rules + [
+            in_the_region_of_the_workspace([workbook(book), rule_for_the_agent(), rule_for_log_shipping()], inside)],
+        "outputs": outside,
     }
     return {OUTPUT: json.dumps(template, indent=2) + "\n"}
 

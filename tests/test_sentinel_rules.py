@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "sentinel" / "tools"))
 
 import build_analytics_rules  # noqa: E402
 from kql_lite import INGESTED, Table  # noqa: E402
-from offline_workspace import EVENT_COLUMNS, START, event, hash_of, hide, open_workspace, sample_events  # noqa: E402
+from offline_workspace import EVENT_COLUMNS, START, arrival, event, hash_of, hide, open_workspace, record, sample_events  # noqa: E402
 
 MINUTE = dt.timedelta(minutes=1)
 RULES = {path.stem: yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "sentinel" / "analytics-rules").glob("*.yaml"))}
@@ -61,11 +61,14 @@ def run(rule, rows, first=START, late=5 * MINUTE, more=None):
     Microsoft Sentinel runs a query about five minutes after the time it is scheduled for. The query then sees the
     events of the look-back that have arrived by then ("late"), and now() is the scheduled time.
     """
-    workspace, found, now = open_workspace(rows), [], first
+    kinds = [[row for row in rows if (row["Type"] == "Event") == windows] for windows in (True, False)]
+    workspace, found, now = open_workspace(kinds[0], records=kinds[1]), [], first
     events = workspace.query("BPFTPEvents")  # Each run would read the same values, so they are read once.
+    # Microsoft Sentinel limits the tables, so it goes by the time that Azure stored.
+    stored = [(arrival(r["TimeGenerated"], r["IngestionTime"])["TimeGenerated"], r) for r in events.rows]
     last = max(max(r[INGESTED], r["TimeGenerated"]) for r in rows) + (more or 3 * span(rule["queryFrequency"]))
     while now <= last:
-        visible = [r for r in events.rows if now - span(rule["queryPeriod"]) <= r["TimeGenerated"] <= now and r["IngestionTime"] <= now + late]
+        visible = [r for time, r in stored if now - span(rule["queryPeriod"]) <= time <= now and r["IngestionTime"] <= now + late]
         if visible:
             workspace.now = now
             workspace.globals["BPFTPEvents"] = Table(events.columns, visible)
@@ -440,6 +443,50 @@ class Timing(unittest.TestCase):
         for generated, arrived in ((1, 5), (5, 5), (1, 0.5), (4, 0.5), (12, 0.5)):
             row = event(4015, ["", "", "", "", "BAN-IP: [-203.0.113.50] was added to the ban-ip-list."], START + generated * MINUTE, START + arrived * MINUTE)
             self.assertEqual([alert["Events"] for _, alert in run(RULES["BPFTPAddressBanned"], [row])], [1], (generated, arrived))
+
+
+class AfterDaysWithoutAConnection(unittest.TestCase):
+    """All events of four days arrive at once. Azure gives those that are more than two days old the time of their arrival."""
+    ARRIVAL = START + dt.timedelta(days=4, hours=9)  # A Thursday, 23:00.
+
+    def at(self, kind, number, values, *hours):
+        """The same event some hours after START. The kind is event() for the agent, or record() for the server itself."""
+        return [kind(number, values, START + dt.timedelta(hours=n), self.ARRIVAL) for n in hours]
+
+    def failed(self, user, address):
+        return [user, address, "", "", "Wrong password", "FTP", "password", "failure"]
+
+    def quiet_days(self, kind):
+        """Nothing here is a burst, a new country or a change at night. The single events are more than a day old."""
+        rows = self.at(kind, 2003, self.failed("admin", "203.0.113.50"), *range(0, 105, 4))
+        for n in range(8):
+            rows += self.at(kind, 2003, self.failed("user%d" % n, "203.0.113.51"), 7 * n)
+        rows += self.at(kind, 3012, ["alice", "198.51.100.23", "", "/a", "", "5", "success"], *(n / 2 for n in range(210)))
+        rows += self.at(kind, 3021, ["bob", "198.51.100.24", "", "/a", "", "", "success"], *range(105))
+        rows += self.at(kind, 8001, ["admin", "FTP01", "", "console", "Security", "MaxAttempts", "changed", "5", "9"], 20, 25, 44, 49, 68, 92)
+        rows += self.at(kind, 2002, ["carol", NewCountry.NORWAY], *range(0, 105, 12))
+        rows += self.at(kind, 8004, ["Working.", "eventlog", "working"], *(n / 2 for n in range(210)), 104.9)
+        for number, values in ((4015, ["", "203.0.113.9"]), (5002, ["Limited mode"]), (6001, ["", "203.0.113.9"]), (8002, ["Stopped.", "text", "failed"])):
+            rows += self.at(kind, number, values, 5)
+        return rows
+
+    def test_quiet_days_raise_no_alert(self):
+        for name, rule in RULES.items():
+            with self.subTest(name):
+                self.assertEqual(run(rule, self.quiet_days(record), first=self.ARRIVAL), [])
+                # The Event table has no other time than the one that Azure replaced. So the events of the agent do raise alerts.
+                self.assertEqual(bool(run(rule, self.quiet_days(event), first=self.ARRIVAL)), rule not in (HEARTBEAT, COUNTRY))
+
+    def test_what_happened_on_the_last_day_alerts_once(self):
+        burst = self.at(record, 2003, self.failed("eve", "203.0.113.52"), *(100 + n / 600 for n in range(12)))
+        ((_, alert),) = run(BRUTE_FORCE, self.quiet_days(record) + burst, first=self.ARRIVAL)
+        self.assertEqual((alert["User"], alert["FailedLogins"], alert["StartTime"]), ("eve", 12, START + dt.timedelta(hours=100)))
+
+    def test_a_new_country_alerts_with_the_time_of_the_login(self):
+        rows = self.quiet_days(record) + self.at(record, 2002, ["carol", NewCountry.JAPAN], 30)
+        rows.append(record(2002, ["carol", NewCountry.NORWAY], START - dt.timedelta(days=1)))  # Before the days without a connection.
+        ((_, alert),) = run(COUNTRY, rows, first=self.ARRIVAL)
+        self.assertEqual((alert["Country"], alert["StartTime"]), ("Japan", START + dt.timedelta(hours=30)))
 
 
 class Heartbeats(unittest.TestCase):

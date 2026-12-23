@@ -1,4 +1,4 @@
-"""An offline stand-in for a workspace, for the tests: the Event table, the functions in
+"""An offline stand-in for a workspace, for the tests: the tables, the functions in
 sentinel/parsers, and small replacements for the Microsoft functions those parsers call.
 
 Every user name, address, host name and path in the tests is made up.
@@ -6,6 +6,8 @@ Every user name, address, host name and path in the tests is made up.
 
 import datetime as dt
 import hmac
+import itertools
+import json
 import pathlib
 import re
 import xml.etree.ElementTree as ElementTree
@@ -13,7 +15,7 @@ from xml.sax.saxutils import escape
 
 import yaml
 
-from build_azuredeploy import parameter_text
+from build_azuredeploy import RECORD_FIELDS, TABLE_COLUMNS, parameter_text
 from kql_lite import INGESTED, UTC, Table, Workspace
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -26,6 +28,10 @@ START = dt.datetime(2026, 11, 29, 14, 0, tzinfo=UTC)
 EVENT_COLUMNS = ("TimeGenerated", "Computer", "EventLog", "Source", "EventID", "EventLevel", "EventLevelName",
                  "EventCategory", "EventData", "RenderedDescription", "ParameterXml", "UserName", "Type",
                  "_ItemId", "_ResourceId", "_SubscriptionId")
+
+# The table for the records that the server sends itself.
+RECORD_COLUMNS = (*TABLE_COLUMNS, "Type", "_ItemId", "_ResourceId", "_SubscriptionId")
+NUMBERS = itertools.count(1)
 
 # The names the server gives its values, in the fixed order of the event contract.
 MESSAGE = ("Message",)
@@ -45,7 +51,7 @@ def arrival(when, ingested=None):
 
 def names_for(event_id):
     return MESSAGE if event_id in MESSAGE_IDS else \
-        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, 8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT}.get(event_id, ACTIVITY)
+        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, **dict.fromkeys(range(8002, 8007), LOG_OUTPUT)}.get(event_id, ACTIVITY)
 
 
 def event_data(event_id, values, named=True, quote='"', closed=False, gap="", wrapper=("<EventData>", "</EventData>"),
@@ -119,6 +125,66 @@ def hide(event_id, values, user="keep", ip="keep", path="keep"):
     return [instead("user", name), instead("ip", address), session, " -> ".join(filter(None, (instead("path", p) for p in paths))), text, *rest]
 
 
+def record_row(fields, when=None, ingested=None):
+    """One row of the table BPFTPServer_CL, from the fields of a record."""
+    when = when or dt.datetime.fromisoformat(fields["time"].replace("Z", "+00:00"))
+    fields = {name: value for name, value in fields.items() if name != "time"}
+    return {**dict.fromkeys(RECORD_COLUMNS, ""), "computer": "ftp01.example.com", "record_id": "0123456789abcdef-%d" % next(NUMBERS), **fields,
+            "event_time": when, "Type": "BPFTPServer_CL", **arrival(when, ingested)}
+
+
+def record(event_id, values, when=START, ingested=None, level=4, protocol=""):
+    """The record that the server sends itself for the same event. The values are those of the Windows event."""
+    names, data = names_for(event_id), {}
+    value = {**dict.fromkeys(names, ""), **dict(zip(names, values))}
+    fields = {name: {"string": "", "boolean": False, "dynamic": data}.get(kind, -1) for name, kind in RECORD_FIELDS.items() if name not in ("computer", "record_id")}
+
+    def put(field, text, place=fields):
+        if re.fullmatch("hash:[0-9a-f]{32}", text):
+            data[field + "_hash"] = text.removeprefix("hash:")
+        elif text not in ("", "-"):  # "data" has no name for a value that is not known, or that is hidden without a hash.
+            place[field] = text
+
+    fields.update(action=ACTIONS.get(event_id, "Event"), event_id=event_id, client_port=0, level={2: "error", 3: "warning", 4: "info"}[level], protocol=protocol,
+                  logged_in=event_id // 1000 == 3 or 4001 <= event_id <= 4006 or event_id == 2002)
+    if names is MESSAGE:
+        fields["message"] = "LICENSE-ERROR: " + value["Message"]
+    elif names is ADMIN_CHANGE:
+        caller = re.fullmatch(r'admin API \(api_user="(.*)" api_from="(.*)"\)', value["Program"])
+        for field, text in zip(("api_user", "api_from"), caller.groups() if caller else ()):
+            put(field, re.sub(r"\\(.)", r"\1", text), data)
+        account, slash, setting = value["Setting"].rpartition("/") if value["Page"] in ("User accounts", "Groups") else ("", "", value["Setting"])
+        for field, text in (("admin_user", value["User"]), ("machine", value["Machine"]), ("origin", value["Origin"]),
+                            ("program", "admin API" if caller else value["Program"]), ("page", value["Page"]), ("account", account), ("setting", setting),
+                            ("change", value["Action"]), ("old_value", value["OldValue"]), ("new_value", value["NewValue"])):
+            put(field, text, data)
+        fields.update(result="success", message="ADMIN-AUDIT " + value["Setting"])
+    elif names is LOG_OUTPUT:
+        fields.update(message={8002: "ERROR: ", 8005: "ERROR: ", 8006: ""}.get(event_id, "INFO: ") + value["Detail"], reason=value["Reason"])
+        data.update({name: value[column] for name, column in (("output", "Output"), ("state", "State"), ("version", "Version")) if value[column]})
+        data.update({name: int(value[column]) for name, column in (
+            ("written", "Written"), ("waiting", "Waiting"), ("dropped", "Dropped"), ("lost", "Lost"), ("duration_seconds", "DurationSeconds")) if value[column]})
+    else:
+        # A rename has two paths, except for a refusal of its first step.
+        two = event_id in (3022, 4004) and "(Initial Protocol Request)" not in value["Detail"]
+        source, _, target = value["Path"].partition(" -> ") if two else (value["Path"], "", "")
+        for field, text in (("user", value["User"]), ("client_ip", value["ClientIP"]), ("path", source), ("target_path", target)):
+            put(field, text)
+        fields.update(session=value["SessionID"], message=value["Detail"], result=value["Result"], bytes=int(value.get("Bytes") or -1))
+        if names is LOGIN_FAILED:
+            fields.update(reason=value["Detail"], message="LOGIN-ERROR: " + value["Detail"], protocol=value["Protocol"], auth_method=value["Method"])
+        if event_id == 2004:  # The time of the session is in the text only after a login.
+            fields["logged_in"] = not value["Detail"].endswith("disconnected gracefully.")
+        if "Partial file of" in value["Detail"] or value["Detail"].startswith("UL_Partial_"):
+            fields["action"] = "UL_Partial_Deleted"
+    return record_row(fields, when, ingested)
+
+
+def sample_records(name):
+    """The rows for one file in samples/json-log."""
+    return [record_row(json.loads(line)) for line in (SAMPLES.parent / "json-log" / name).read_text(encoding="utf-8").splitlines()]
+
+
 def sample_events(name):
     """The rows for one file in samples/eventlog, and what an XML parser reads from the same events."""
     rows, expected = [], []
@@ -134,16 +200,20 @@ def sample_events(name):
     return rows, expected
 
 
-def resolve_host(table, field):
-    """Stands in for _ASIM_ResolveDvcFQDN: splits "host", "host.domain" or "DOMAIN\\host" as Microsoft describes."""
-    rows = []
-    for row in table.rows:
-        full = row[field]
-        slash, dot = full.split("\\", 1), full.split(".", 1)
-        kind = "Windows" if len(slash) == 2 else "FQDN" if len(dot) == 2 else ""
-        host, domain = (slash[1], slash[0]) if kind == "Windows" else (dot[0], dot[1]) if kind else (full, "")
-        rows.append({**row, "DvcHostname": host, "DvcDomain": domain, "DvcDomainType": kind, "DvcFQDN": full if kind else ""})
-    return Table(table.columns + ["DvcHostname", "DvcDomain", "DvcDomainType", "DvcFQDN"], rows)
+def resolve_host(prefix):
+    """Stands in for _ASIM_ResolveDvcFQDN and _ASIM_ResolveSrcFQDN: splits "host", "host.domain" or "DOMAIN\\host" as Microsoft describes."""
+    names = [prefix + name for name in ("Hostname", "Domain", "DomainType", "FQDN")]
+
+    def resolve(table, field):
+        rows = []
+        for row in table.rows:
+            full = row[field]
+            slash, dot = full.split("\\", 1), full.split(".", 1)
+            kind = "Windows" if len(slash) == 2 else "FQDN" if len(dot) == 2 else ""
+            host, domain = (slash[1], slash[0]) if kind == "Windows" else (dot[0], dot[1]) if kind else (full, "")
+            rows.append({**row, **dict(zip(names, (host, domain, kind, full if kind else "")))})
+        return Table(table.columns + names, rows)
+    return resolve
 
 
 def username_type(name):
@@ -164,11 +234,20 @@ def load_parser(name):
     return yaml.safe_load((PARSERS / (name + ".yaml")).read_text(encoding="utf-8"))
 
 
-def open_workspace(rows, now=None):
-    """A workspace with these rows in the Event table. Row n gets the _ItemId "item-n", counted from 0."""
-    rows = [{**row, "_ItemId": "item-%d" % number} for number, row in enumerate(rows)]
-    workspace = Workspace({"Event": Table(EVENT_COLUMNS, rows)}, now=now)
-    workspace.add_python("_ASIM_ResolveDvcFQDN", resolve_host)
+def open_workspace(rows, now=None, records=None):
+    """A workspace with these rows in the Event table. Row n gets the _ItemId "item-n", counted from 0.
+
+    The table BPFTPServer_CL is there only with a list of records, as in the workspace of a customer.
+    """
+    def numbered(rows):
+        return [{**row, "_ItemId": "item-%d" % number} for number, row in enumerate(rows)]
+
+    tables = {"Event": Table(EVENT_COLUMNS, numbered(rows))}
+    if records is not None:
+        tables["BPFTPServer_CL"] = Table(RECORD_COLUMNS, numbered(records))
+    workspace = Workspace(tables, now=now)
+    workspace.add_python("_ASIM_ResolveDvcFQDN", resolve_host("Dvc"))
+    workspace.add_python("_ASIM_ResolveSrcFQDN", resolve_host("Src"))
     workspace.add_python("_ASIM_GetUsernameType", username_type)
     workspace.add_python("geo_info_from_ip_address", country)
     workspace.add_function("BPFTPEvents", "()", (PARSERS / "BPFTPEvents.kql").read_text(encoding="utf-8"))

@@ -30,9 +30,15 @@ class KqlError(Exception):
     pass
 
 
+class NoTable(KqlError):
+    """No table has a name that fits. "union isfuzzy=true" goes on without it."""
+
+
 class Table:
-    def __init__(self, columns, rows, ordered=False):
-        self.columns, self.rows, self.ordered = list(columns), list(rows), ordered
+    """Rows as dictionaries. "types" is known for a datatable only: column -> type."""
+
+    def __init__(self, columns, rows, ordered=False, types=None):
+        self.columns, self.rows, self.ordered, self.types = list(columns), list(rows), ordered, types or {}
 
     def column(self, name):
         if name not in self.columns:
@@ -251,9 +257,15 @@ class Parser:
             node = self.expression()
             self.take(")")
             return node
+        if self.skip("["):  # A name in brackets and quotes, such as ['time'].
+            node = ("name", self.take_kind("literal"))
+            self.take("]")
+            return node
         name = self.take_kind("name")
         if name in ("true", "false"):
             return ("literal", name == "true")
+        if name == "union":
+            return self.union()
         if not self.skip("("):
             return ("name", name)
         if name == "datatable":
@@ -282,9 +294,24 @@ class Parser:
             if self.peek()[0] == "name" and self.sees("=", 1):
                 label = self.take_kind("name")
                 self.take("=")
-            args.append((label, self.scalar()))
+            args.append((label, ("all",) if self.skip("*") else self.scalar()))
             self.skip(",")
         return ("call", name, args)
+
+    def union(self):
+        fuzzy = self.skip("isfuzzy")
+        if fuzzy:
+            self.take("=")
+            self.take("true")
+        return ("union", fuzzy, self.list_of(self.union_part))
+
+    def union_part(self):
+        if not self.sees("*", 1):
+            return self.primary()
+        pattern = self.take_kind("name")
+        while self.skip("*"):
+            pattern += "*" + (self.take_kind("name") if self.peek()[0] == "name" else "")
+        return ("tables", pattern)
 
     def json_value(self):
         if self.skip("["):
@@ -311,11 +338,11 @@ class Parser:
         return dt.datetime(*map(int, found.groups()), tzinfo=UTC)
 
     def datatable(self):
-        columns, cells = [], []
+        columns, cells, types = [], [], {}
         while not self.skip(")"):
             columns.append(self.take_kind("name"))
             self.take(":")
-            self.take_kind("name")
+            types[columns[-1]] = self.take_kind("name")
             self.skip(",")
         self.take("[")
         while not self.skip("]"):
@@ -324,7 +351,7 @@ class Parser:
         if len(cells) % len(columns):
             raise KqlError("datatable: a row is incomplete")
         starts = range(0, len(cells), len(columns))
-        return ("literal", Table(columns, [dict(zip(columns, cells[i:i + len(columns)])) for i in starts]))
+        return ("literal", Table(columns, [dict(zip(columns, cells[i:i + len(columns)])) for i in starts], types=types))
 
     # Tabular operators
 
@@ -455,6 +482,12 @@ def replace_strings(text, lookups, rewrites):
     return re.sub("|".join(re.escape(k) for k in lookups), lambda match: table[match.group()], text)
 
 
+def replace_regex(text, pattern, rewrite):
+    if "\\" in rewrite:
+        raise KqlError("replace_regex is supported without groups in the new text")
+    return regex(pattern).sub(rewrite, text)
+
+
 @functools.lru_cache(maxsize=None)
 def time_zone(name):
     return zoneinfo.ZoneInfo(name) if name in zoneinfo.available_timezones() else None
@@ -501,6 +534,7 @@ SCALARS = {
     "max_of": lambda *a: max((v for v in a if v is not None), default=None),
     "min_of": lambda *a: min((v for v in a if v is not None), default=None),
     "not": lambda v: None if v is None else not v,
+    "replace_regex": replace_regex,
     "replace_strings": replace_strings,
     "split": lambda text, delimiter: text.split(delimiter),
     "startofday": lambda v: None if v is None else v.replace(hour=0, minute=0, second=0, microsecond=0),
@@ -555,6 +589,10 @@ class Workspace:
             for step in node[2]:
                 table = getattr(self, "do_" + step[0])(table, env, *step[1:])
             return table
+        if kind == "tables":
+            return self.tables(node[1])
+        if kind == "union":
+            return self.union(node[1], node[2], env)
         if kind == "toscalar":
             table = self.run(node[1], env, None)
             return table.rows[0][table.columns[0]] if table.rows else None
@@ -677,6 +715,44 @@ class Workspace:
             return left * right
         return (left // right if isinstance(left, int) else left / right) if operator == "/" else left % right
 
+    def tables(self, pattern):
+        """All tables with a name that fits, such as BPFTPServer*_CL."""
+        fits = re.compile(re.escape(pattern).replace(r"\*", ".*"))
+        found = [value for name, value in self.globals.items() if isinstance(value, Table) and fits.fullmatch(name)]
+        if not found:
+            raise NoTable("no table fits " + pattern)
+        return self.append(found)
+
+    def union(self, fuzzy, parts, env):
+        found = []
+        for part in parts:
+            try:
+                found.append(self.run(part, env, None))
+            except NoTable:
+                if not fuzzy:
+                    raise
+        if not found:
+            raise NoTable("union: no part has a table")
+        return self.append(found)
+
+    @staticmethod
+    def append(tables):
+        """The rows of these tables. Where a table does not have a column, the value is empty.
+
+        The kind of "empty" depends on the type. Without a type the column is left out, so that a query that uses it fails.
+        """
+        columns, types = list(dict.fromkeys(name for table in tables for name in table.columns)), {}
+        for name, kind in (item for table in tables for item in table.types.items()):
+            if types.setdefault(name, kind) != kind:
+                raise KqlError("union: Kusto makes two columns of %s, because it has two types" % name)
+        columns = [name for name in columns if name in types or all(name in table.columns for table in tables if table.rows)]
+        blank = {name: "" if types.get(name) == "string" else None for name in columns}
+        rows = [{**blank, **{name: value for name, value in row.items() if name in blank or name == INGESTED}} for table in tables for row in table.rows]
+        for name in columns:
+            if types.get(name) != "dynamic" and len({type(row[name]) for row in rows} - {type(None)}) > 1:
+                raise KqlError("union: Kusto makes two columns of %s, because it has two types" % name)
+        return Table(columns, rows, types=types)
+
     # Tabular operators
 
     def do_where(self, table, env, test):
@@ -757,19 +833,29 @@ class Workspace:
             groups[()] = ({}, [])
         columns = [name for name, _ in by]
         for name, node in aggregates:
-            columns += [name] if name else [argument[1] for _, argument in node[2]]
+            columns += [name] if name else self.kept(node, table, by)
         rows = []
         for values, members in groups.values():
             for name, node in aggregates:
                 if name:
                     values[name] = self.aggregate(node, env, members)
                 else:
-                    keys = [argument[1] for _, argument in node[2]]
+                    keys = self.kept(node, table, by)
                     self.need(table, keys)
                     found = (max if node[1] == "arg_max" else min)(members, key=lambda r: r[keys[0]])
                     values.update({key: found[key] for key in keys})
             rows.append(values)
         return Table(columns, rows)
+
+    @staticmethod
+    def kept(node, table, by):
+        """The columns that arg_max or arg_min returns. "*" is every column that is not named elsewhere."""
+        first, *rest = [argument for _, argument in node[2]]
+        if ("all",) not in rest:
+            return [first[1]] + [argument[1] for argument in rest]
+        if len(rest) > 1 or any(item != ("name", name) for name, item in by):
+            raise KqlError("%s with * is supported alone, and by plain columns only" % node[1])
+        return [first[1]] + [name for name in table.columns if name != first[1] and name not in dict(by)]
 
     def aggregate(self, node, env, rows):
         if node[0] != "call" or node[1] not in AGGREGATES:

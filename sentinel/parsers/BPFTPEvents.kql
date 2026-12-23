@@ -1,11 +1,12 @@
-// BPFTPEvents: BulletProof FTP Server events from the Windows Application log, one column per value.
+// BPFTPEvents: BulletProof FTP Server events, one column per value.
 // README.md in this folder says what was tested.
 //
 // Save this query as a function named BPFTPEvents. It takes no parameters.
 // The analytics rules and the workbook read the events only through this function.
 //
-// The server writes the values of an event as <Data> elements in a fixed order, so they are read by position.
-// The elements can be named or unnamed, empty or self-closed.
+// The events come from two tables. A workspace can have only one of them:
+//   Event            the Windows events that the Azure Monitor Agent collects
+//   BPFTPServer_CL   the records that the server sends itself, without an agent
 let ActivityNames = datatable(EventID: int, Activity: string) [
     0, 'General message',
     1000, 'General message',
@@ -49,6 +50,8 @@ let ActivityNames = datatable(EventID: int, Activity: string) [
     8002, 'Log output stopped',
     8003, 'Log output works again',
     8004, 'Heartbeat',
+    8005, 'Log events refused',
+    8006, 'Test event',
     9001, 'Server error',
     9002, 'Unexpected exception',
     9003, 'Windows error',
@@ -61,49 +64,141 @@ let Field = (Values: dynamic, Position: int) {
         dynamic(['&lt;', '&gt;', '&quot;', '&apos;', '&amp;']),
         dynamic(['<', '>', '"', "'", '&']))
 };
-Event
-| where EventLog == 'Application' and Source == 'BulletProof FTP Server'
-| extend IngestionTime = ingestion_time()
-| extend Values = extract_all(@'<Data(?:\s[^>]*?)?(?:/>\s*|>)([^<]*)', EventData)
-// Four layouts: one message, an admin change (8001), the state of a log output (8002 to 8004), and every other event.
-| extend Layout = case(
-    EventID in (0, 1000, 5002, 6010, 6011) or array_length(Values) == 1, 'message',
-    EventID == 8001, 'admin',
-    EventID in (8002, 8003, 8004), 'output',
-    'activity')
-| extend
-    User = iff(Layout in ('activity', 'admin'), Field(Values, 1), ''),
-    ClientIP = iff(Layout == 'activity', Field(Values, 2), ''),
-    SessionID = iff(Layout == 'activity', Field(Values, 3), ''),
-    FilePath = iff(Layout == 'activity', Field(Values, 4), ''),
-    Detail = case(
-        Layout in ('message', 'output'), Field(Values, 1),
-        Layout == 'activity', Field(Values, 5),
-        ''),
-    Bytes = iff(Layout == 'activity' and EventID != 2003, tolong(Field(Values, 6)), long(null)),
-    Result = case(
-        Layout != 'activity', '',
-        EventID == 2003, Field(Values, 8),
-        Field(Values, 7)),
-    Protocol = iff(EventID == 2003, Field(Values, 6), ''),
-    Method = iff(EventID == 2003, Field(Values, 7), ''),
-    Machine = iff(Layout == 'admin', Field(Values, 2), ''),
-    Origin = iff(Layout == 'admin', Field(Values, 3), ''),
-    Program = iff(Layout == 'admin', Field(Values, 4), ''),
-    Page = iff(Layout == 'admin', Field(Values, 5), ''),
-    Setting = iff(Layout == 'admin', Field(Values, 6), ''),
-    Action = iff(Layout == 'admin', Field(Values, 7), ''),
-    OldValue = iff(Layout == 'admin', Field(Values, 8), ''),
-    NewValue = iff(Layout == 'admin', Field(Values, 9), ''),
-    Output = iff(Layout == 'output', Field(Values, 2), ''),
-    State = iff(Layout == 'output', Field(Values, 3), ''),
-    Written = iff(Layout == 'output', tolong(Field(Values, 4)), long(null)),
-    Waiting = iff(Layout == 'output', tolong(Field(Values, 5)), long(null)),
-    Dropped = iff(Layout == 'output', tolong(Field(Values, 6)), long(null)),
-    Lost = iff(Layout == 'output', tolong(Field(Values, 7)), long(null)),
-    DurationSeconds = iff(Layout == 'output', tolong(Field(Values, 8)), long(null)),
-    Reason = iff(Layout == 'output', Field(Values, 9), ''),
-    Version = iff(Layout == 'output', Field(Values, 10), '')
+// The server writes the values of a Windows event as <Data> elements in a fixed order, so they are read by position.
+// The elements can be named or unnamed, empty or self-closed.
+let FromAgent = () {
+    Event
+    | where EventLog == 'Application' and Source == 'BulletProof FTP Server'
+    | extend IngestionTime = ingestion_time()
+    | extend Values = extract_all(@'<Data(?:\s[^>]*?)?(?:/>\s*|>)([^<]*)', EventData)
+    // Four layouts: one message, an admin change (8001), the state of a log output (8002 to 8005), and every other event.
+    | extend Layout = case(
+        EventID in (0, 1000, 5002, 6010, 6011) or array_length(Values) == 1, 'message',
+        EventID == 8001, 'admin',
+        EventID in (8002, 8003, 8004, 8005), 'output',
+        'activity')
+    | extend
+        User = iff(Layout in ('activity', 'admin'), Field(Values, 1), ''),
+        ClientIP = iff(Layout == 'activity', Field(Values, 2), ''),
+        SessionID = iff(Layout == 'activity', Field(Values, 3), ''),
+        FilePath = iff(Layout == 'activity', Field(Values, 4), ''),
+        Detail = case(
+            Layout in ('message', 'output'), Field(Values, 1),
+            Layout == 'activity', Field(Values, 5),
+            ''),
+        Bytes = iff(Layout == 'activity' and EventID != 2003, tolong(Field(Values, 6)), long(null)),
+        Result = case(
+            Layout != 'activity', '',
+            EventID == 2003, Field(Values, 8),
+            Field(Values, 7)),
+        Protocol = iff(EventID == 2003, Field(Values, 6), ''),
+        Method = iff(EventID == 2003, Field(Values, 7), ''),
+        Machine = iff(Layout == 'admin', Field(Values, 2), ''),
+        Origin = iff(Layout == 'admin', Field(Values, 3), ''),
+        Program = iff(Layout == 'admin', Field(Values, 4), ''),
+        Page = iff(Layout == 'admin', Field(Values, 5), ''),
+        Setting = iff(Layout == 'admin', Field(Values, 6), ''),
+        Action = iff(Layout == 'admin', Field(Values, 7), ''),
+        OldValue = iff(Layout == 'admin', Field(Values, 8), ''),
+        NewValue = iff(Layout == 'admin', Field(Values, 9), ''),
+        Output = iff(Layout == 'output', Field(Values, 2), ''),
+        State = iff(Layout == 'output', Field(Values, 3), ''),
+        Written = iff(Layout == 'output', tolong(Field(Values, 4)), long(null)),
+        Waiting = iff(Layout == 'output', tolong(Field(Values, 5)), long(null)),
+        Dropped = iff(Layout == 'output', tolong(Field(Values, 6)), long(null)),
+        Lost = iff(Layout == 'output', tolong(Field(Values, 7)), long(null)),
+        DurationSeconds = iff(Layout == 'output', tolong(Field(Values, 8)), long(null)),
+        Reason = iff(Layout == 'output', Field(Values, 9), ''),
+        Version = iff(Layout == 'output', Field(Values, 10), '')
+};
+// The server can be set to hide a value. Its field in a record is then empty, and "data" can hold its hash.
+let Shown = (Value: string, Hash: string) {
+    case(isnotempty(Value), Value, isnotempty(Hash), strcat('hash:', Hash), '')
+};
+// Inside a longer text, the server puts "-" where it hides a value and gives no hash, and a backslash before a quote or another backslash.
+let Inside = (Value: string, Hash: string) {
+    case(isnotempty(Value), replace_strings(Value, dynamic(['\\', '"']), dynamic(['\\\\', '\\"'])), isnotempty(Hash), strcat('hash:', Hash), '-')
+};
+// The server's own records.
+let ServerRecords = () {
+    // The first part has no rows, only the columns that are read here. So a workspace without the table gives no error.
+    union isfuzzy=true
+        (datatable(TimeGenerated: datetime, event_time: datetime, event_id: int, level: string, result: string, session: string, protocol: string,
+            user: string, client_ip: string, auth_method: string, path: string, target_path: string, bytes: long, reason: string,
+            message: string, data: dynamic, computer: string, record_id: string) []),
+        (union BPFTPServer*_CL)
+    | where event_id != 0
+    | extend IngestionTime = ingestion_time()
+};
+// They have a field for each value.
+let FromServer = () {
+    // Azure replaces the time of an event that is more than two days old with the time when it arrived. Here it gets its own time back.
+    // The others are read as they are, so a filter on TimeGenerated still reads only a part of the table.
+    union
+        (ServerRecords() | where isnull(event_time) or event_time >= TimeGenerated),
+        (ServerRecords() | where event_time < TimeGenerated | extend TimeGenerated = event_time)
+    // The server sends a record again when it got no answer, so one can arrive twice. The first copy counts.
+    // All copies have the same time, event ID and computer, so a filter on these still reads only a part of the table.
+    | summarize arg_min(IngestionTime, *) by record_id, TimeGenerated, event_id, computer
+    | extend
+        IsAdmin = event_id == 8001,
+        IsOutput = event_id in (8002, 8003, 8004, 8005, 8006),
+        IsMessage = event_id in (5002, 6010, 6011),
+        Account = tostring(data.account),
+        AccountHash = tostring(data.account_hash),
+        NewPath = Shown(target_path, tostring(data.target_path_hash))
+    | project
+        TimeGenerated,
+        Computer = computer,
+        EventID = event_id,
+        EventLevelName = case(level == 'error', 'Error', level == 'warning', 'Warning', 'Information'),
+        User = iff(IsAdmin, Shown(tostring(data.admin_user), tostring(data.admin_user_hash)), Shown(user, tostring(data.user_hash))),
+        ClientIP = Shown(client_ip, tostring(data.client_ip_hash)),
+        SessionID = session,
+        FilePath = strcat(Shown(path, tostring(data.path_hash)), iff(isempty(NewPath), '', ' -> '), NewPath),
+        Detail = case(
+            IsAdmin, '',
+            event_id == 2003, reason,
+            // These start with a word for the server's own log, such as "ERROR: ". A Windows event does not have it.
+            IsOutput or IsMessage, replace_regex(message, @'^(?:[A-Z-]+: )+', ''),
+            message),
+        Bytes = iff(bytes < 0 or event_id == 2003, long(null), bytes),
+        Result = iff(IsAdmin or IsOutput or IsMessage, '', result),
+        Protocol = protocol,
+        Method = auth_method,
+        Machine = tostring(data.machine),
+        Origin = Shown(tostring(data.origin), tostring(data.origin_hash)),
+        // A Windows event names the caller of the admin API in the same place.
+        Program = iff(
+            tostring(data.program) == 'admin API',
+            strcat('admin API (api_user="', Inside(tostring(data.api_user), tostring(data.api_user_hash)),
+                '" api_from="', Inside(tostring(data.api_from), tostring(data.api_from_hash)), '")'),
+            tostring(data.program)),
+        Page = tostring(data.page),
+        Setting = strcat(
+            case(
+                isnotempty(Account), strcat(Account, '/'),
+                isnotempty(AccountHash), strcat('hash:', AccountHash, '/'),
+                tostring(data.page) in ('User accounts', 'Groups'), '-/',
+                ''),
+            tostring(data.setting)),
+        Action = tostring(data.change),
+        OldValue = iff(IsAdmin and isempty(tostring(data.old_value)), '-', tostring(data.old_value)),
+        NewValue = iff(IsAdmin and isempty(tostring(data.new_value)), '-', tostring(data.new_value)),
+        Output = tostring(data.output),
+        State = tostring(data.state),
+        Written = tolong(data.written),
+        Waiting = tolong(data.waiting),
+        Dropped = tolong(data.dropped),
+        Lost = tolong(data.lost),
+        DurationSeconds = tolong(data.duration_seconds),
+        Reason = iff(IsOutput, reason, ''),
+        Version = tostring(data.version),
+        RenderedDescription = message,
+        IngestionTime,
+        _ResourceId = ''
+};
+union FromAgent(), FromServer()
 // Events 4011 and 4015 can name the address only in the text, for example "[-203.0.113.9] was added to the ban-ip-list."
 // Rules for a range or a host name, and rules that allow an address (+), are left alone.
 | extend ClientIP = iff(

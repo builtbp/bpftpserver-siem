@@ -55,7 +55,7 @@ def failed_login(user, address, reason, minutes=0, protocol="FTP", server="ftp01
 
 def log_output(event_id, output, state="working", dropped=0, detail="text", minutes=0, server="ftp01.example.com"):
     values = [detail, output, state, "482", "0", str(dropped), "", "", "", "2027.0.0.1" if event_id == 8004 else ""]
-    return {**event(event_id, values, START + minutes * MINUTE, level=3 if event_id == 8002 else 4), "Computer": server}
+    return {**event(event_id, values, START + minutes * MINUTE, level=3 if event_id in (8002, 8005) else 4), "Computer": server}
 
 
 class Layout(unittest.TestCase):
@@ -121,12 +121,12 @@ class Content(unittest.TestCase):
                 for n in (2001, 2002, 2003, 2003, 2004, 3001, 3002, 3003, 3011, 3012, 3012, 3012, 3021, 3022, 4003, 4011, 4015, 5001, 6002, 9001)]
         rows.append(event(8001, ["EXAMPLE\\admin", "PC1", "local", "console", "Logging", "Log/Level", "changed", "1", "2"]))
         rows.append(event(1000, ["The service started."]))  # Not a warning, so not counted.
-        rows += [log_output(8002, "json", "failed"), log_output(8003, "json"), log_output(8004, "eventlog")]  # Only the first is a warning.
+        rows += [log_output(8002, "json", "failed"), log_output(8005, "https"), log_output(8003, "json"), log_output(8004, "eventlog")]  # The first two are warnings.
         rows.append(activity(4015, detail="BAN-IP: [+192.0.2.10] was added to the ban-ip-list."))  # An address that is allowed, so not a ban.
         shown = show("totals", rows).rows
         self.assertEqual([(row["Tile"], row["Events"]) for row in shown], [
             ("Failed logins", 2), ("Successful logins", 1), ("Uploads", 1), ("Downloads", 3), ("Deletes", 1), ("Refused or denied", 2),
-            ("Bans", 1), ("Errors and warnings", 4), ("Admin changes", 1)])
+            ("Bans", 1), ("Errors and warnings", 5), ("Admin changes", 1)])
         self.assertEqual({row["Hint"] for row in shown}, {""})
 
     def test_a_table_shows_whatever_a_total_counts(self):
@@ -192,10 +192,14 @@ class Content(unittest.TestCase):
         rows += [log_output(8002, "syslog", "failed", minutes=6), log_output(8003, "syslog", dropped=7, detail="Syslog works again.", minutes=9)]
         rows += [log_output(8003, "json", minutes=1), log_output(8002, "json", "failed", dropped=3, detail="JSON log stopped.", minutes=7)]
         rows += [log_output(8002, "later", "failed", minutes=2), activity(9001, detail="Server error B", minutes=11, level=2)]
+        rows += [log_output(8004, "https", minutes=12), log_output(8005, "https", detail="2 events refused.", minutes=13)]
+        rows += [log_output(8002, "https", "off", dropped=2, detail="2 records were lost.", minutes=3, server="ftp02.example.com")]
         shown = [[row[c] for c in ("Computer", "Output", "Last", "State", "Dropped", "Detail")] for row in show("log outputs", rows).rows]
         self.assertEqual(shown, [
             ["ftp01.example.com", "JSON log", START + 7 * MINUTE, "failed", 3, "JSON log stopped."],
             ["ftp01.example.com", "later", START + 2 * MINUTE, "failed", 0, "text"],
+            ["ftp02.example.com", "Log shipping", START + 3 * MINUTE, "off", 2, "2 records were lost."],
+            ["ftp01.example.com", "Log shipping", START + 13 * MINUTE, "working", 0, "2 events refused."],
             ["ftp01.example.com", "Windows Event Log", START + 10 * MINUTE, "working", 0, "text"],
             ["ftp01.example.com", "Syslog", START + 9 * MINUTE, "working", 7, "Syslog works again."],
             ["ftp02.example.com", "Windows Event Log", START + 8 * MINUTE, "working", 0, "text"]])
