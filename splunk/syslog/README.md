@@ -6,10 +6,10 @@ Send BulletProof FTP Server's syslog messages to Splunk, with nothing to install
 >
 > **What is tested.** For every change to this folder, the **Splunk recipe** check starts with a new Ubuntu 24.04 machine at GitHub and follows steps 1 to 5 below. A script sends the messages in the way the server does. The check compares every value and every search with the messages. rsyslog is 8.2312.0, and Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
-> - The messages in that check are [samples](../../samples/): made up, in the form of the server's syslog messages.
+> - The messages in that check are [samples](../../samples/): made up, in the form of the server's syslog messages. A lab build of the server sent 3,083 messages to a test script on 2026-12-22, with FTP, FTPS and SFTP, admin changes (8001) and limited mode (5002). They went through the same settings into Splunk 10.6.2.5 too: each of the 1,171 messages that are not commands arrived once, with the right values.
 > - The two searches for [alerts](../README.md#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days.
 > - The rsyslog settings were also tried on Ubuntu 22.04, Debian 12 and Rocky Linux 9, on 2026-12-22. Every message was in the file, unchanged.
-> - Not tested: step 6 with a running server, the RPM package of the forwarder, UDP, TCP without TLS, RFC 3164, Splunk Connect for Syslog, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
+> - Not tested: events 8002 to 8004 from a real server, step 6 with a running server, the RPM package of the forwarder, UDP, TCP without TLS, RFC 3164, Splunk Connect for Syslog, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
 Collect the events in one way only: with syslog, from the [JSON Lines log](../json-log/), or from the [Windows events](../). A search over two of them would count most events twice.
 
@@ -123,6 +123,7 @@ Nothing there? If the FTP server cannot reach the collector, it writes event 800
 - **Spaces.** Splunk removes spaces at the start and the end of a value. A login as `admin ` shows up as `admin`.
 - **When the collector does not answer,** the server tries again every 5 seconds and keeps up to 1,024 messages. More than that are lost, and event 8003 says how many. A message that was on its way when the connection broke can be lost, or arrive twice.
 - **Heartbeat.** The server sends event 8004 every 5 minutes. One of the searches lists the servers that have stopped doing so.
+- **Syslog ends with the trial or the license.** The last message of the server is then event 5002 (limited mode).
 - **Events without an Event ID**, such as the start of the server, are not in `eventtype=bpftp_events`. This search has them: `index=bpftpserver sourcetype=bpftpserver:syslog bpftp_log_action=* NOT bpftp_event_id=*`.
 - **A message that is not from the server** has no fields. This search has them: `index=bpftpserver sourcetype=bpftpserver:syslog NOT bpftp_log_action=*`.
 - **Hidden values.** The Enterprise edition can send a hash in place of a user name, an address or a path (Settings, Logging, Events, **Rules for Each Output**). It arrives in the same field, as `hash:` and the hash.

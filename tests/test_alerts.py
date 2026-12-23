@@ -70,6 +70,15 @@ class Settings(unittest.TestCase):
         self.assertIn("| **Suppress results containing field value** | %s | %s |" % tuple(fields), readme)
         self.assertIn("| **Suppress triggering for** | 2 days | 2 days |", readme)
 
+    def test_an_alert_in_kibana_comes_again_when_one_of_these_columns_is_new(self):
+        """Kibana tells alerts apart by the BY columns of the last STATS that are in the result. The other columns can change."""
+        for text in WINLOGBEAT, JSON_LOG:
+            found = re.findall(r"^\| STATS .* BY (.*)\n(?:\| WHERE .*\n)?\| KEEP (.*)$", text, re.M)
+            names = [re.findall(r"(?:^|, )(\w+)(?= = |, |$)", columns) for columns, _ in found]
+            self.assertEqual(names, [["server", "account", "country"], ["server", "user", "hour"]])
+            for columns, (_, kept) in zip(names, found):
+                self.assertLessEqual(set(columns), set(kept.split(", ")))
+
 
 class WhatTheRecipeTestExpects(unittest.TestCase):
     def test_new_countries(self):

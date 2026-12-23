@@ -6,9 +6,9 @@ Send BulletProof FTP Server's syslog messages to Elasticsearch, with nothing to 
 >
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Ubuntu machine at GitHub and follows steps 1 to 5 below. A script sends the messages in the way the server does. The check compares every value and every search with the messages. Filebeat and Elasticsearch are 9.6.0.
 >
-> - The messages in that check are [samples](../../samples/): made up, in the form of the server's [syslog messages](#value-names).
+> - The messages in that check are [samples](../../samples/): made up, in the form of the server's [syslog messages](#value-names). A lab build of the server sent 3,083 messages to a test script on 2026-12-22, with FTP, FTPS and SFTP, admin changes (8001) and limited mode (5002). They went through the same settings and pipeline too: each of the 1,171 messages that are not commands arrived once, with the right values.
 > - The two searches for [alerts](../README.md#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days.
-> - Not tested: step 6 with a running server, the RPM package, UDP, TCP without TLS, RFC 3164, the Elastic Agent, Elastic Cloud and Logstash.
+> - Not tested: events 8002 to 8004 from a real server, step 6 with a running server, the RPM package, UDP, TCP without TLS, RFC 3164, the Elastic Agent, Elastic Cloud and Logstash.
 
 Collect the events in one way only: with syslog, from the JSON Lines log, or from the Windows log. A search over two of them would count most events twice.
 
@@ -87,6 +87,7 @@ Nothing there? If the FTP server cannot reach the collector, it writes event 800
 - **Long values are shortened.** A message has at most 480 bytes of each value. That is enough for most paths.
 - **When the collector does not answer,** the server tries again every 5 seconds and keeps up to 1,024 messages. More than that are lost, and event 8003 says how many. A message that was on its way when the connection broke can be lost, or arrive twice.
 - **Heartbeat.** The server sends event 8004 every 5 minutes. One of the searches lists the servers that have stopped doing so.
+- **Syslog ends with the trial or the license.** The last message of the server is then event 5002 (limited mode).
 - **Hidden values.** The Enterprise edition can send a hash in place of a user name, an address or a path (Settings, Logging, Events, **Rules for Each Output**). It arrives in the same field, as `hash:` and the hash.
 - **A message that is not from the server,** or that Filebeat cannot read, is kept in `message`, with `event.kind` set to `pipeline_error`. The last search finds these.
 
