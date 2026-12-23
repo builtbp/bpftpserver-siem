@@ -75,7 +75,7 @@ The Enterprise edition can [write a hash](../parsers/README.md#hidden-names-addr
 Three things are different with hashes too:
 
 - Each server makes its own hashes. So attempts on several servers do not add up.
-- An alert about a ban does not say which address it was. The server also hides whether an address was banned or allowed, so an address that somebody adds to allow it raises the same alert.
+- An alert about a ban does not say which address it was. The server also hides whether an address was banned or allowed, so an address that somebody adds to allow it raises the same alert. From a server that sends its log itself, an alert about a ban shows the hash, and one about an allowed address does not.
 - An alert about an admin change shows a `-` in place of the values before and after.
 
 ## Install

@@ -189,6 +189,9 @@ def record(event_id, values, when=START, ingested=None, level=4, protocol=""):
             fields.update(reason=value["Detail"], message="LOGIN-ERROR: " + value["Detail"], protocol=value["Protocol"], auth_method=value["Method"])
         if event_id == 2004:  # The time of the session is in the text only after a login.
             fields["logged_in"] = not value["Detail"].endswith("disconnected gracefully.")
+        entry = re.search(r"\[[-!](.+?)\]", value["Detail"]) if event_id == 4015 else None
+        if entry:  # A new entry in the ban list. One that lets an address in ("+") has no such values.
+            data.update(banned_address=entry.group(1), banned_by="server")
         if "Partial file of" in value["Detail"] or value["Detail"].startswith("UL_Partial_"):
             fields["action"] = "UL_Partial_Deleted"
     return record_row(fields, when, ingested)

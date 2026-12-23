@@ -89,6 +89,7 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 | --- | --- | --- |
 | Which events, under **Settings > Logging > Events** in the server | The list **Windows Event Log**. Logins and file activity are off by default | The list **File Logging**. Everything is on by default |
 | `Protocol` | Only for a failed login | For every event of a client |
+| `ClientIP`, when the server banned an IPv6 client (4015) | Empty. The server bans the network of the client, and the event names only that | The address of the client |
 | `RenderedDescription` | The event as a sentence | The line in the server's own log |
 | A line break or another control character in a value | Written as text, for example `\x0A` | The character itself |
 | A `%` before a digit or another `%` | With a space after it | Without the space |
@@ -105,7 +106,7 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 
 > **Tested with made-up events only, on 2026-12-23.** No build that you can download raises these alerts yet.
 
-Server builds later than 2027.0.0.1 BETA watch their own log, in the Enterprise edition and in the trial. When there are too many failed logins, downloads or deletes in a short time, the server writes a security alert. It is an event like the others:
+Server builds later than 2027.0.0.1 BETA watch their own log, in the Enterprise edition and in the trial. When there are too many failed logins, downloads or deletes in a short time, the server writes a security alert. You choose the alerts and their limits under **Settings > Security Options > Alerts**. An alert is an event like the others:
 
 | Event ID | Alert |
 | --- | --- |
@@ -114,9 +115,9 @@ Server builds later than 2027.0.0.1 BETA watch their own log, in the Enterprise 
 | 8013 | The server has banned an address |
 | 8014 | Mass download |
 | 8015 | Mass delete |
-| 8016 | An admin change outside the working hours that are set in the server |
+| 8016 | An admin change outside the working hours that are set on that page |
 | 8017 | Many failed TLS or SSH handshakes |
-| 8018 | A test alert, sent from the settings page of the server |
+| 8018 | A test alert, sent with the button on that page |
 
 `Detail` is the alert as a sentence. `User` and `ClientIP` say whom it is about, and `Bytes` is the size of a mass download. Four columns are only for these events:
 

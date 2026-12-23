@@ -245,6 +245,10 @@ class Detections(unittest.TestCase):
         for mark in "-!+":
             values = hide(4015, ["", "", "", "", "BAN-IP: [%s203.0.113.50] was added to the ban-ip-list." % mark, "", ""], ip="hash")
             self.assertEqual([alert["ClientIP"] for _, alert in run(RULES["BPFTPAddressBanned"], [event(4015, values)])], [""], mark)
+            # When the server sends its log itself, a ban has the hash of its address, and an address that is allowed has none.
+            digits = "" if mark == "+" else hash_of("ip", "203.0.113.50")
+            row = {**record(4015, values), "data": {"banned_address_hash": digits.removeprefix("hash:"), "banned_by": "server"} if digits else {}}
+            self.assertEqual([alert["ClientIP"] for _, alert in run(RULES["BPFTPAddressBanned"], [row])], [digits], mark)
 
     def test_single_event_rules(self):
         rows = sample_events("basic-events.xml")[0]
