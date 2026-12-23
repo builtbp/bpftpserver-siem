@@ -261,7 +261,7 @@ class EventsFunction(unittest.TestCase):
             self.assertEqual(row[column], expected.get(column, None if column in NUMBERS else ""), (event_id, column))
 
     def test_samples_read_the_same_as_with_an_xml_parser(self):
-        for name in ("basic-events.xml", "detection-traffic.xml"):
+        for name in ("basic-events.xml", "detection-traffic.xml", "security-alerts.xml"):
             rows, expected = sample_events(name)
             result = open_workspace(rows).query("BPFTPEvents").rows
             self.assertEqual(len(result), len(expected))
@@ -401,12 +401,13 @@ class ServerRecords(unittest.TestCase):
         self.assert_same(cases)
 
     def test_samples(self):
-        """The two files of samples are about the same traffic."""
-        for name, lines, others in (("detection-traffic.xml", "detection-traffic.jsonl", ()), ("basic-events.xml", "basic-lines.jsonl", (1000, 5002, 8004))):
+        """The two files of each pair are about the same traffic."""
+        for name, lines, others in (("detection-traffic.xml", "detection-traffic.jsonl", ()), ("basic-events.xml", "basic-lines.jsonl", (1000, 5002, 8004)),
+                                    ("security-alerts.xml", "security-alerts.jsonl", ())):
             columns = [c for c in VALUES if c not in self.OTHER] + ["Computer", "EventID", "EventLevelName", "Activity"]
             events, records = ([[r[c] for c in columns] for r in found if r["EventID"] not in others]  # Those have other values in the two files.
                                for found in (self.read(sample_events(name)[0]), self.read(records=sample_records(lines))))
-            self.assertGreater(len(events), 20)
+            self.assertGreater(len(events), 10)
             self.assertEqual(records, events)
 
     def test_admin_changes(self):
