@@ -35,5 +35,5 @@ postprocessing:
   # A failed login has the name as the client typed it. "Admin" and "admin" count as one account, as in the server's own alerts.
   - id: bpftp_splunk_account_case
     type: replace
-    pattern: '^(eventtype=[^\n]* bpftp_event_id=2003 [^\n]*\n\| dedup [^\n]*)'
+    pattern: '^(eventtype=[^\n]* bpftp_event_id=2003\b[^\n]*\n\| dedup [^\n]*)'
     replacement: '\1\n| eval bpftp_user=lower(bpftp_user)'

@@ -174,6 +174,22 @@ class Detections(unittest.TestCase):
                              ("json-log", "| eval user.name=to_lower(user.name)\n| eval timebucket=")):
             self.assertEqual(generated_section(target, "bpftp_credential_attacks.yml").count(step), 2, target)
 
+    def test_a_changed_rule_counts_in_lower_case_too(self):
+        """Without the filter for SSH keys, the Event ID is the last word of its line."""
+        for pipeline, query, step in (
+                ("splunk-bpftpserver.yml", 'eventtype="bpftp_events" bpftp_event_id=2003\n\n| bin _time span=5m',
+                 "\n| eval bpftp_user=lower(bpftp_user)\n"),
+                ("elastic-winlogbeat-bpftpserver.yml", 'from * | where winlog.event_id=="2003"\n| eval timebucket=date_trunc(5minutes, @timestamp)',
+                 "\n| eval winlog.event_data.User=to_lower(winlog.event_data.User)\n"),
+                ("elastic-json-bpftpserver.yml", 'from * | where event.code=="2003"\n| eval timebucket=date_trunc(5minutes, @timestamp)',
+                 "\n| eval user.name=to_lower(user.name)\n")):
+            steps = yaml.safe_load((ROOT / "sigma/pipelines" / pipeline).read_text(encoding="utf-8"))["postprocessing"]
+            for number, count in ("2003", 1), ("2002", 0):  # after a login that worked, the event has the account's own name
+                changed = query.replace("2003", number)
+                for item in steps:
+                    changed = re.sub(item["pattern"], item["replacement"], changed)
+                self.assertEqual(changed.count(step), count, (pipeline, number))
+
 
 def generated_section(target, rule_file):
     """The generated query lines that follow a rule file's heading comment."""
