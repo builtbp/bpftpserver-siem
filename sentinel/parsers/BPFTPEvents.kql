@@ -113,7 +113,7 @@ let FromAgent = () {
 let Shown = (Value: string, Hash: string) {
     case(isnotempty(Value), Value, isnotempty(Hash), strcat('hash:', Hash), '')
 };
-// Inside a longer text, the server puts "-" where it hides a value and gives no hash.
+// Inside a longer text, the server puts "-" where it hides a value and gives no hash. coalesce() goes on after an empty text too.
 let Inside = (Value: string, Hash: string) {
     coalesce(Shown(replace_strings(Value, dynamic(['\\', '"']), dynamic(['\\\\', '\\"'])), Hash), '-')
 };

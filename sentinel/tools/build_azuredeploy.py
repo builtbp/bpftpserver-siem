@@ -215,7 +215,10 @@ def rule_for_log_shipping():
 
 
 def in_the_region_of_the_workspace(resources, outputs):
-    """A collection rule must be in the region of its workspace. A template can read that region only for a nested deployment."""
+    """A collection rule must be in the region of its workspace. A template can read that region only for a nested deployment.
+
+    Its rule for log shipping waits for the table. Without log shipping there is no table, and Azure leaves the dependency out by itself.
+    """
     return {
         "type": NESTED_TYPE,
         "apiVersion": "2025-04-01",
