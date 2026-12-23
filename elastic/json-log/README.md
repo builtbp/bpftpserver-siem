@@ -6,9 +6,9 @@ Send BulletProof FTP Server's JSON Lines log to Elasticsearch with Filebeat. A p
 >
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 6 below. A script writes the log in the way the server does, renames included, while Filebeat reads it. The check compares every value and every search with the log. Filebeat and Elasticsearch are 9.6.0.
 >
-> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs went through the same settings and pipeline too, and arrived without a wrong value: 3,140 lines on 2026-12-21, and 1,619 lines of a newer build on 2026-12-22, with admin changes (8001), limited mode (5002) and hidden values.
+> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs went through the same settings and pipeline too, and arrived without a wrong value: 3,140 lines on 2026-12-21, and 1,619 lines of a newer build on 2026-12-22, with admin changes (8001), limited mode (5002) and hidden values. On 2026-12-23 so did a log of 4,815 lines in which a server reported an outage of one of its outputs (8002, 8003) and its heartbeat (8004).
 > - The two searches for [alerts](../README.md#alerts) are tested in the recipes for [syslog](../syslog/) and [HTTPS](../https/), which have the same pipeline.
-> - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
+> - Not tested: event 8005 from a real server, a running server on the same machine, the Elastic Agent, Elastic Cloud and Logstash.
 
 Collect the events in one way only: from this log, [sent by the server itself](../https/), with [syslog](../syslog/), or from the [Windows events](../). A search over two of them would count most events twice.
 

@@ -66,7 +66,7 @@ class SplunkExtractions(unittest.TestCase):
                 f = fields(self.pats, ev)
                 self.assertIn("bpftp_event_id", f, ev[:120])
                 self.assertEqual([f.get("bpftp_computer"), f.get("dest")], ["ftp01.example.com"] * 2)
-                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9, "8002": 10, "8003": 10, "8004": 10}.get(f["bpftp_event_id"], 7)
+                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9, "8002": 10, "8003": 10, "8004": 10, "8005": 10}.get(f["bpftp_event_id"], 7)
                 self.assertEqual(ev.count("<Data"), expected, ev[:120])
                 # Every value is captured, empty ones as "", and nothing after the last one.
                 captured = [i for i in range(1, 12) if "bpftp_p%d" % i in f]

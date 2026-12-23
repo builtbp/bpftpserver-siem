@@ -83,7 +83,7 @@ Keep the end of the address, `?wait_for_completion_timeout=20s`. With it Filebea
 
 When you leave the box, the page moves what follows the port to **Path of the address**, and hides it there like a password. That is right.
 
-Select **Send a Test Event**. The page says whether the collector has taken it. Then save.
+Select **Send a Test Event**. The page says whether the collector has taken it. In Elasticsearch its `event.code` is 8006. Then save.
 
 ### 7. Search
 
@@ -96,6 +96,7 @@ If an event arrived and could not be stored, the search in [step 6 of the JSON L
 - **Only events with an Event ID are sent:** logins, transfers, refused requests, errors and admin changes. The rules use only these. For the rest check **Also send the lines without an event ID** on the same page. `filebeat.yml` still leaves out the commands of the clients and the answers of the server. To keep them, remove its `drop_event` lines.
 - **An event is stored once.** When an answer gets lost, the server sends the events again. Each event has an ID from the server, and Elasticsearch keeps one event with this ID. This works within one index of the data stream, and Elasticsearch starts a new index after 30 days or 50 GB.
 - **When the collector or Elasticsearch does not answer,** logins and transfers go on as usual. The server keeps up to 50,000 events or 64 MB in memory, and sends them later. More than that are lost. So is what still waits when the server stops, except for what it can send within 2 seconds. Event 8002 or 8003 in its other logs says how many events are lost.
+- **When the collector refuses single events,** the server keeps up to 1,000 of them and tries them again, one a minute. Event 8005 in its other logs says why.
 - **Heartbeat.** The server sends event 8004 every 5 minutes. One of the searches lists the servers that have stopped doing so.
 - **It ends with the trial or the license.** The last event of the server is then 5002 (limited mode).
 - **Hidden values.** A rule for this output can send a hash in place of a user name, an address or a path (Settings, Logging, Events, **Rules for Each Output**). It arrives in the same field, as `hash:` and the hash.

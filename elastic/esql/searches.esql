@@ -78,9 +78,9 @@ FROM winlogbeat-*
 | RENAME winlog.event_data.User AS user, winlog.event_data.Origin AS origin, winlog.event_data.Setting AS setting, winlog.event_data.Action AS action, winlog.event_data.OldValue AS old_value, winlog.event_data.NewValue AS new_value
 | SORT @timestamp DESC
 
-// A log output stopped or lost lines, or works again (8002, 8003)
+// A log output stopped or lost lines (8002), works again (8003), or its collector refused events (8005)
 FROM winlogbeat-*
-| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code IN ("8002", "8003")
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code IN ("8002", "8003", "8005")
 | KEEP @timestamp, event.code, winlog.event_data.Output, winlog.event_data.Lost, winlog.event_data.Detail
 | RENAME winlog.event_data.Output AS output, winlog.event_data.Lost AS lost, winlog.event_data.Detail AS detail
 | SORT @timestamp DESC

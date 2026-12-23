@@ -26,7 +26,7 @@ import splunk_json  # noqa: E402
 EXTRACTS, EVALS = load_extracts(JSON_LOG), load_evals(JSON_LOG)
 # What a Windows event does not have.
 ONLY_IN_THE_LOG = {"bpftp_log_action", "bpftp_category", "bpftp_level", "bpftp_logged_in", "bpftp_anonymous", "bpftp_group", "bpftp_client_port",
-                   "bpftp_client_host", "bpftp_command", "bpftp_duration_ms", "bpftp_api_user", "bpftp_api_from"}
+                   "bpftp_client_host", "bpftp_command", "bpftp_duration_ms", "bpftp_api_user", "bpftp_api_from", "bpftp_refused"}
 
 
 def log_fields(text):
@@ -59,6 +59,7 @@ class SplunkJson(unittest.TestCase):
                 # The text has a word such as "LOGIN-ERROR:" before it, and these events have a result in the log.
                 allowed = {"2003": {"bpftp_detail"}, "5002": {"bpftp_message", "action"}, "6010": {"bpftp_message", "action"},
                            "6011": {"bpftp_message", "action"}, "8002": {"bpftp_detail", "action"}, "8003": {"bpftp_detail", "action"},
+                           "8005": {"bpftp_detail", "action"},
                            "8001": {"bpftp_program"} if "bpftp_api_user" in found else set()}
                 self.assertLessEqual(different, allowed.get(number, set()), (number, {n: (wanted[n], found.get(n)) for n in different}))
                 compared += 1
@@ -146,7 +147,7 @@ class SplunkJson(unittest.TestCase):
         self.assertIn("sourcetype=%s " % JSON_LOG, splunk_json.LINES)
         self.assertIn(search, (PROPS.parent.parent / "README.txt").read_text(encoding="utf-8"))
         self.assertEqual(settings("EVAL", JSON_LOG).keys() - settings("EVAL").keys(), {
-            "bpftp_group", "bpftp_client_host", "bpftp_command", "bpftp_api_user", "bpftp_api_from"})
+            "bpftp_group", "bpftp_client_host", "bpftp_command", "bpftp_api_user", "bpftp_api_from", "bpftp_refused"})
 
 
 if __name__ == "__main__":

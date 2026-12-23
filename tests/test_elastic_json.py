@@ -93,7 +93,8 @@ class ElasticJson(unittest.TestCase):
     def test_every_event_id_has_a_category_and_type_of_the_schema(self):
         winlogbeat = (ROOT / "elastic" / "winlogbeat" / "winlogbeat.yml").read_text(encoding="utf-8")
         ids = set(re.findall(r"\b\d{4}\b", winlogbeat.split("var names")[1].split(".forEach")[0]))
-        self.assertEqual(set(KINDS), ids - {"1000"})  # that one is only in the Windows log
+        # A 1000 has a number only in the Windows log. An 8006 is a test event, which only a collector gets, over HTTPS.
+        self.assertEqual(set(KINDS) - {"8006"}, ids - {"1000"})
         for event_id, kind in KINDS.items():
             for category in kind.get("category", []):
                 self.assertLessEqual(set(kind["type"]), ECS_TYPES[category], event_id)
@@ -111,7 +112,7 @@ class ElasticJson(unittest.TestCase):
                     self.assertEqual([type(line[n]) for n in names], [type(make_samples.JSON_LINE[n]) for n in names], text[:200])
 
     def test_the_log_and_the_windows_events_have_the_same_values(self):
-        others = (0, 1000, 5002, 6010, 6011, 8001, 8002, 8003, 8004)  # the next test has the 8000s, and the rest have other words
+        others = (0, 1000, 5002, 6010, 6011, 8001, 8002, 8003, 8004, 8005)  # the next test has the 8000s, and the rest have other words
         for xml, log in ("basic-events", "basic-lines"), ("detection-traffic", "detection-traffic"):
             wanted = [item for item in windows_values(xml) if item[0] not in others]
             found = []
@@ -130,8 +131,8 @@ class ElasticJson(unittest.TestCase):
     def test_admin_changes_and_the_state_of_the_logs_have_the_values_of_the_windows_events(self):
         lines = [line for _, line in sample("basic-lines") if line["event_id"] // 1000 == 8]
         events = [item for item in windows_values("basic-events") if item[0] // 1000 == 8]
-        self.assertEqual([line["event_id"] for line in lines], [8001] * 4 + [8002, 8003, 8004])
-        self.assertEqual([number for number, _ in events], [8001] * 4 + [8002, 8003, 8004])
+        self.assertEqual([line["event_id"] for line in lines], [8001] * 4 + [8002, 8003, 8004, 8005])
+        self.assertEqual([number for number, _ in events], [8001] * 4 + [8002, 8003, 8004, 8005])
         for line, (number, values) in zip(lines, events):
             data = {name: str(value) for name, value in line["data"].items()}
             if number == 8001:
@@ -139,8 +140,8 @@ class ElasticJson(unittest.TestCase):
                 setting = "/".join(filter(None, (data.get("account"), data["setting"])))
                 self.assertEqual([data["admin_user"], data["machine"], data["origin"], data["program"] + caller, data["page"], setting,
                                   data["change"], data["old_value"], data["new_value"]], values)
-            elif number < 8004:  # each output has its own heartbeat
-                self.assertEqual([line["message"].split(": ", 1)[1]] + [data[name] for name in (
+            elif number != 8004:  # each output has its own heartbeat
+                self.assertEqual([line["message"].split(": ", 1)[1]] + [data.get(name, "") for name in (
                     "output", "state", "written", "waiting", "dropped", "lost", "duration_seconds")] + [line["reason"], ""], values)
 
     def test_the_document_of_an_upload(self):

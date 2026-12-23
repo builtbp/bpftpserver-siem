@@ -5,7 +5,7 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 > **Tested from start to finish.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 4 below, makes FTP traffic, and runs every search on this page, in the dashboard and in [`searches/detections.spl`](searches/detections.spl). It compares each value and each search result with the Windows log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested from 2026-12-17 to 2026-12-19 with lab builds of the server and Splunk 10.6.2.5. On 2026-12-22 version 0.4.0 of the add-on gave the right fields and search results for 898 events of a lab server with FTPS, SFTP and admin changes. They were loaded into Splunk 10.6.2.5 without a forwarder.
-> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8004). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
+> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8005). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - The two searches for [alerts](#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days. On 2026-12-22 both also ran as alerts in Splunk 10.6.2.5, every minute while events came in, and Splunk was stopped for 3 minutes in between. It reported 60 logins from a new country and 11 hours with admin changes, each of them once.
 > - Events of other programs in the Application log keep the fields that another add-on gives them. The check has a small stand-in for Splunk's own Add-on for Microsoft Windows, with settings of the same kind.
 > - Not tested: Splunk's Add-on for Microsoft Windows itself, indexers that are not also search heads, a heavy forwarder, Splunk Cloud Platform, and the Common Information Model fields and tags against a data model.
@@ -67,7 +67,7 @@ The events have the source type `bpftpserver:eventlog`. The add-on sets it when 
 | `bpftp_client_ip`, `src` | Same | Client address. Empty for a ban (4015) and some SFTP errors (6002): there it is only in `bpftp_detail`. |
 | `bpftp_session`, `session_id` | Same | Connection, such as `[000006]`. The same in every event of one connection. |
 | `bpftp_path`, `object_path` | Same | File or folder. For a rename (3022), `old -> new`, also in `bpftp_path_from` and `bpftp_path_to`. |
-| `bpftp_detail` | Same, and the state of a log (8002, 8003, 8004) | The server's log line for the event. It never holds a password. |
+| `bpftp_detail` | Same, and the state of a log (8002 to 8005) | The server's log line for the event. It never holds a password. |
 | `bpftp_result` | Same | `success`, `denied`, `failure` or `aborted`. None for a notice. |
 | `bpftp_bytes`, `bytes` | Finished and aborted transfers (3002, 3003, 3012, 3013) | Size in bytes |
 | `file_path`, `file_name` | Uploads, deletes, renames and new folders (3002, 3021, 3022, 3023) | Full path and last part. For a rename, the new name. The path of a deleted folder ends with a `\`. |
@@ -80,9 +80,10 @@ The events have the source type `bpftpserver:eventlog`. The add-on sets it when 
 | `bpftp_page`, `bpftp_setting` | Admin change (8001) | Settings page, and the setting as `section/key`. For an account, `account/key`. |
 | `bpftp_change_action` | Admin change (8001) | `added`, `changed` or `removed` |
 | `bpftp_old_value`, `bpftp_new_value` | Admin change (8001) | The value before and after. A secret is `(hidden)`. |
-| `bpftp_output`, `bpftp_state` | State of a log (8002, 8003, 8004) | `text`, `json`, `eventlog`, `syslog` or `https`, and `working` or `failed` |
+| `bpftp_output`, `bpftp_state` | State of a log (8002 to 8005) | `text`, `json`, `eventlog`, `syslog` or `https`, and `working`, `failed` or `off` |
 | `bpftp_written`, `bpftp_waiting`, `bpftp_dropped` | Same | Lines written, waiting and lost since the server started |
-| `bpftp_lost`, `bpftp_duration_seconds`, `bpftp_reason` | A log stopped or works again (8002, 8003) | Lines lost this time, for how long, and why |
+| `bpftp_lost`, `bpftp_reason` | A log stopped or works again (8002, 8003), or its collector refused events (8005) | Lines lost this time, and why |
+| `bpftp_duration_seconds` | A log stopped or works again (8002, 8003) | For how long |
 | `bpftp_version` | Heartbeat (8004) | The server's version |
 | `bpftp_record_id` | Events that the server sends [itself](https/) | The same for each copy of an event. The searches count it once |
 | `action` | All | Changes: `created`, `modified` or `deleted`. Others: `success`, `failure` or `blocked`, and `unknown` for an event without a result. |
@@ -132,8 +133,8 @@ index=bpftpserver eventtype=bpftp_admin_change
 | dedup bpftp_record_id keepempty=true
 | table _time, bpftp_admin_user, bpftp_origin, bpftp_setting, bpftp_change_action, bpftp_old_value, bpftp_new_value
 
-``` One of the server's logs stopped or lost lines (8002), or works again (8003) ```
-index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (8002, 8003)
+``` One of the server's logs stopped or lost lines (8002), works again (8003), or its collector refused events (8005) ```
+index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (8002, 8003, 8005)
 | dedup bpftp_record_id keepempty=true
 | table _time, dest, bpftp_event_id, bpftp_output, bpftp_lost, bpftp_detail
 
@@ -148,7 +149,7 @@ Connection numbers start again when the server restarts, so search for one withi
 
 The line with `dedup` is for a server that sends its events [itself](https/README.md#good-to-know): Splunk can get one twice. It changes nothing for events that come another way.
 
-Events 8001 to 8004 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**.
+Events 8001 to 8005 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**. Event 8005 comes in the Enterprise edition and in the trial, when the server sends its events to a collector [itself](https/) and the collector refuses some. The server writes it to its other logs only.
 
 ## Alerts
 

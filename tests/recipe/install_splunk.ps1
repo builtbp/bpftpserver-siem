@@ -12,7 +12,8 @@ function Install-Msi([string]$Product, [string]$Name, [string[]]$Options) {
     $file = "$Name-$Version-$Build-windows-x64.msi"
     $url = "https://download.splunk.com/products/$Product/releases/$Version/windows/$file"
     & "$PSScriptRoot\download.ps1" $url "$Root\$file"
-    $wanted = (Invoke-RestMethod "$url.sha512").Trim().Split(' ')[-1]
+    & "$PSScriptRoot\download.ps1" "$url.sha512" "$Root\$file.sha512"
+    $wanted = (Get-Content "$Root\$file.sha512" -Raw).Trim().Split(' ')[-1]
     if ((Get-FileHash "$Root\$file" -Algorithm SHA512).Hash -ne $wanted) { throw "wrong checksum: $file" }
     $p = Start-Process msiexec -ArgumentList (@('/i', "$Root\$file", 'AGREETOLICENSE=Yes') + $Options + @('/quiet', '/l*v', "$Root\$Name.log")) -Wait -PassThru
     if ($p.ExitCode) { throw "$file was not installed: $($p.ExitCode)" }

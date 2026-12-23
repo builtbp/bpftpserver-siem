@@ -79,7 +79,7 @@ def fields(event):
     v, number = event.values, event.id
     if number in MESSAGES:
         found = {"bpftp_message": v.get("Message"), "action": "unknown"}
-    elif 8001 <= number <= 8004:
+    elif 8001 <= number <= 8005:
         names = {"User": "admin_user", "Action": "change_action", "OldValue": "old_value", "NewValue": "new_value",
                  "DurationSeconds": "duration_seconds"}
         found = {"bpftp_" + names.get(name, name.lower()): text for name, text in v.items()}
@@ -155,7 +155,7 @@ def wanted_rows(events):
         "admin": [(minute(e.time),) + tuple(e.values.get(n) for n in "User Origin Page Setting Action OldValue NewValue".split())
                   for e in newest(8001)],
         "problems": [(minute(e.time), str(e.id), e.values.get("ClientIP"), e.values.get("Message") or e.values.get("Detail"))
-                     for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 9001, 9002, 9004)],
+                     for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 8005, 9001, 9002, 9004)],
     }
     readme = {
         "Failed logins by address": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
@@ -167,7 +167,7 @@ def wanted_rows(events):
         "Deletes and renames": rows(of(3021, 3022), "User", "ClientIP", "id", "Path"),
         "Bans and refused": rows(of(*range(4010, 4017)), "id", "ClientIP", "Detail"),
         "Admin changes": rows(of(8001), "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
-        "One of the server's logs": rows(of(8002, 8003), "computer", "id", "Output", "Lost", "Detail"),
+        "One of the server's logs": rows(of(8002, 8003, 8005), "computer", "id", "Output", "Lost", "Detail"),
         "Servers without": [(name, ctime(max(e.time for e in of(8004) if e.computer == name))) for name in {e.computer for e in of(8004)}],
     }
     return readme, dashboard
