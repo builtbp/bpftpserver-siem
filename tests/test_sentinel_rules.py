@@ -396,6 +396,8 @@ class Timing(unittest.TestCase):
         self.assertEqual(len(self.runs(self.burst(10, start=4) + self.burst(10, start=5))), 2)
         # Events that arrive more than a day late are not counted.
         self.assertEqual(self.runs(self.burst(12, delay=24 * 60 + 5)), [])
+        # After more than two days, Azure gives the events that the agent collects the time of their arrival. So they count.
+        self.assertEqual(len(run(BRUTE_FORCE, self.burst(12, delay=49 * 60), first=START + dt.timedelta(days=2))), 1)
         # A changed rule starts a new schedule, here at 12 minutes. The run at 10 minutes had this alert already.
         rows = self.burst(12, start=5.5, delay=2)
         self.assertEqual([len(run(BRUTE_FORCE, rows, first=START + minutes * MINUTE)) for minutes in (10, 12)], [1, 1])
