@@ -172,7 +172,7 @@ def expected(events):
         "A log output stopped": rows([8002, 8003, 8005], "id", "Output", "Lost", "Detail"),
         "Servers without": [(max(times), computer) for computer, times in heartbeats.items()],
     }
-    stopped = [e for e in by_id[8002] + by_id[8003] if "No record was lost" not in e.values["Detail"]]
+    stopped = [e for e in by_id[8002] + by_id[8003] + by_id[8005] if "No record was lost" not in e.values["Detail"]]
     # The Sigma queries, in file order. Those without a limit return whole documents, so only their number is compared.
     detections = [len(banned), brute, spray, len(limited), len(stopped), deletes, downloads, len(secure)]
     return searches, detections

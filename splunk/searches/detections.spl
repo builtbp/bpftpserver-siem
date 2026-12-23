@@ -23,7 +23,7 @@ eventtype="bpftp_events" bpftp_event_id=5002
 | dedup bpftp_record_id keepempty=true
 
 ``` BulletProof FTP Server Log Output Stopped (rules/bpftp_log_output_stopped.yml) ```
-eventtype="bpftp_events" bpftp_event_id IN (8002, 8003) NOT bpftp_detail="*No record was lost*"
+eventtype="bpftp_events" bpftp_event_id IN (8002, 8003, 8005) NOT bpftp_detail="*No record was lost*"
 | dedup bpftp_record_id keepempty=true
 
 ``` BulletProof FTP Server Mass Delete by One User (rules/bpftp_mass_delete.yml) ```

@@ -241,7 +241,7 @@ class Report(elastic.Report):
         queries = re.findall(r"^eventtype=.*?(?=^eventtype=|^```|\Z)", (REPO / "splunk/searches/detections.spl").read_text(encoding="utf-8"), re.M | re.S)
         assert len(queries) == len(wanted), "every query in detections.spl needs its expected rows here"
         for query, rows in zip(queries, wanted):
-            name = "detections.spl, Event ID " + re.search(r"bpftp_event_id(?:=| IN )(\S+(?: \d+\))?)", query).group(1)
+            name = "detections.spl, Event ID " + re.search(r"bpftp_event_id(?:=| IN )(\d+|\([\d, ]+\))", query).group(1)
             if isinstance(rows, int):
                 got = len(run(query)[1])
                 self(name, got == rows > 0, "%d events" % got)

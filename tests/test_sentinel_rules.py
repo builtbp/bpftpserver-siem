@@ -84,9 +84,9 @@ def failed_login(when, delay=MINUTE, user="admin", address="203.0.113.50", serve
 
 
 def log_output(number, output, text, when=START):
-    """The server's report about one of its logs: 8002 when it stopped, 8003 when it works again."""
+    """The server's report about one of its logs: 8002 when it stopped, 8003 when it works again, 8005 when the collector refused events."""
     values = [text, output, "failed" if number == 8002 else "working", "482", "0", "0", "0", "60", "Access is denied", ""]
-    return event(number, values, when, level=3 if number == 8002 else 4)
+    return event(number, values, when, level=3 if number in (8002, 8005) else 4)
 
 
 def shown(value):
@@ -248,7 +248,7 @@ class Detections(unittest.TestCase):
 
     def test_single_event_rules(self):
         rows = sample_events("basic-events.xml")[0]
-        for name, activities in (("BPFTPAddressBanned", 1), ("BPFTPLimitedMode", 1), ("BPFTPLogOutputStopped", 1), ("BPFTPSecureProtocolError", 2)):
+        for name, activities in (("BPFTPAddressBanned", 1), ("BPFTPLimitedMode", 1), ("BPFTPLogOutputStopped", 2), ("BPFTPSecureProtocolError", 2)):
             alerts = run(RULES[name], rows)
             self.assertEqual([a["Events"] for _, a in alerts], [1] * activities, name)
 
@@ -283,6 +283,11 @@ class Detections(unittest.TestCase):
         for end, expected in (("No record was lost.", 1), ("1 record was lost.", 2), ("41 records were lost.", 2)):
             rows = [stopped, log_output(8003, "json", again % ("40 minutes", end), START + 40 * MINUTE)]
             self.assertEqual(len(run(rule, rows)), expected, end)
+
+    def test_a_collector_that_refuses_events(self):
+        refused = log_output(8005, "https", "Log shipping: the collector refused 2 events (logs.example.com did not accept the request (status 400)). They are kept and tried again later.")
+        (_, alert), = run(RULES["BPFTPLogOutputStopped"], [refused])
+        self.assertEqual((alert["Output"], alert["Events"]), ("https", 1))
 
     def test_normal_use_that_sigma_leaves_out(self):
         """An SSH client that offers its keys is not an attack, and an allowed address is not a ban."""
