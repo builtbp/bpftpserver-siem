@@ -165,7 +165,7 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
       - name: The rest of the log, while Filebeat reads it
         run: |
-          foreach ($name in 'detection-traffic', 'odd-lines') {
+          foreach ($name in 'detection-traffic', 'odd-lines', 'security-alerts') {
             tests/recipe/write_json_log.ps1 -Lines samples/json-log/$name.jsonl -Folder $env:LOG_FOLDER -Part 50
           }
       - name: Compare Elasticsearch with the log

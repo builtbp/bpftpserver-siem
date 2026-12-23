@@ -59,14 +59,15 @@ class ElasticSyslog(unittest.TestCase):
 
     def test_the_pipeline_knows_every_value_and_its_type(self):
         known = {name: value for name, value in make_samples.JSON_LINE.items() if name not in ("time", "message", "data")}
-        for text in elastic_json.lines_of(ROOT / "samples" / "json-log", "basic-lines.jsonl"):
-            known.update({name: value for name, value in json.loads(text)["data"].items() if type(value) is int})
+        for line in elastic_syslog.sample_lines():
+            known.update({name: value for name, value in line["data"].items() if type(value) is int})
         self.assertEqual(elastic_json.script_values("names"), [name for name in known if name in make_samples.JSON_LINE])
         self.assertEqual(elastic_json.script_values("yes_or_no"), [name for name, value in known.items() if type(value) is bool])
         self.assertEqual(sorted(elastic_json.script_values("numbers")), sorted(name for name, value in known.items() if type(value) is int))
 
     def test_a_message_becomes_the_document_of_the_line_in_the_json_log(self):
-        for log, lines in ("basic-messages.log", "basic-lines.jsonl"), ("detection-traffic.log", "detection-traffic.jsonl"):
+        for log, lines in (("basic-messages.log", "basic-lines.jsonl"), ("detection-traffic.log", "detection-traffic.jsonl"),
+                           ("security-alerts.log", "security-alerts.jsonl")):
             messages = elastic_json.lines_of(ROOT / "samples" / "syslog", log)
             texts = elastic_json.lines_of(ROOT / "samples" / "json-log", lines)
             self.assertEqual(len(messages), len(texts))

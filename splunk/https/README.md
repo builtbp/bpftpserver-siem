@@ -7,7 +7,7 @@ BulletProof FTP Server can send its events straight to Splunk over HTTPS, to Spl
 > **What is tested.** For every change to this folder, the **Splunk recipe** check starts with a new Ubuntu 24.04 machine at GitHub and follows steps 1 to 4 below. A script sends the events in the way the server does, and each of them twice. The check compares every value with the log, and makes sure that every search counts an event once. Splunk Enterprise is 10.9.0.3.
 >
 > - The events in that check are [samples](../../samples/): made up, in the form of the server's log. On 2026-12-23 a lab build of the server sent 3,622 events of its own to Splunk 10.6.2.5, with FTP, FTPS and SFTP, admin changes (8001) and limited mode (5002). Each of them arrived once, with the right values. Splunk was stopped for three minutes in between.
-> - Not tested: a proxy or a load balancer, a certificate from an authority, a connection that breaks off, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
+> - Not tested: events 8011 to 8018 from a real server, a proxy or a load balancer, a certificate from an authority, a connection that breaks off, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
 Collect the events in one way only: this one, the [JSON Lines log](../json-log/), [syslog](../syslog/) or the [Windows events](../). A search over two of them would count most events twice. If a forwarder already sends the events of this server, stop it first.
 
@@ -66,7 +66,7 @@ Then use the [searches](../README.md#everyday-searches), the [dashboard](../READ
 
 ## Good to know
 
-- **Only events with an Event ID are sent:** logins, transfers, refused requests, errors and admin changes. The searches, the dashboard and the detections use only these. For the rest check **Also send the lines without an event ID** on the same page. Splunk then still leaves out the commands of the clients and the answers of the server, as for the [JSON Lines log](../json-log/README.md#good-to-know).
+- **Only events with an Event ID are sent:** logins, transfers, refused requests, errors, admin changes and the server's own alerts. The searches, the dashboard and the detections use only these. For the rest check **Also send the lines without an event ID** on the same page. Splunk then still leaves out the commands of the clients and the answers of the server, as for the [JSON Lines log](../json-log/README.md#good-to-know).
 - **When Splunk does not answer,** logins and transfers go on as usual. The server keeps up to 50,000 events or 64 MB in memory, and sends them when Splunk is back. More than that are lost. So is what still waits when the server stops, except for what it can send within 2 seconds. Event 8002 or 8003 in its other logs says how many events are lost.
 - **An event can be there twice.** When Splunk takes some events and its answer gets lost, the server sends them again. Both copies have the same `bpftp_record_id`, and our searches, the dashboard and the alerts count them once. For your own searches add this line after the first one:
 

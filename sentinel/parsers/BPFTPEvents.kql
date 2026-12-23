@@ -52,6 +52,14 @@ let ActivityNames = datatable(EventID: int, Activity: string) [
     8004, 'Heartbeat',
     8005, 'Log events refused',
     8006, 'Test event',
+    8011, 'Alert: brute force',
+    8012, 'Alert: password spray',
+    8013, 'Alert: address banned',
+    8014, 'Alert: mass download',
+    8015, 'Alert: mass delete',
+    8016, 'Alert: admin change outside working hours',
+    8017, 'Alert: failed handshakes',
+    8018, 'Alert: test',
     9001, 'Server error',
     9002, 'Unexpected exception',
     9003, 'Windows error',
@@ -71,22 +79,25 @@ let FromAgent = () {
     | where EventLog == 'Application' and Source == 'BulletProof FTP Server'
     | extend IngestionTime = ingestion_time()
     | extend Values = extract_all(@'<Data(?:\s[^>]*?)?(?:/>\s*|>)([^<]*)', EventData)
-    // Four layouts: one message, an admin change (8001), the state of a log output (8002 to 8005), and every other event.
+    // Five layouts: one message, an admin change (8001), the state of a log output (8002 to 8005), an alert that the server
+    // raised itself (8011 to 8018), and every other event.
     | extend Layout = case(
         EventID in (0, 1000, 5002, 6010, 6011) or array_length(Values) == 1, 'message',
         EventID == 8001, 'admin',
         EventID in (8002, 8003, 8004, 8005), 'output',
+        EventID in (8011, 8012, 8013, 8014, 8015, 8016, 8017, 8018), 'alert',
         'activity')
     | extend
-        User = iff(Layout in ('activity', 'admin'), Field(Values, 1), ''),
-        ClientIP = iff(Layout == 'activity', Field(Values, 2), ''),
+        User = iff(Layout in ('activity', 'admin', 'alert'), Field(Values, 1), ''),
+        ClientIP = iff(Layout in ('activity', 'alert'), Field(Values, 2), ''),
         SessionID = iff(Layout == 'activity', Field(Values, 3), ''),
         FilePath = iff(Layout == 'activity', Field(Values, 4), ''),
         Detail = case(
             Layout in ('message', 'output'), Field(Values, 1),
             Layout == 'activity', Field(Values, 5),
+            Layout == 'alert', Field(Values, 3),
             ''),
-        Bytes = iff(Layout == 'activity' and EventID != 2003, tolong(Field(Values, 6)), long(null)),
+        Bytes = iff(Layout in ('activity', 'alert') and EventID != 2003, tolong(Field(Values, 6)), long(null)),
         Result = case(
             Layout != 'activity', '',
             EventID == 2003, Field(Values, 8),
@@ -109,7 +120,11 @@ let FromAgent = () {
         Lost = iff(Layout == 'output', tolong(Field(Values, 7)), long(null)),
         DurationSeconds = iff(Layout == 'output', tolong(Field(Values, 8)), long(null)),
         Reason = iff(Layout == 'output', Field(Values, 9), ''),
-        Version = iff(Layout == 'output', Field(Values, 10), '')
+        Version = iff(Layout == 'output', Field(Values, 10), ''),
+        Count = iff(Layout == 'alert', tolong(Field(Values, 4)), long(null)),
+        Minutes = iff(Layout == 'alert', tolong(Field(Values, 5)), long(null)),
+        SinceLast = iff(Layout == 'alert', tolong(Field(Values, 7)), long(null)),
+        HeldAlerts = iff(Layout == 'alert', tolong(Field(Values, 8)), long(null))
 };
 // The server can be set to hide a value. Its field in a record is then empty, and "data" can hold its hash.
 let Shown = (Value: string, Hash: string) {
@@ -144,6 +159,7 @@ let FromServer = () {
         IsAdmin = event_id == 8001,
         IsOutput = event_id in (8002, 8003, 8004, 8005, 8006),
         IsMessage = event_id in (5002, 6010, 6011),
+        IsAlert = event_id in (8011, 8012, 8013, 8014, 8015, 8016, 8017, 8018),
         Account = tostring(data.account),
         AccountHash = tostring(data.account_hash),
         NewPath = Shown(target_path, tostring(data.target_path_hash))
@@ -161,9 +177,10 @@ let FromServer = () {
             event_id == 2003, reason,
             // These start with a word for the server's own log, such as "ERROR: ". A Windows event does not have it.
             IsOutput or IsMessage, replace_regex(message, @'^(?:[A-Z-]+: )+', ''),
+            IsAlert, replace_regex(message, @'^SECURITY ALERT: ', ''),
             message),
-        Bytes = iff(bytes < 0 or event_id == 2003, long(null), bytes),
-        Result = iff(IsAdmin or IsOutput or IsMessage, '', result),
+        Bytes = case(IsAlert, tolong(data.total_bytes), bytes < 0 or event_id == 2003, long(null), bytes),
+        Result = iff(IsAdmin or IsOutput or IsMessage or IsAlert, '', result),
         Protocol = protocol,
         Method = auth_method,
         Machine = tostring(data.machine),
@@ -194,6 +211,10 @@ let FromServer = () {
         DurationSeconds = tolong(data.duration_seconds),
         Reason = iff(IsOutput, reason, ''),
         Version = tostring(data.version),
+        Count = tolong(data['count']),
+        Minutes = tolong(data.minutes),
+        SinceLast = tolong(data.since_last),
+        HeldAlerts = tolong(data.held_alerts),
         RenderedDescription = message,
         IngestionTime,
         _ResourceId = ''
@@ -239,6 +260,10 @@ union FromAgent(), FromServer()
     DurationSeconds,
     Reason,
     Version,
+    Count,
+    Minutes,
+    SinceLast,
+    HeldAlerts,
     RenderedDescription,
     IngestionTime,
     _ResourceId

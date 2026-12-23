@@ -15,11 +15,13 @@ winlogbeat.event_logs:
           source: |
             var activity = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"];
             var outputs = ["Detail", "Output", "State", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Reason", "Version"];
+            var alert = ["User", "ClientIP", "Detail", "Count", "Minutes", "Bytes", "SinceLast", "HeldAlerts"];
             var names = {
               "0": ["Message"], "1000": ["Message"], "5002": ["Message"], "6010": ["Message"], "6011": ["Message"],
               "2003": ["User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result"],
               "8001": ["User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"],
-              "8002": outputs, "8003": outputs, "8004": outputs, "8005": outputs
+              "8002": outputs, "8003": outputs, "8004": outputs, "8005": outputs,
+              "8011": alert, "8012": alert, "8013": alert, "8014": alert, "8015": alert, "8016": alert, "8017": alert, "8018": alert
             };
             [2001, 2002, 2004, 3001, 3002, 3003, 3011, 3012, 3013, 3021, 3022, 3023, 3024,
              4001, 4002, 4003, 4004, 4005, 4006, 4010, 4011, 4012, 4013, 4014, 4015, 4016,
@@ -30,10 +32,11 @@ winlogbeat.event_logs:
               var list = names[id];
               if (!list) return;  // an event this file does not know
               // The numbers start at 0 when Windows has no description of the event. That can only be one of
-              // 8001 to 8005, which came later than the others. 8001 always has its last value, the others
-              // always have their first.
+              // 8001 to 8018, which came later than the others. 8001 always has its last value, and 8002 to 8005
+              // always have their first. The third value of an alert is always a sentence, and the second never is.
               var first = (id == 8001 && !event.Get("winlog.event_data.param9"))
-                || (id > 8001 && event.Get("winlog.event_data.param0")) ? 0 : 1;
+                || (id > 8001 && id < 8011 && event.Get("winlog.event_data.param0"))
+                || (id > 8010 && / /.test(event.Get("winlog.event_data.param2"))) ? 0 : 1;
               for (var i = 0; i < list.length; i++) {
                 var number = "winlog.event_data.param" + (first + i);
                 var value = event.Get(number);

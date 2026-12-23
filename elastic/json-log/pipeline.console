@@ -21,7 +21,8 @@ PUT _ingest/pipeline/bpftpserver
         "params": {
           "names": ["action", "event_id", "category", "level", "result", "session", "protocol", "user", "logged_in", "anonymous", "group",
                     "client_ip", "client_port", "client_host", "auth_method", "command", "path", "target_path", "bytes", "duration_ms", "reason"],
-          "numbers": ["event_id", "client_port", "bytes", "duration_ms", "written", "waiting", "dropped", "lost", "duration_seconds", "refused"],
+          "numbers": ["event_id", "client_port", "bytes", "duration_ms", "written", "waiting", "dropped", "lost", "duration_seconds", "refused",
+                      "count", "minutes", "total_bytes", "since_last", "held_alerts"],
           "yes_or_no": ["logged_in", "anonymous"]
         },
         "source": """
@@ -78,7 +79,7 @@ PUT _ingest/pipeline/bpftpserver
     { "set": { "field": "destination.bytes", "copy_from": "network.bytes", "if": "ctx.network?.bytes != null && ctx.event.action.startsWith('DL_')" } },
 
     { "script": {
-        "description": "Event ID, category and outcome, the time a transfer took, and the parts of the path",
+        "description": "Event ID, kind, category and outcome, the time a transfer took, and the parts of the path",
         "params": {
           "events": {
             "2001": { "category": ["network"], "type": ["connection", "start"] },
@@ -123,6 +124,14 @@ PUT _ingest/pipeline/bpftpserver
             "8004": { "type": ["info"] },
             "8005": { "type": ["error"] },
             "8006": { "type": ["info"] },
+            "8011": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
+            "8012": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
+            "8013": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
+            "8014": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
+            "8015": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
+            "8016": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
+            "8017": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
+            "8018": { "kind": "alert", "category": ["intrusion_detection"], "type": ["info"] },
             "9001": { "type": ["error"] },
             "9002": { "type": ["error"] },
             "9003": { "type": ["error"] },
@@ -141,6 +150,7 @@ PUT _ingest/pipeline/bpftpserver
             ctx.event.code = id.toString();
             known = params.events[ctx.event.code];
           }
+          if (known?.kind != null) { ctx.event.kind = known.kind; }
           if (known?.category != null) { ctx.event.category = new ArrayList(known.category); }
           if (known?.type != null) { ctx.event.type = new ArrayList(known.type); }
           if (log.result != null) { ctx.event.outcome = log.result == 'success' ? 'success' : 'failure'; }

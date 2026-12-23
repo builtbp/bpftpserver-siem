@@ -25,19 +25,20 @@ from elastic import REPO
 
 EVENTS = "index=bpftpserver eventtype=bpftp_events "
 COLUMNS = ("_time _raw host sourcetype bpftp_* action user src session_id object_path file_path file_name bytes reason "
-           "authentication_method")
+           "authentication_method signature type")
 # bpftp_p1 to bpftp_p10 are the values before the add-on names them, and bpftp_computer is for "dest".
 ONCE = "| dedup bpftp_record_id keepempty=true "  # the server can send an event again, and only then it has this ID
 NOT_COMPARED = re.compile(r"_|host$|sourcetype$|bpftp_(p\d+|computer)$")
 MESSAGES = (0, 1000, 5002, 6010, 6011)
+ALERTS = set(range(8011, 8019))
 CHANGES = {"added": "created", "changed": "modified", "removed": "deleted"}
 ACTIONS = {2002: "success", 2003: "failure", 3002: "created", 3003: "failure", 3012: "success", 3013: "failure",
            3021: "deleted", 3022: "modified", 3023: "created"}
 FILE_CHANGES = {3002, 3021, 3022, 3023}
 EVENT_TYPES = {"bpftp_authentication": {2002, 2003}, "bpftp_file_change": FILE_CHANGES, "bpftp_file_read": {3012},
-               "bpftp_admin_change": {8001}, "bpftp_access_denied": set(range(4001, 4017))}
+               "bpftp_admin_change": {8001}, "bpftp_access_denied": set(range(4001, 4017)), "bpftp_security_alert": ALERTS}
 TAGS = {"authentication": {2002, 2003}, "change": FILE_CHANGES | {8001}, "endpoint": FILE_CHANGES, "filesystem": FILE_CHANGES,
-        "data": {3012}, "access": {3012}}
+        "data": {3012}, "access": {3012}, "alert": ALERTS}
 
 
 def call(path, form=None):
@@ -84,6 +85,11 @@ def fields(event):
                  "DurationSeconds": "duration_seconds"}
         found = {"bpftp_" + names.get(name, name.lower()): text for name, text in v.items()}
         found.update(user=v.get("User"), action=CHANGES.get(v.get("Action"), "unknown"))
+    elif number in ALERTS:
+        names = {"ClientIP": "client_ip", "Bytes": "total_bytes", "SinceLast": "since_last", "HeldAlerts": "held_alerts"}
+        found = {"bpftp_" + names.get(name, name.lower()): text for name, text in v.items()}
+        title = re.match("(?:SECURITY ALERT: )?([^:]+):", v["Detail"])[1]
+        found.update(user=v.get("User"), src=v.get("ClientIP"), signature=title, type="alert", action="unknown")
     else:
         old, new = v["Path"].split(" -> ") if number == 3022 else (None, v.get("Path"))
         found = {
@@ -168,6 +174,7 @@ def wanted_rows(events):
         "Bans and refused": rows(of(*range(4010, 4017)), "id", "ClientIP", "Detail"),
         "Admin changes": rows(of(8001), "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
         "One of the server's logs": rows(of(8002, 8003, 8005), "computer", "id", "Output", "Lost", "Detail"),
+        "Alerts that the server": rows(of(*ALERTS), "computer", "id", "User", "ClientIP", "Detail"),
         "Servers without": [(name, ctime(max(e.time for e in of(8004) if e.computer == name))) for name in {e.computer for e in of(8004)}],
     }
     return readme, dashboard

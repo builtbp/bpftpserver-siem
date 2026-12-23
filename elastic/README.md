@@ -5,7 +5,7 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 > **Tested from start to finish.** For every change to this folder, the **Elastic recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 5 below, makes FTP traffic, and runs every search. It compares each value and each search result with the Windows log. Winlogbeat and Elasticsearch are 9.6.0.
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested on 2026-12-17 and 2026-12-18 with lab builds of the server.
-> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8005). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
+> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001), the state of the server's logs (8002 to 8005) and the server's own alerts (8011 to 8018). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - The two searches for [alerts](#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days. On 2026-12-22 both also ran as rules in Kibana 9.6.0, every minute while events came in. Kibana sent one message for each of 71 logins from a new country, and one for each of 12 hours with admin changes.
 > - Not tested: the Elastic Agent, Elastic Cloud and Logstash.
 
@@ -128,6 +128,8 @@ Make a login with a wrong password. In Kibana open Discover, and select **Query 
 If a search answers `Unknown column`, no event with that value has arrived yet.
 
 Events 8001 to 8005 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**. Event 8005 comes in the Enterprise edition and in the trial, when the server sends its events to a collector [itself](https/) and the collector refuses some. The server writes it to its other logs only.
+
+Events 8011 to 8018 are alerts that the server raises itself, such as a brute force or a mass download. They come with such a build in the Enterprise edition and in the trial. The limits are on **Settings > Security Options > Alerts**. The alert for admin changes outside working hours (8016) is off until you enter your working days there. A button on the same page sends a test alert (8018).
 
 ## Value names
 

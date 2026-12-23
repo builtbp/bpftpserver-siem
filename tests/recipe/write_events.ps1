@@ -1,5 +1,5 @@
 # Events that this build's trial cannot cause: a ban needs a paid license, FTPS and SFTP are off, and
-# admin changes and the state of the logs came later. The test writes them to the Windows log itself, in the server's format,
+# admin changes, the state of the logs and the server's own alerts came later. The test writes them to the Windows log itself, in the server's format,
 # with made-up values. The allowed address [+...] and the refused SSH keys must not raise an alert.
 $ErrorActionPreference = 'Stop'
 $log = [Diagnostics.EventLog]::new('Application', '.', 'BulletProof FTP Server')
@@ -21,3 +21,8 @@ Write-One 8002 8 Warning 'Syslog stopped working at 2026-12-22 09:02:11 (connect
 Write-One 8003 8 Information 'Syslog works again. It had stopped at 2026-12-22 09:02:11 for 1 minute (connection refused). No record was lost.', 'syslog', 'working', '8245', '0', '0', '0', '71', 'connection refused', ''
 Write-One 8004 8 Information 'Heartbeat: Windows Event Log is working. Since the server started: 1234 written, 0 waiting, 0 lost. Version 2027.0.0.1.', 'eventlog', 'working', '1234', '0', '0', '', '', '', '2027.0.0.1'
 Write-One 8005 8 Warning 'Log shipping: the collector refused 2 events (logs.example.com did not accept the request (status 400)). They are kept and tried again later.', 'https', 'working', '8260', '2', '0', '0', '', 'logs.example.com did not accept the request (status 400)', ''
+# The server's own alerts, from the samples.
+foreach ($line in Get-Content "$PSScriptRoot\..\..\samples\eventlog\security-alerts.xml") {
+    $sample = ([xml]$line).Event
+    Write-One $sample.System.EventID $sample.System.Task Warning $sample.EventData.Data.InnerText
+}

@@ -7,7 +7,7 @@ BulletProof FTP Server can send its events over HTTPS, with nothing to install o
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Ubuntu machine at GitHub and follows steps 1 to 5 below. A script sends the events in the way the server does, and each of them twice. The check compares every value and every search with the log, and makes sure that Elasticsearch has each event once. Filebeat and Elasticsearch are 9.6.0.
 >
 > - The events in that check are [samples](../../samples/): made up, in the form of the server's log. 6,581 events from the logs of lab builds of the server went through the same settings and pipeline too, on 2026-12-23, and arrived with the right values.
-> - Not tested: a server that sends to Filebeat itself, a certificate from an authority, the RPM package, the Elastic Agent, Elastic Cloud and Logstash.
+> - Not tested: events 8005 and 8011 to 8018 from a real server, a server that sends to Filebeat itself, a certificate from an authority, the RPM package, the Elastic Agent, Elastic Cloud and Logstash.
 
 Collect the events in one way only: this one, from the [JSON Lines log](../json-log/), with [syslog](../syslog/), or from the [Windows events](../). A search over two of them would count most events twice.
 

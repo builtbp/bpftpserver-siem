@@ -16,7 +16,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROPS = ROOT / "splunk" / "TA-bpftpserver" / "default" / "props.conf"
 SAMPLES = ROOT / "samples" / "eventlog"
-DIRECT = {"0", "1000", "5002", "6010", "6011"}
+# How many values an event has. The others have 7.
+VALUES = {**dict.fromkeys((0, 1000, 5002, 6010, 6011), 1), 2003: 8, 8001: 9, **dict.fromkeys(range(8002, 8006), 10), **dict.fromkeys(range(8011, 8019), 8)}
 # The first one is for the events of every program in the Application log, the second one for those of the server.
 APPLICATION_LOG, EVENT_LOG = "source::*WinEventLog:Application", "bpftpserver:eventlog"
 WINDOWS, JSON_LOG = (APPLICATION_LOG, EVENT_LOG), "bpftpserver:json"
@@ -61,12 +62,12 @@ class SplunkExtractions(unittest.TestCase):
         self.assertEqual(set(self.pats), {"bpftp_event_id", "bpftp_computer", "bpftp_dest", "bpftp_params"})
 
     def test_every_sample_gets_id_computer_and_params(self):
-        for name in ("basic-events.xml", "basic-events-without-names.xml", "detection-traffic.xml"):
-            for ev in events(name):
+        for file in SAMPLES.glob("*.xml"):
+            for ev in events(file.name):
                 f = fields(self.pats, ev)
                 self.assertIn("bpftp_event_id", f, ev[:120])
                 self.assertEqual([f.get("bpftp_computer"), f.get("dest")], ["ftp01.example.com"] * 2)
-                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9, "8002": 10, "8003": 10, "8004": 10, "8005": 10}.get(f["bpftp_event_id"], 7)
+                expected = VALUES.get(int(f["bpftp_event_id"]), 7)
                 self.assertEqual(ev.count("<Data"), expected, ev[:120])
                 # Every value is captured, empty ones as "", and nothing after the last one.
                 captured = [i for i in range(1, 12) if "bpftp_p%d" % i in f]

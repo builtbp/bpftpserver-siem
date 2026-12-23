@@ -27,7 +27,7 @@ DENIED = "User:[bob] was DENIED: unknown account or wrong password."
 OUTBOUND = "C:\\ftp\\alice\\outbound\\"
 INBOUND = "C:\\ftp\\alice\\inbound\\"
 
-# Event ID and the number of that sample in the file -> every field, apart from the five in COMMON.
+# Event ID and the number of that sample in the two files -> every field, apart from the five in "common".
 EXPECTED = {
     (2002, 0): {**ALICE, "bpftp_detail": "INFO: logged in.", "bpftp_result": "success", "action": "success"},
     (2003, 0): {
@@ -95,6 +95,27 @@ EXPECTED = {
                         "They are kept and tried again later.",
         "bpftp_output": "https", "bpftp_state": "working", "bpftp_written": 8260, "bpftp_waiting": 2, "bpftp_dropped": 0,
         "bpftp_lost": 0, "bpftp_reason": "logs.example.com did not accept the request (status 400)", "action": "unknown", "severity": "medium"},
+    (8011, 1): {
+        "bpftp_user": "admin", "user": "admin", "bpftp_client_ip": "203.0.113.50", "src": "203.0.113.50",
+        "bpftp_detail": "Brute force: 10 failed logins for account [admin] from 203.0.113.50 in 5 minutes. "
+                        "That makes 41 failed logins since the last alert.",
+        "bpftp_count": 10, "bpftp_minutes": 5, "bpftp_since_last": 41, "signature": "Brute force", "type": "alert", "action": "unknown",
+        "severity": "high"},
+    (8011, 2): {
+        "bpftp_detail": "Brute force: there were 3 more alerts in the last 10 minutes, for [judy], [mallory], [root].",
+        "bpftp_minutes": 10, "bpftp_held_alerts": 3, "signature": "Brute force", "type": "alert", "action": "unknown", "severity": "high"},
+    (8013, 0): {
+        "bpftp_client_ip": "203.0.113.51", "src": "203.0.113.51", "bpftp_detail": "Address banned: the server has banned 203.0.113.51.",
+        "signature": "Address banned", "type": "alert", "action": "unknown", "severity": "medium"},
+    (8014, 0): {
+        "bpftp_user": "svc-export", "user": "svc-export", "bpftp_client_ip": "198.51.100.60", "src": "198.51.100.60",
+        "bpftp_detail": "Mass download: account [svc-export] downloaded 100 files (2.3 MB) in 10 minutes, the last one to 198.51.100.60.",
+        "bpftp_count": 100, "bpftp_minutes": 10, "bpftp_total_bytes": 2457600, "signature": "Mass download", "type": "alert",
+        "action": "unknown", "severity": "medium"},
+    (8018, 0): {
+        "bpftp_user": r"EXAMPLE\administrator", "user": r"EXAMPLE\administrator",
+        "bpftp_detail": r"Test alert: [EXAMPLE\administrator] has sent it from the alerts page of the server. No rule has raised it.",
+        "signature": "Test alert", "type": "alert", "action": "unknown", "severity": "medium"},
 }
 
 
@@ -110,7 +131,7 @@ class SplunkFields(unittest.TestCase):
 
     def test_every_field_of_the_samples(self):
         seen = {}
-        for event in events("basic-events.xml"):
+        for event in events("basic-events.xml") + events("security-alerts.xml"):
             f = add_on_fields(event)
             event_id = f.pop("bpftp_event_id")
             common = {k: f.pop(k) for k in ("app", "vendor_product", "signature_id", "dest", "bpftp_computer")}
@@ -149,12 +170,12 @@ class SplunkFields(unittest.TestCase):
     def test_no_standard_field_comes_from_the_text_of_an_event(self):
         # Splunk can find user=evil in the name of a file, and make a field of it before it works out the EVAL lines.
         found = {name: "evil" for name in EVALS}
-        for event in events("basic-events.xml"):
+        for event in events("basic-events.xml") + events("security-alerts.xml"):
             self.assertEqual(add_on_fields(event, found), add_on_fields(event))
 
     def test_an_event_without_our_source_type_has_the_fields_for_the_searches(self):
         # It arrived before the add-on was there. The searches and the dashboard need no other field.
-        for event in events("basic-events.xml") + events("detection-traffic.xml"):
+        for event in events("basic-events.xml") + events("detection-traffic.xml") + events("security-alerts.xml"):
             whole = add_on_fields(event)
             self.assertEqual(add_on_fields(event, evals=load_evals(APPLICATION_LOG)),
                              {name: value for name, value in whole.items() if name.startswith("bpftp_") or name == "dest"})
