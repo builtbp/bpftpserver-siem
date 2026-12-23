@@ -261,7 +261,7 @@ class EventsFunction(unittest.TestCase):
             self.assertEqual(row[column], expected.get(column, None if column in NUMBERS else ""), (event_id, column))
 
     def test_samples_read_the_same_as_with_an_xml_parser(self):
-        for name in ("basic-events.xml", "detection-traffic.xml"):
+        for name in ("basic-events.xml", "detection-traffic.xml", "security-alerts.xml"):
             rows, expected = sample_events(name)
             result = open_workspace(rows).query("BPFTPEvents").rows
             self.assertEqual(len(result), len(expected))
@@ -362,6 +362,31 @@ class ServerRecords(unittest.TestCase):
             (row,) = self.read(records=[{**record(event_id, ["text"]), "result": "failure"}])
             self.assertEqual((row["EventID"], row["Result"]), (event_id, ""))
 
+    def test_the_address_of_a_ban(self):
+        """The record names the client, also when the server bans its whole IPv6 network, and it has the hash of a hidden address."""
+        hidden = "BANIP_AddedToList: details left out by the privacy setting"
+        for entry, data, expected in (
+                ("[-203.0.113.50]", {"banned_address": "203.0.113.50", "banned_by": "server"}, "203.0.113.50"),
+                ("[!203.0.113.51]", {"banned_address": "203.0.113.51", "banned_by": "server"}, "203.0.113.51"),
+                ("[-2001:db8:0:1::/64]", {"banned_address": "2001:db8:0:1::17", "banned_by": "server"}, "2001:db8:0:1::17"),
+                ("[-2001:db8::18]", {"banned_address": "2001:db8::18", "banned_by": "admin"}, "2001:db8::18"),
+                # Entries for more than one address.
+                ("[-203.0.113.*]", {"banned_address": "203.0.113.*", "banned_by": "admin"}, ""),
+                ("[-203.0.113.[1-9]]", {"banned_address": "203.0.113.[1-9]", "banned_by": "admin"}, ""),
+                ("[-203.0.113.1?]", {"banned_address": "203.0.113.1?", "banned_by": "admin"}, ""),
+                ("[-2001:db8::/32]", {"banned_address": "2001:db8::/32", "banned_by": "admin"}, ""),
+                ("[-*.example.com]", {"banned_address": "*.example.com", "banned_by": "admin"}, ""),
+                # An address that is allowed, and a server that does not say more than the text.
+                ("[+203.0.113.52]", {}, ""),
+                ("[-203.0.113.53]", {}, "203.0.113.53"),
+                # Hidden, with a hash and without.
+                (None, {"banned_address_hash": "5" * 32, "banned_by": "server"}, "hash:" + "5" * 32),
+                (None, {"banned_by": "server"}, "")):
+            with self.subTest(entry=entry, data=data):
+                text = hidden if entry is None else "BAN-IP: %s was added to the ban-ip-list." % entry
+                (row,) = self.read(records=[{**record(4015, ["", "", "", "", text, "", ""]), "data": data}])
+                self.assertEqual((row["ClientIP"], row["Detail"]), (expected, text))
+
     def test_hard_values(self):
         cases = []
         for event_id in (3024, 2003, 8001, 8002, 8014, 5002):
@@ -376,12 +401,13 @@ class ServerRecords(unittest.TestCase):
         self.assert_same(cases)
 
     def test_samples(self):
-        """The two files of samples are about the same traffic."""
-        for name, lines, others in (("detection-traffic.xml", "detection-traffic.jsonl", ()), ("basic-events.xml", "basic-lines.jsonl", (1000, 5002, 8004))):
+        """The two files of each pair are about the same traffic."""
+        for name, lines, others in (("detection-traffic.xml", "detection-traffic.jsonl", ()), ("basic-events.xml", "basic-lines.jsonl", (1000, 5002, 8004)),
+                                    ("security-alerts.xml", "security-alerts.jsonl", ())):
             columns = [c for c in VALUES if c not in self.OTHER] + ["Computer", "EventID", "EventLevelName", "Activity"]
             events, records = ([[r[c] for c in columns] for r in found if r["EventID"] not in others]  # Those have other values in the two files.
                                for found in (self.read(sample_events(name)[0]), self.read(records=sample_records(lines))))
-            self.assertGreater(len(events), 20)
+            self.assertGreater(len(events), 10)
             self.assertEqual(records, events)
 
     def test_admin_changes(self):

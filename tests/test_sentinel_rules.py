@@ -120,8 +120,10 @@ class RuleFiles(unittest.TestCase):
                 if correlation:
                     self.assertIn("let Window = %s;" % correlation["timespan"], query)
                     self.assertIn("let Threshold = %d;" % correlation["condition"]["gte"], query)
-                    self.assertIn("    by WindowStart, %s\n" % ", ".join(correlation["group-by"]), query)
-                    counted = correlation["condition"].get("field")
+                    # "Name" is the user name in lower case.
+                    self.assertIn("| extend Name = tolower(User)\n", query)
+                    self.assertIn("    by WindowStart, %s\n" % ", ".join(correlation["group-by"]).replace("User", "Name"), query)
+                    counted = correlation["condition"].get("field", "").replace("User", "Name")
                     self.assertIn(" = count_distinct(%s),\n" % counted if counted else " = count(),\n    SeenBefore", query)
                     self.assertTrue(rule["description"].count(str(correlation["condition"]["gte"])) == 1)
 
@@ -134,6 +136,20 @@ class RuleFiles(unittest.TestCase):
                        {"filter_x": {"Detail|endswith": "x"}}, {"filter_x": {"Detail": "a*"}}, {"filter_x": {"Detail": ["a", "b"]}},
                        {"filter_x": {"Detail": "a", "User": "b"}}, {"filter_x": {"Detail": None}}, {"filter_x": {"Detail": ""}},
                        {"filter_x": {"Detail": 21}}, {"filter_x": {"Detail": [21, 22]}}, {"filter_x": [{"Detail": "a"}]}, {"filter_x": {}}):
+            with self.subTest(change), self.assertRaises(SystemExit):
+                convert({**good, **change})
+
+    def test_a_count_that_cannot_be_converted_is_an_error(self):
+        """The query counts the events of an account in fixed windows. For anything else it would count something wrong."""
+        events, settings = {"title": "Events", "detection": {"selection": {"EventID": 2003}, "condition": "selection"}}, {"every": "5m", "total": "FailedLogins", "add": {}}
+        good = {"type": "event_count", "rules": ["events"], "group-by": ["ClientIP", "User"], "timespan": "5m", "condition": {"gte": 10}}
+        convert = lambda correlation: build_analytics_rules.count_query({"title": "A rule", "correlation": correlation}, settings, {"events": events})  # noqa: E731
+        self.assertIn("    by WindowStart, ClientIP, Name\n", convert(good)[0])
+        distinct = {"type": "value_count", "group-by": ["ClientIP"], "condition": {"gte": 5, "field": "User"}}
+        self.assertIn(" = count_distinct(Name),\n", convert({**good, **distinct})[0])
+        for change in ({"group-by": ["ClientIP"]}, {**distinct, "condition": {"gte": 5, "field": "Path"}},  # No account in it.
+                       {"timespan": "1d"}, {"timespan": "13h"}, {"timespan": "30s"}, {"condition": {"gt": 10}}, {"condition": {"gte": 10, "field": "User"}},
+                       {"type": "value_count"}, {"type": "temporal"}, {"rules": ["events", "events"]}, {"aliases": {}}):
             with self.subTest(change), self.assertRaises(SystemExit):
                 convert({**good, **change})
 
@@ -240,11 +256,42 @@ class Detections(unittest.TestCase):
                 found = [[alert[key] for key in by] for _, alert in run(rule, hidden, first)]
                 self.assertEqual(found, [[hash_of(kinds[key], plain[key]) for key in by]] if mode == "hash" else [], (sigma["title"], mode))
 
+    def test_upper_and_lower_case_do_not_matter(self):
+        """A client can write the name of one account in many ways. The server counts them together, and gives them the same hash."""
+        def many(make, *counts):
+            names = [name for name, count in counts for _ in range(count)]
+            return [make(START + n * dt.timedelta(seconds=2), name) for n, name in enumerate(names)]
+
+        def failed(when, name):
+            return failed_login(when, user=name)
+
+        def file(event_id):
+            return lambda when, name: event(event_id, [name, "198.51.100.23", "7", "/a", "", "5", "success"], when)
+
+        anna, others = [("ANNA", 1), ("anna", 1), ("Anna", 1)], [("bob", 1), ("carol", 1), ("dave", 1), ("erin", 1)]
+        download, delete = RULES["BPFTPMassDownload"], RULES["BPFTPMassDelete"]
+        for rule, count, rows, expected in (
+                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 4)), [("anna", 10)]),
+                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 3), ("bob", 5)), []),
+                # An alert about an address has a list of accounts: as many as it counts.
+                (SPRAY, "AccountCount", many(failed, *anna, *others), [(["anna", "bob", "carol", "dave", "erin"], 5)]),
+                (SPRAY, "AccountCount", many(failed, *anna, *others[:3]), []),
+                (download, "Downloads", many(file(3012), ("CONTOSO\\Anna", 60), ("contoso\\anna", 40)), [("contoso\\anna", 100)]),
+                (delete, "DeletedFiles", many(file(3021), ("ANNA", 20), ("anna", 30)), [("anna", 50)])):
+            with self.subTest(rule["name"], expected=expected):
+                alerts = [alert for _, alert in run(rule, rows)]
+                self.assertEqual([(alert["User"].lower() if "User" in alert else sorted(alert["Accounts"].split(", ")), alert[count]) for alert in alerts], expected)
+                self.assertFalse([alert for alert in alerts if "Name" in alert])
+
     def test_a_ban_with_a_hidden_address(self):
         """Nothing of its text is left: not the address, and not the mark that says whether the address is banned or allowed."""
         for mark in "-!+":
             values = hide(4015, ["", "", "", "", "BAN-IP: [%s203.0.113.50] was added to the ban-ip-list." % mark, "", ""], ip="hash")
             self.assertEqual([alert["ClientIP"] for _, alert in run(RULES["BPFTPAddressBanned"], [event(4015, values)])], [""], mark)
+            # When the server sends its log itself, a ban has the hash of its address, and an address that is allowed has none.
+            digits = "" if mark == "+" else hash_of("ip", "203.0.113.50")
+            row = {**record(4015, values), "data": {"banned_address_hash": digits.removeprefix("hash:"), "banned_by": "server"} if digits else {}}
+            self.assertEqual([alert["ClientIP"] for _, alert in run(RULES["BPFTPAddressBanned"], [row])], [digits], mark)
 
     def test_single_event_rules(self):
         rows = sample_events("basic-events.xml")[0]

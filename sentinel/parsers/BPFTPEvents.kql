@@ -162,14 +162,19 @@ let FromServer = () {
         IsAlert = event_id in (8011, 8012, 8013, 8014, 8015, 8016, 8017, 8018),
         Account = tostring(data.account),
         AccountHash = tostring(data.account_hash),
-        NewPath = Shown(target_path, tostring(data.target_path_hash))
+        NewPath = Shown(target_path, tostring(data.target_path_hash)),
+        Client = Shown(client_ip, tostring(data.client_ip_hash)),
+        // The address of a new entry in the ban list (4015). An administrator's entry can be for many addresses, for example "192.0.2.*". Those are left out.
+        Banned = Shown(
+            extract(@'^(\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+)$', 1, tostring(data.banned_address)),
+            tostring(data.banned_address_hash))
     | project
         TimeGenerated,
         Computer = computer,
         EventID = event_id,
         EventLevelName = case(level == 'error', 'Error', level == 'warning', 'Warning', 'Information'),
         User = iff(IsAdmin, Shown(tostring(data.admin_user), tostring(data.admin_user_hash)), Shown(user, tostring(data.user_hash))),
-        ClientIP = Shown(client_ip, tostring(data.client_ip_hash)),
+        ClientIP = iff(isempty(Client), Banned, Client),
         SessionID = session,
         FilePath = strcat(Shown(path, tostring(data.path_hash)), iff(isempty(NewPath), '', ' -> '), NewPath),
         Detail = case(
