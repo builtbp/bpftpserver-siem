@@ -122,6 +122,7 @@ HEADER = """\
 LOOK_BACK = "1d"
 SEVERITY = {"informational": "Informational", "low": "Low", "medium": "Medium", "high": "High", "critical": "High"}
 COLUMNS = {"Path": "FilePath"}  # Sigma field -> BPFTPEvents column, where the two differ.
+ANY_CASE = {"User": "Name"}  # Column -> the one with the same text in lower case, in a rule that counts.
 UNLIKE = {"": "!~", "contains": "!contains"}  # Sigma modifier of an exception -> KQL operator. All ignore case.
 PROPER_NAMES = {"BulletProof", "FTP", "Server", "FTPS", "SFTP"}
 ENTITIES = (("Account", "FullName", "User"), ("IP", "Address", "ClientIP"), ("Host", "FullName", "Computer"))
@@ -166,12 +167,14 @@ BPFTPEvents
 // Fixed windows, as in the Sigma rule. Leave out a window that began before the look-back.
 | extend WindowStart = bin(TimeGenerated, Window)
 | where WindowStart >= ago(LookBack)
+// Upper and lower case do not matter in the name of an account.
+| extend Name = tolower(User)
 | summarize
     {columns}
     by WindowStart, {by}
 // One alert for each window: in the run where the count reaches the threshold.
 | where {total} >= Threshold and SeenBefore < Threshold
-| project-away SeenBefore
+| project-away {away}
 {cut}"""
 CUT = """\
 // Sentinel drops a detail that does not fit into 2 KB, and a client can send very long names. So cut them.
@@ -236,18 +239,23 @@ def count_query(rule, settings, named):
     if not re.fullmatch(r"\d+[mh]", window) or int(window[:-1]) * {"m": 1, "h": 60}[window[-1]] > 12 * 60:
         stop(rule, "the window %s is not in minutes or hours, or too long for a look-back of %s" % (window, LOOK_BACK))
     by = [COLUMNS.get(name, name) for name in correlation["group-by"]]
+    if "User" not in [*by, field]:
+        stop(rule, "the query for a rule that counts expects an account in it")
     if field:
         field = COLUMNS.get(field, field)
-        columns = {total: "count_distinct(%s)" % field, "SeenBefore": "count_distinctif(%s, KnownTime <= ago(Frequency))" % field}
+        counted = ANY_CASE.get(field, field)
+        columns = {total: "count_distinct(%s)" % counted, "SeenBefore": "count_distinctif(%s, KnownTime <= ago(Frequency))" % counted}
     else:
         columns = {total: "count()", "SeenBefore": "countif(KnownTime <= ago(Frequency))"}
-    columns.update({"StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)"}, **settings["add"], Servers="make_set(Computer, 20)")
+    columns.update({"StartTime": "min(TimeGenerated)", "EndTime": "max(TimeGenerated)"}, **{name: "take_any(%s)" % name for name in by if name in ANY_CASE},
+                   **settings["add"], Servers="make_set(Computer, 20)")
     cut = settings.get("cut", {})
     query = COUNT_QUERY.format(
         every=settings["every"], look_back=LOOK_BACK, window=window, threshold=threshold,
         events=events_filter(named[correlation["rules"][0]]),
         filled=" and ".join("isnotempty(%s)" % name for name in by + [field] * bool(field)),
-        columns=as_list(columns), by=", ".join(by), total=total, cut=CUT % as_list(cut) if cut else "")
+        columns=as_list(columns), by=", ".join(ANY_CASE.get(name, name) for name in by), total=total,
+        away=", ".join(["SeenBefore", *(ANY_CASE[name] for name in by if name in ANY_CASE)]), cut=CUT % as_list(cut) if cut else "")
     return query, ["WindowStart", *by, *columns, *cut]
 
 

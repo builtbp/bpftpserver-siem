@@ -120,8 +120,10 @@ class RuleFiles(unittest.TestCase):
                 if correlation:
                     self.assertIn("let Window = %s;" % correlation["timespan"], query)
                     self.assertIn("let Threshold = %d;" % correlation["condition"]["gte"], query)
-                    self.assertIn("    by WindowStart, %s\n" % ", ".join(correlation["group-by"]), query)
-                    counted = correlation["condition"].get("field")
+                    # "Name" is the user name in lower case.
+                    self.assertIn("| extend Name = tolower(User)\n", query)
+                    self.assertIn("    by WindowStart, %s\n" % ", ".join(correlation["group-by"]).replace("User", "Name"), query)
+                    counted = correlation["condition"].get("field", "").replace("User", "Name")
                     self.assertIn(" = count_distinct(%s),\n" % counted if counted else " = count(),\n    SeenBefore", query)
                     self.assertTrue(rule["description"].count(str(correlation["condition"]["gte"])) == 1)
 
@@ -239,6 +241,34 @@ class Detections(unittest.TestCase):
                 hidden = [{**event(i, hide(i, v, mode, mode, mode), r["TimeGenerated"]), "Computer": r["Computer"]} for r, (i, v) in zip(rows, values)]
                 found = [[alert[key] for key in by] for _, alert in run(rule, hidden, first)]
                 self.assertEqual(found, [[hash_of(kinds[key], plain[key]) for key in by]] if mode == "hash" else [], (sigma["title"], mode))
+
+    def test_upper_and_lower_case_do_not_matter(self):
+        """A client can write the name of one account in many ways. The server counts them together, and gives them the same hash."""
+        def many(make, *counts):
+            names = [name for name, count in counts for _ in range(count)]
+            return [make(START + n * dt.timedelta(seconds=2), name) for n, name in enumerate(names)]
+
+        def failed(when, name):
+            return failed_login(when, user=name)
+
+        def file(event_id):
+            return lambda when, name: event(event_id, [name, "198.51.100.23", "7", "/a", "", "5", "success"], when)
+
+        anna, others = [("ANNA", 1), ("anna", 1), ("Anna", 1)], [("bob", 1), ("carol", 1), ("dave", 1), ("erin", 1)]
+        download, delete = RULES["BPFTPMassDownload"], RULES["BPFTPMassDelete"]
+        for rule, count, rows, expected in (
+                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 4)), 10),
+                (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 3), ("bob", 5)), None),
+                (SPRAY, "AccountCount", many(failed, *anna, *others), 5),
+                (SPRAY, "AccountCount", many(failed, *anna, *others[:3]), None),
+                (download, "Downloads", many(file(3012), ("CONTOSO\\Anna", 60), ("contoso\\anna", 40)), 100),
+                (delete, "DeletedFiles", many(file(3021), ("ANNA", 20), ("anna", 30)), 50)):
+            with self.subTest(rule["name"], expected=expected):
+                alerts = [alert for _, alert in run(rule, rows)]
+                self.assertEqual([alert[count] for alert in alerts], [expected] if expected else [])
+                for alert in alerts:
+                    self.assertNotIn("Name", alert)
+                    self.assertIn(alert.get("User", "anna").lower().removeprefix("contoso\\"), "anna")
 
     def test_a_ban_with_a_hidden_address(self):
         """Nothing of its text is left: not the address, and not the mark that says whether the address is banned or allowed."""

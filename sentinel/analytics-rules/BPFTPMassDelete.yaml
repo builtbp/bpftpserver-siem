@@ -31,18 +31,21 @@ query: |
   // Fixed windows, as in the Sigma rule. Leave out a window that began before the look-back.
   | extend WindowStart = bin(TimeGenerated, Window)
   | where WindowStart >= ago(LookBack)
+  // Upper and lower case do not matter in the name of an account.
+  | extend Name = tolower(User)
   | summarize
       DeletedFiles = count(),
       SeenBefore = countif(KnownTime <= ago(Frequency)),
       StartTime = min(TimeGenerated),
       EndTime = max(TimeGenerated),
+      User = take_any(User),
       ClientIP = take_any(ClientIP),
       Addresses = make_set(ClientIP, 20),
       Servers = make_set(Computer, 20)
-      by WindowStart, User
+      by WindowStart, Name
   // One alert for each window: in the run where the count reaches the threshold.
   | where DeletedFiles >= Threshold and SeenBefore < Threshold
-  | project-away SeenBefore
+  | project-away SeenBefore, Name
 entityMappings:
   - entityType: Account
     fieldMappings:
