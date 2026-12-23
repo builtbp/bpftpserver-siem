@@ -8,7 +8,7 @@ filebeat.inputs:
     host: "0.0.0.0:6514"
     ssl:
       certificate: /etc/filebeat/syslog.crt
-      key: /etc/filebeat/syslog.key
+      key: /etc/filebeat/syslog.key  # only root can read it, and the service runs as root
     # The server writes the length of each message in front of it (octet counting).
     framing: rfc6587
     max_message_size: 64KiB
@@ -17,6 +17,7 @@ filebeat.inputs:
     # The message has the name of the FTP server. Without this, host.name is the machine that Filebeat runs on.
     publisher_pipeline.disable_host: true
     processors:
+      # A message that is not in this form is sent too, with the reason in error.message.
       - syslog:
           field: message
           format: rfc5424

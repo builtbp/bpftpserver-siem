@@ -410,7 +410,7 @@ def syslog_value(text, limit=None):
 def syslog_message(line, limit=TCP_LIMIT, computer=COMPUTER):
     """A line of the JSON Lines log as the message that the server sends for the same event."""
     when = dt.datetime.fromisoformat(line["time"].replace("Z", "+00:00")).astimezone(ZONE)
-    client = bool(line["session"])
+    client = bool(line["session"]) or line["event_id"] == 2003  # an SFTP client that fails to log in has no session yet
     data = [(name, value, isinstance(value, int)) for name, value in line.get("data", {}).items()]
     # name, value, and whether it keeps its length in a message that would be too long
     values = [("action", line["action"], False), ("event_id", line["event_id"] or "", True), ("category", line["category"], True),

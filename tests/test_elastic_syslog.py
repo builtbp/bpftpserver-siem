@@ -72,7 +72,8 @@ class ElasticSyslog(unittest.TestCase):
             self.assertEqual(len(messages), len(texts))
             for message, text in zip(messages, texts):
                 wanted = elastic_json.document(text, KINDS)
-                if "bpftpserver.session" not in wanted:  # then a message does not have these two
+                # An event of the server itself has no client, and its message does not have these two.
+                if "bpftpserver.session" not in wanted and wanted.get("event.action") != "FTPClient_LoginFailed":
                     del wanted["bpftpserver.logged_in"], wanted["bpftpserver.anonymous"]
                 found = elastic_syslog.document(message, KINDS)
                 self.assertEqual({name: value for name, value in found.items() if not name.startswith(("log.syslog.", "host."))}, wanted)
