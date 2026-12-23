@@ -113,7 +113,7 @@ If the server cannot send later, it cannot tell you here. It says so in its othe
 
 Several servers can use the same rule and the same app. With an app for each server, you can lock out one of them without the others.
 
-The table gets the events only. The server also sends other lines of its log, such as the commands of a client. The rule leaves those out, so the server can count more records than you find in the table. What is different from the events that the agent collects is in the [notes on the parsers](parsers/README.md#events-that-the-server-sent-itself).
+The table gets the events only. On the page of the server, leave **Also send the lines without an event ID** off. The rule leaves such lines out, for example the commands of a client, so they would only use your connection. What is different from the events that the agent collects is in the [notes on the parsers](parsers/README.md#events-that-the-server-sent-itself).
 
 ## Deploy again
 
