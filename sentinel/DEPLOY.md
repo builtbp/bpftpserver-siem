@@ -110,7 +110,7 @@ You can deploy again at any time, for example to get a newer version of these fi
 - It switches all its rules on, or all off with `enableRules=false`. Afterwards, switch off the ones you do not want.
 - Enter your working hours again. Without a time zone, the template leaves the rule about admin changes as it is.
 - Enter `logShipping=true` again if you use it. Without it, the template leaves the table, its data collection rule and its parsers as they are. Either way, the address, the ID and the role of the app stay the same, so nothing changes for the server.
-- It restarts the schedule of all rules, also of those that did not change. An alert from the minutes around the deployment can then come twice, or not at all.
+- It restarts the schedule of all rules, also of those that did not change. An alert from the minutes around the deployment can then come twice, or not at all. The two rules that run once an hour can repeat an alert of the last hour.
 - Do not delete a rule that you do not want. Switch it off. Microsoft Sentinel can [refuse the ID of a deleted rule](https://techcommunity.microsoft.com/discussions/microsoftsentinel/issue-while-deploying-sentienl-rules/4278369) for days or longer, and then the next deployment fails.
 
 ## What was tested
