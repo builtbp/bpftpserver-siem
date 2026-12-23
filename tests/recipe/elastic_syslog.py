@@ -37,10 +37,14 @@ def utc(when):
     return datetime.datetime.fromisoformat(when).astimezone(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def sample_lines():
+    """The samples of the JSON Lines log that have every value in "data"."""
+    return [json.loads(text) for name in ("basic-lines", "security-alerts") for text in elastic_json.lines_of(REPO / "samples/json-log", name + ".jsonl")]
+
+
 def as_line(element, message, when):
     """The line of the JSON Lines log with these values. The numbers in "data" have the type that the samples of that log show."""
-    samples = [json.loads(text)["data"] for text in elastic_json.lines_of(REPO / "samples/json-log", "basic-lines.jsonl")]
-    types = {name: type(value) for data in samples for name, value in data.items()}
+    types = {name: type(value) for line in sample_lines() for name, value in line["data"].items()}
     line = {**JSON_LINE, "logged_in": "", "anonymous": "", "data": {}, "time": when, "message": message}
     for name, value in VALUE.findall(element):
         value = re.sub(r"\\(.)", r"\1", value)

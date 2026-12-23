@@ -62,7 +62,8 @@ class SplunkSyslog(unittest.TestCase):
         # bytes has that name in the message. Only the events that the server sends itself have a record ID.
         self.assertEqual(same - names(SYSLOG), {"bytes", "bpftp_record_id"})
         self.assertEqual(names(SYSLOG) - same, {"message"})
-        for log, lines in ("basic-messages.log", "basic-lines.jsonl"), ("detection-traffic.log", "detection-traffic.jsonl"):
+        for log, lines in (("basic-messages.log", "basic-lines.jsonl"), ("detection-traffic.log", "detection-traffic.jsonl"),
+                           ("security-alerts.log", "security-alerts.jsonl")):
             texts = lines_of(ROOT / "samples" / "json-log", lines)
             self.assertEqual(len(messages(log)), len(texts))
             for message, text in zip(messages(log), texts):

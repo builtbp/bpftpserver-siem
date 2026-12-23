@@ -1,5 +1,5 @@
 BulletProof FTP Server Add-on
-Version 0.7.0
+Version 0.8.0
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
@@ -127,6 +127,12 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.8.0
+  - The alerts that the server raises itself (events 8011 to 8018), with an
+    event type of their own, bpftp_security_alert.
+  - Who is banned, and by whom, for event 4015 of the JSON Lines log and
+    syslog: bpftp_banned_address and bpftp_banned_by.
 
 0.7.0
   - The events that the server sends to Splunk itself, over HTTPS. A new field

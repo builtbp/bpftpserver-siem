@@ -85,6 +85,13 @@ FROM winlogbeat-*
 | RENAME winlog.event_data.Output AS output, winlog.event_data.Lost AS lost, winlog.event_data.Detail AS detail
 | SORT @timestamp DESC
 
+// Security alerts that the server raised itself (8011 to 8017), and its test alert (8018)
+FROM winlogbeat-*
+| WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code RLIKE "801[1-8]"
+| KEEP @timestamp, event.code, winlog.event_data.User, winlog.event_data.ClientIP, winlog.event_data.Detail
+| RENAME winlog.event_data.User AS user, winlog.event_data.ClientIP AS client_ip, winlog.event_data.Detail AS detail
+| SORT @timestamp DESC
+
 // Servers without a heartbeat for 15 minutes (8004). Normally there is one every 5 minutes. Use a range of a day or more
 FROM winlogbeat-*
 | WHERE winlog.provider_name == "BulletProof FTP Server" AND event.code == "8004"

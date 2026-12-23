@@ -54,7 +54,7 @@ def script_values(name):
 
 
 def event_kinds():
-    """{Event ID: its category and type}"""
+    """{Event ID: its category and type, and its kind if it is no plain event}"""
     return script_values("events")
 
 
@@ -96,7 +96,7 @@ def document(text, kinds):
     kind = kinds.get(str(code), {})
     if code:
         found["event.code"] = str(code)
-    found.update({"event." + name: kind[name] for name in ("category", "type") if name in kind})
+    found.update({"event." + name: kind[name] for name in ("kind", "category", "type") if name in kind})
     if line["result"]:
         found["event.outcome"] = "success" if line["result"] == "success" else "failure"
     if line["protocol"]:
@@ -183,7 +183,7 @@ def compare(report, wanted, found, computer, added=ADDED):
     for text in list((right - left).elements())[:3]:
         print("      there and not expected: %s" % text)
 
-    events = [as_event(item, computer) for item in wanted if item["event.kind"] == "event"]
+    events = [as_event(item, computer) for item in wanted if item["event.kind"] != "pipeline_error"]
     searches, detections = elastic.expected(events)
     actions = collections.Counter((item.get("event.code"), item.get("event.action")) for item in wanted)
     searches["Event IDs"] = [(count,) + key for key, count in actions.items()]

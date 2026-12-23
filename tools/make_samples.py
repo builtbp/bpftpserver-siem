@@ -13,6 +13,8 @@ and a Splunk forwarder (renderXml = true) render them, one event per line. The v
     User, Machine, Origin, Program, Page, Setting, Action, OldValue, NewValue
   Log outputs (8002 to 8005, in builds later than that beta):
     Detail, Output, State, Written, Waiting, Dropped, Lost, DurationSeconds, Reason, Version
+  Security alerts (8011 to 8018, in builds later than that beta):
+    User, ClientIP, Detail, Count, Minutes, Bytes, SinceLast, HeldAlerts
   Messages (0, 1000, 5002, 6010, 6011):
     Message
 
@@ -49,13 +51,15 @@ ACTIVITY = ["User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"
 LOGIN_FAILED = ["User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result"]
 ADMIN_CHANGE = ["User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue"]
 LOG_OUTPUT = ["Detail", "Output", "State", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Reason", "Version"]
+SECURITY_ALERT = ["User", "ClientIP", "Detail", "Count", "Minutes", "Bytes", "SinceLast", "HeldAlerts"]
+ALERTS = range(8011, 8019)
 MESSAGE = ["Message"]
 NAMES = {0: MESSAGE, 1000: MESSAGE, 5002: MESSAGE, 6010: MESSAGE, 6011: MESSAGE, 2003: LOGIN_FAILED, 8001: ADMIN_CHANGE,
-         8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT, 8005: LOG_OUTPUT}
+         8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT, 8005: LOG_OUTPUT, **dict.fromkeys(ALERTS, SECURITY_ALERT)}
 
 # Event ID -> level (2 error, 3 warning, 4 information), category, version. The rest follow from the ID.
 KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (3, 3, 0), 6010: (3, 6, 0), 6011: (4, 6, 1),
-        8001: (4, 9, 0), 8002: (3, 8, 0), 8003: (4, 8, 0), 8004: (4, 8, 0), 8005: (3, 8, 0)}
+        8001: (4, 9, 0), 8002: (3, 8, 0), 8003: (4, 8, 0), 8004: (4, 8, 0), 8005: (3, 8, 0), **dict.fromkeys(ALERTS, (3, 9, 0))}
 KIND_BY_THOUSAND = {2: (4, 2, 0), 3: (4, 3, 0), 4: (3, 4, 0), 5: (2, 5, 0), 6: (2, 6, 0)}
 
 
@@ -186,8 +190,36 @@ def attack_rows():
     return rows
 
 
-def attack_set():
-    return [event_xml(200000 + i, when, event_id, values) for i, (when, event_id, values) in enumerate(attack_rows())]
+def alert_rows():
+    """The alerts that the server raises itself for this traffic, and one or more of each other kind."""
+    rows = []
+
+    def add(minutes, seconds, event_id, detail, user="", ip="", count="", within="", size="", since="", held=""):
+        rows.append((START + dt.timedelta(hours=1, minutes=minutes, seconds=seconds), event_id, [user, ip, detail, count, within, size, since, held]))
+
+    admin = "EXAMPLE\\administrator"
+    guessed = "Brute force: 10 failed logins for account [admin] from 203.0.113.50 in 5 minutes."
+    add(1, 31, 8011, guessed, "admin", "203.0.113.50", "10", "5")
+    add(7, 1, 8012, "Password spray: failed logins for 5 different accounts from 203.0.113.51 in 10 minutes, the last one for account [heidi].",
+        "heidi", "203.0.113.51", "5", "10")
+    rows.append((START + dt.timedelta(hours=1, minutes=8, seconds=30), 4015,
+                 ["", "", "", "", "BAN-IP: [-203.0.113.51] was added to the ban-ip-list.", "", ""]))
+    add(8, 31, 8013, "Address banned: the server has banned 203.0.113.51.", ip="203.0.113.51")
+    add(16, 58, 8014, "Mass download: account [svc-export] downloaded 100 files (2.3 MB) in 10 minutes, the last one to 198.51.100.60.",
+        "svc-export", "198.51.100.60", "100", "10", "2457600")
+    add(22, 28, 8015, "Mass delete: account [temp-contractor] deleted 50 files and folders in 10 minutes, the last one from 198.51.100.61.",
+        "temp-contractor", "198.51.100.61", "50", "10")
+    add(25, 0, 8016, "Admin change outside working hours: [%s] changed a setting or an account on Sunday at 10:25." % admin, admin)
+    add(26, 0, 8017, "Failed handshakes: 20 failed TLS or SSH handshakes from 198.51.100.90 in 5 minutes.", ip="198.51.100.90", count="20", within="5")
+    # The same again after the quiet time of 15 minutes, and the alerts that were too many.
+    add(27, 0, 8011, guessed + " That makes 41 failed logins since the last alert.", "admin", "203.0.113.50", "10", "5", since="41")
+    add(35, 0, 8011, "Brute force: there were 3 more alerts in the last 10 minutes, for [judy], [mallory], [root].", within="10", held="3")
+    add(40, 0, 8018, "Test alert: [%s] has sent it from the alerts page of the server. No rule has raised it." % admin, admin)
+    return rows
+
+
+def xml_set(first, rows):
+    return [event_xml(first + i, when, event_id, values) for i, (when, event_id, values) in enumerate(rows)]
 
 
 # The JSON Lines log ------------------------------------------------------------------------------
@@ -204,6 +236,8 @@ ACTION = {
     3022: "RenameDst_Allow", 3023: "MKDIR_Allow", 3024: "CHDIR_Allow", 4003: "Delete_Deny", 4011: "FTPClient_BannedIP",
     4015: "BANIP_AddedToList", 6001: "FTPS_HandshakeFailed", 6002: "SFTP_Error",
     8002: "LOG_OUTPUT_FAILED", 8003: "LOG_OUTPUT_RECOVERED", 8004: "LOG_HEARTBEAT", 8005: "LOG_OUTPUT_REFUSED",
+    8011: "ALERT_BRUTE_FORCE", 8012: "ALERT_PASSWORD_SPRAY", 8013: "ALERT_ADDRESS_BANNED", 8014: "ALERT_MASS_DOWNLOAD",
+    8015: "ALERT_MASS_DELETE", 8016: "ALERT_ADMIN_CHANGE", 8017: "ALERT_FAILED_HANDSHAKES", 8018: "ALERT_TEST",
 }
 CATEGORY = {2: "session", 3: "file", 4: "access", 6: "secure"}
 LEVEL = {2: "error", 3: "warning", 4: "info"}
@@ -236,6 +270,8 @@ def json_event(when, event_id, values):
         return json_line(when, action="CERT_RELOADED", event_id=6011, category="secure", result="success", message="FTPS-INFO: " + values[0])
     if event_id == 8001:
         return admin_line(when, values)
+    if event_id in ALERTS:
+        return alert_line(when, event_id, values)
     if event_id // 1000 == 8:
         return output_line(when, event_id, values)
     value = dict(zip(NAMES.get(event_id, ACTIVITY), values))
@@ -257,6 +293,9 @@ def json_event(when, event_id, values):
         line.update(bytes=int(value["Bytes"]), duration_ms=15 + int(value["Bytes"]) // 1000)
     if event_id == 2003:
         line.update(auth_method=value["Method"], reason=value["Detail"], message="LOGIN-ERROR: " + value["Detail"])
+    banned = event_id == 4015 and re.search(r"\[[-!](.+?)\]", value["Detail"])
+    if banned:  # Windows has the address only in the text, and not who did it
+        line["data"] = {"banned_address": banned.group(1), "banned_by": "server"}
     return json_line(when, **line)
 
 
@@ -296,6 +335,14 @@ def output_line(when, event_id, values):
     return json_line(when, action=ACTION[event_id], event_id=event_id, category="internal", level="warning" if failed else "info",
                      result={8002: "failure", 8003: "success", 8005: "failure"}.get(event_id, ""), reason=value["Reason"],
                      message=("ERROR: " if failed else "INFO: ") + value["Detail"], data=data)
+
+
+def alert_line(when, event_id, values):
+    value = dict(zip(SECURITY_ALERT, values))
+    names = {"HeldAlerts": "held_alerts", "Count": "count", "Minutes": "minutes", "Bytes": "total_bytes", "SinceLast": "since_last"}
+    return json_line(when, action=ACTION[event_id], event_id=event_id, category="audit", level="warning", user=value["User"],
+                     client_ip=value["ClientIP"], message="SECURITY ALERT: " + value["Detail"],
+                     data={name: int(value[title]) for title, name in names.items() if value[title]})
 
 
 def basic_lines():
@@ -373,6 +420,11 @@ def odd_values():
          "data": {"admin_user_hash": "00112233445566778899aabbccddeeff", "machine": "FTP01", "origin": "local console", "program": "admin API",
                   "api_user_hash": "da881843ac447a1d1f61efda2637f345", "api_from_hash": "e92fa3675eab251ea92c1b32ccf7d4fe",
                   "page": "User accounts", "account_hash": "ffeeddccbbaa99887766554433221100", "setting": "HomeDir", "change": "changed"}},
+        {"action": "BANIP_AddedToList", "event_id": 4015, "category": "access", "level": "warning",
+         "message": "BANIP_AddedToList: details left out by the privacy setting",
+         "data": {"banned_address_hash": "e92fa3675eab251ea92c1b32ccf7d4fe", "banned_by": "server"}},
+        {"action": "ALERT_BRUTE_FORCE", "event_id": 8011, "category": "audit", "level": "warning",
+         "message": "ALERT_BRUTE_FORCE: details left out by the privacy setting", "data": {"count": 10, "minutes": 5, **hidden}},
         {"action": "A_Later_Action", "event_id": 4999, "category": "access", "data": {"a_later_name": 5}, "a_later_value": "kept"},
     ]
 
@@ -463,13 +515,16 @@ def odd_messages():
 FILES = {
     "eventlog/basic-events.xml": basic_set,
     "eventlog/basic-events-without-names.xml": lambda: basic_set(named=False),
-    "eventlog/detection-traffic.xml": attack_set,
+    "eventlog/detection-traffic.xml": lambda: xml_set(200000, attack_rows()),
+    "eventlog/security-alerts.xml": lambda: xml_set(300000, alert_rows()),
     "json-log/basic-lines.jsonl": basic_lines,
     "json-log/detection-traffic.jsonl": lambda: [json_event(*row) for row in attack_rows()],
     "json-log/odd-lines.jsonl": odd_lines,
+    "json-log/security-alerts.jsonl": lambda: [json_event(*row) for row in alert_rows()],
     "syslog/basic-messages.log": lambda: syslog_set(basic_lines()),
     "syslog/detection-traffic.log": lambda: syslog_set(json_event(*row) for row in attack_rows()),
     "syslog/odd-messages.log": odd_messages,
+    "syslog/security-alerts.log": lambda: syslog_set(json_event(*row) for row in alert_rows()),
 }
 
 
