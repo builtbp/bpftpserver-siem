@@ -26,7 +26,8 @@ from test_splunk_extractions import events, fields, load_extracts
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RULES = ROOT / "sigma" / "rules"
 GENERATED = {"splunk": ROOT / "splunk" / "searches" / "detections.spl",
-             "esql": ROOT / "elastic" / "esql" / "detections.esql"}
+             "esql": ROOT / "elastic" / "esql" / "detections.esql",
+             "json-log": ROOT / "elastic" / "json-log" / "detections.esql"}
 
 # Sigma field -> extracted positional field, per the server's event contract.
 POSITION = {"User": "bpftp_p1", "ClientIP": "bpftp_p2", "SessionID": "bpftp_p3",
@@ -77,6 +78,12 @@ def event_time(ev):
     return dt.datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
 
 
+def counted(f, field):
+    """The value that a rule counts by. A failed login has the name as the client typed it, so the pipelines make it lower case."""
+    value = f.get(POSITION[field], "")
+    return value.lower() if field == "User" and f.get("bpftp_event_id") == "2003" else value
+
+
 def fired(corr, base, evs):
     """Return the set of group-by keys for which a correlation rule fires."""
     span = parse_span(corr["correlation"]["timespan"])
@@ -90,14 +97,14 @@ def fired(corr, base, evs):
         if not any(matches(rule, f) for rule in rules):
             continue
         bucket = (t - epoch) // span
-        key = tuple(f.get(POSITION[g], "") for g in group_by)
+        key = tuple(counted(f, g) for g in group_by)
         buckets[(bucket, key)].append(f)
     hits = set()
     for (_, key), fs in buckets.items():
         if ctype == "event_count":
             n = len(fs)
         elif ctype == "value_count":
-            n = len({f.get(POSITION[cond["field"]], "") for f in fs})
+            n = len({counted(f, cond["field"]) for f in fs})
         else:
             raise AssertionError("unsupported correlation type " + ctype)
         if n >= cond["gte"]:
@@ -142,16 +149,46 @@ class Detections(unittest.TestCase):
                 self.assertFalse(any(k.startswith("198.51.100.3") for k in key))
 
     def test_brute_force_needs_the_threshold(self):
-        # Drop three of the twelve attack events: 9 is below the threshold of 10.
+        # Drop six of the fifteen attack events: 9 is below the threshold of 10.
         trimmed, dropped = [], 0
         for t, f in self.evs:
-            if f.get("bpftp_p1") == "admin" and dropped < 3:
+            if f.get("bpftp_p1") == "admin" and dropped < 6:
                 dropped += 1
                 continue
             trimmed.append((t, f))
         rule = self.by_title["BulletProof FTP Server Brute Force Against One Account"]
         self.assertEqual(fired(rule, self.base, trimmed), set())
 
+    def test_a_name_in_several_spellings_is_one_account(self):
+        """No spelling alone reaches the threshold of the brute force. Four accounts in two spellings are no password spray."""
+        guesses = [(t, f) for t, f in self.evs if f.get("bpftp_p2") == "203.0.113.50"]
+        for names, expected in ((("admin", "Admin", "ADMIN"), {("203.0.113.50", "admin")}),
+                                (("dave", "Dave", "erin", "Erin", "frank", "Frank", "grace", "Grace"), set())):
+            typed = [(t, {**f, "bpftp_p1": names[i % len(names)]}) for i, (t, f) in enumerate(guesses)]
+            found = [fired(rule, self.base, typed) for rule in self.corr]
+            self.assertEqual(set().union(*found), expected)
+
+    def test_the_queries_count_failed_logins_in_lower_case(self):
+        for target, step in (("splunk", "| eval bpftp_user=lower(bpftp_user)\n| bin "),
+                             ("esql", "| eval winlog.event_data.User=to_lower(winlog.event_data.User)\n| eval timebucket="),
+                             ("json-log", "| eval user.name=to_lower(user.name)\n| eval timebucket=")):
+            self.assertEqual(generated_section(target, "bpftp_credential_attacks.yml").count(step), 2, target)
+
+    def test_a_changed_rule_counts_in_lower_case_too(self):
+        """Without the filter for SSH keys, the Event ID is the last word of its line."""
+        for pipeline, query, step in (
+                ("splunk-bpftpserver.yml", 'eventtype="bpftp_events" bpftp_event_id=2003\n\n| bin _time span=5m',
+                 "\n| eval bpftp_user=lower(bpftp_user)\n"),
+                ("elastic-winlogbeat-bpftpserver.yml", 'from * | where winlog.event_id=="2003"\n| eval timebucket=date_trunc(5minutes, @timestamp)',
+                 "\n| eval winlog.event_data.User=to_lower(winlog.event_data.User)\n"),
+                ("elastic-json-bpftpserver.yml", 'from * | where event.code=="2003"\n| eval timebucket=date_trunc(5minutes, @timestamp)',
+                 "\n| eval user.name=to_lower(user.name)\n")):
+            steps = yaml.safe_load((ROOT / "sigma/pipelines" / pipeline).read_text(encoding="utf-8"))["postprocessing"]
+            for number, count in ("2003", 1), ("2002", 0):  # after a login that worked, the event has the account's own name
+                changed = query.replace("2003", number)
+                for item in steps:
+                    changed = re.sub(item["pattern"], item["replacement"], changed)
+                self.assertEqual(changed.count(step), count, (pipeline, number))
 
 
 def generated_section(target, rule_file):

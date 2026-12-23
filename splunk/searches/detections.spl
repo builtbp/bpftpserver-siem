@@ -9,11 +9,13 @@ eventtype="bpftp_events" bpftp_event_id=4015 NOT bpftp_detail="*[+*"
 ``` BulletProof FTP Server Brute Force Against One Account; BulletProof FTP Server Password Spray (rules/bpftp_credential_attacks.yml) ```
 eventtype="bpftp_events" bpftp_event_id=2003 NOT bpftp_auth_method="publickey"
 | dedup bpftp_record_id keepempty=true
+| eval bpftp_user=lower(bpftp_user)
 | bin _time span=5m
 | stats count as event_count by _time bpftp_client_ip bpftp_user
 | search event_count >= 10
 eventtype="bpftp_events" bpftp_event_id=2003 NOT bpftp_auth_method="publickey"
 | dedup bpftp_record_id keepempty=true
+| eval bpftp_user=lower(bpftp_user)
 | bin _time span=10m
 | stats dc(bpftp_user) as value_count by _time bpftp_client_ip
 | search value_count >= 5

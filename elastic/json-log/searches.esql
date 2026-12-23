@@ -3,6 +3,7 @@
 // tests/recipe runs every search here and compares the rows with the log.
 // Two things are left out: a 4015 whose text says [+address], which allows an address, and refused SSH
 // keys (publickey), because an SSH client usually offers all its keys before the password.
+// A failed login has the name as the client typed it. "Admin" and "admin" count as one account.
 
 // Event IDs and actions that have arrived. Many actions have no Event ID
 FROM logs-bpftpserver.log-*
@@ -19,7 +20,7 @@ FROM logs-bpftpserver.log-*
 FROM logs-bpftpserver.log-*
 | WHERE event.code == "2003" AND bpftpserver.auth_method != "publickey"
 | EVAL period = DATE_TRUNC(5 minutes, @timestamp)
-| STATS attempts = COUNT(*) BY period, source.address, user.name
+| STATS attempts = COUNT(*) BY period, source.address, user.name = TO_LOWER(user.name)
 | WHERE attempts >= 10
 | SORT period DESC
 
@@ -27,7 +28,7 @@ FROM logs-bpftpserver.log-*
 FROM logs-bpftpserver.log-*
 | WHERE event.code == "2003" AND bpftpserver.auth_method != "publickey"
 | EVAL period = DATE_TRUNC(10 minutes, @timestamp)
-| STATS accounts = COUNT_DISTINCT(user.name) BY period, source.address
+| STATS accounts = COUNT_DISTINCT(TO_LOWER(user.name)) BY period, source.address
 | WHERE accounts >= 5
 | SORT period DESC
 

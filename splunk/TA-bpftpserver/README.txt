@@ -1,5 +1,5 @@
 BulletProof FTP Server Add-on
-Version 0.8.0
+Version 0.8.1
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
@@ -85,7 +85,7 @@ Failed logins by address:
 
        index=bpftpserver eventtype=bpftp_events bpftp_event_id=2003
        | dedup bpftp_record_id keepempty=true
-       | stats count, dc(bpftp_user) as accounts by bpftp_client_ip
+       | stats count, dc(eval(lower(bpftp_user))) as accounts by bpftp_client_ip
        | sort - count
 
 Every field and more searches:
@@ -127,6 +127,10 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.8.1
+  - The dashboard counts failed logins for "admin" and "Admin" as one account. A
+    failed login has the name as the client typed it.
 
 0.8.0
   - The alerts that the server raises itself (events 8011 to 8018), with an

@@ -276,14 +276,14 @@
       "type": "ds.search",
       "name": "addresses",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | dedup bpftp_record_id keepempty=true | stats count as Failed dc(bpftp_user) as Accounts values(bpftp_protocol) as Protocol max(_time) as _time by bpftp_client_ip | sort 100 - Failed | eval \"Last one\"=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Address Failed Accounts Protocol \"Last one\""
+        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | dedup bpftp_record_id keepempty=true | stats count as Failed dc(eval(lower(bpftp_user))) as Accounts values(bpftp_protocol) as Protocol max(_time) as _time by bpftp_client_ip | sort 100 - Failed | eval \"Last one\"=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Address Failed Accounts Protocol \"Last one\""
       }
     },
     "ds_spray": {
       "type": "ds.search",
       "name": "spray",
       "options": {
-        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | dedup bpftp_record_id keepempty=true | bin _time span=10m | stats dc(bpftp_user) as Accounts by _time bpftp_client_ip | where Accounts >= 5 | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Time Address Accounts"
+        "query": "eventtype=bpftp_events bpftp_event_id=2003 NOT bpftp_auth_method=\"publickey\" | dedup bpftp_record_id keepempty=true | bin _time span=10m | stats dc(eval(lower(bpftp_user))) as Accounts by _time bpftp_client_ip | where Accounts >= 5 | sort 100 - _time | eval Time=strftime(_time, \"%Y-%m-%d %H:%M\") | rename bpftp_client_ip as Address | table Time Address Accounts"
       }
     },
     "ds_blocked": {
