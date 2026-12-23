@@ -10,7 +10,7 @@ Send BulletProof FTP Server's JSON Lines log to Splunk with a Universal Forwarde
 > - The two searches for [alerts](../README.md#alerts) are tested with Windows events and with [syslog](../syslog/).
 > - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
-Use this log, [syslog](../syslog/) or the Windows events, not two of them: most events are in all three, and a search would count them twice.
+Collect the events in one way only: from this log, [sent by the server itself](../https/), with [syslog](../syslog/), or from the [Windows events](../). A search over two of them would count most events twice.
 
 | Path | What it is | Where it goes |
 | --- | --- | --- |

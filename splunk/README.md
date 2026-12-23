@@ -17,7 +17,11 @@ Send BulletProof FTP Server's Windows events to Splunk with a Universal Forwarde
 | [`searches/detections.spl`](searches/detections.spl) | The [Sigma rules](../sigma/) as Splunk searches | Saved searches or alerts |
 | [`searches/country-and-hours.spl`](searches/country-and-hours.spl) | Two searches for [alerts](#alerts): logins from a new country, and admin changes outside working hours | Alerts |
 
-Builds later than 2027.0.0.1 BETA can also write a JSON Lines log and send syslog. To collect one of those instead, with the same field names and some more, see [`json-log/`](json-log/) and [`syslog/`](syslog/). Syslog needs nothing installed on the FTP server.
+Builds later than 2027.0.0.1 BETA can do more. Collect the events in one of these ways instead, with the same field names and some more:
+
+- [`https/`](https/): the server sends the events straight to Splunk. Nothing to install on the FTP server. It needs the Enterprise edition or the trial.
+- [`json-log/`](json-log/): a Universal Forwarder reads the server's JSON Lines log. Every edition writes this log.
+- [`syslog/`](syslog/): the server sends syslog to a collector with Linux. Nothing to install on the FTP server. It needs the Business or Enterprise edition or the trial.
 
 ## Set it up
 
@@ -76,10 +80,11 @@ The events have the source type `bpftpserver:eventlog`. The add-on sets it when 
 | `bpftp_page`, `bpftp_setting` | Admin change (8001) | Settings page, and the setting as `section/key`. For an account, `account/key`. |
 | `bpftp_change_action` | Admin change (8001) | `added`, `changed` or `removed` |
 | `bpftp_old_value`, `bpftp_new_value` | Admin change (8001) | The value before and after. A secret is `(hidden)`. |
-| `bpftp_output`, `bpftp_state` | State of a log (8002, 8003, 8004) | `text`, `json`, `eventlog` or `syslog`, and `working` or `failed` |
+| `bpftp_output`, `bpftp_state` | State of a log (8002, 8003, 8004) | `text`, `json`, `eventlog`, `syslog` or `https`, and `working` or `failed` |
 | `bpftp_written`, `bpftp_waiting`, `bpftp_dropped` | Same | Lines written, waiting and lost since the server started |
 | `bpftp_lost`, `bpftp_duration_seconds`, `bpftp_reason` | A log stopped or works again (8002, 8003) | Lines lost this time, for how long, and why |
 | `bpftp_version` | Heartbeat (8004) | The server's version |
+| `bpftp_record_id` | Events that the server sends [itself](https/) | The same for each copy of an event. The searches count it once |
 | `action` | All | Changes: `created`, `modified` or `deleted`. Others: `success`, `failure` or `blocked`, and `unknown` for an event without a result. |
 
 Event types and data models: `bpftp_authentication` (Authentication: 2002, 2003), `bpftp_file_change` (Change and Endpoint Filesystem: 3002, 3021, 3022, 3023), `bpftp_admin_change` (Change: 8001), `bpftp_file_read` (Data Access: 3012) and `bpftp_access_denied` (4001 to 4016, no data model).
@@ -89,39 +94,47 @@ Event types and data models: `bpftp_authentication` (Authentication: 2002, 2003)
 ````spl
 ``` Failed logins by address ```
 index=bpftpserver eventtype=bpftp_events bpftp_event_id=2003
+| dedup bpftp_record_id keepempty=true
 | stats count, dc(bpftp_user) as accounts, values(bpftp_protocol) as protocols by bpftp_client_ip
 | sort - count
 
 ``` Who logged in, from where ```
 index=bpftpserver eventtype=bpftp_events bpftp_event_id=2002
+| dedup bpftp_record_id keepempty=true
 | stats count, latest(_time) as last_login by bpftp_user, bpftp_client_ip
 | convert ctime(last_login)
 
 ``` Bytes downloaded by user, aborted downloads included ```
 index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (3012, 3013)
+| dedup bpftp_record_id keepempty=true
 | stats sum(bpftp_bytes) as bytes, count as files by bpftp_user
 | eval MB=round(bytes/1024/1024, 1)
 | sort - bytes
 
 ``` Everything one connection did ```
 index=bpftpserver eventtype=bpftp_events bpftp_session="[000006]"
+| dedup bpftp_record_id keepempty=true
 | sort _time
 | table _time, bpftp_event_id, bpftp_user, bpftp_path, bpftp_detail
 
 ``` Deletes and renames ```
 index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (3021, 3022)
+| dedup bpftp_record_id keepempty=true
 | table _time, bpftp_user, bpftp_client_ip, bpftp_event_id, bpftp_path
 
 ``` Bans and refused connections. A 4015 names the address only in its text: [-address] is banned, [+address] is allowed. ```
 index=bpftpserver eventtype=bpftp_access_denied bpftp_event_id>=4010
+| dedup bpftp_record_id keepempty=true
 | table _time, bpftp_event_id, bpftp_client_ip, bpftp_detail
 
 ``` Admin changes: who changed what ```
 index=bpftpserver eventtype=bpftp_admin_change
+| dedup bpftp_record_id keepempty=true
 | table _time, bpftp_admin_user, bpftp_origin, bpftp_setting, bpftp_change_action, bpftp_old_value, bpftp_new_value
 
 ``` One of the server's logs stopped or lost lines (8002), or works again (8003) ```
 index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (8002, 8003)
+| dedup bpftp_record_id keepempty=true
 | table _time, dest, bpftp_event_id, bpftp_output, bpftp_lost, bpftp_detail
 
 ``` Servers without a heartbeat for 15 minutes. Normally there is one every 5 minutes. Search a day or more ```
@@ -132,6 +145,8 @@ index=bpftpserver eventtype=bpftp_events bpftp_event_id=8004
 ````
 
 Connection numbers start again when the server restarts, so search for one within a short time range.
+
+The line with `dedup` is for a server that sends its events [itself](https/README.md#good-to-know): Splunk can get one twice. It changes nothing for events that come another way.
 
 Events 8001 to 8004 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**.
 
@@ -163,7 +178,7 @@ Both searches find everything of the last day, and Splunk suppresses what it has
 
 The search compares a login with the logins of the same account on the same server in the 14 days before. Splunk has its own list that says which country an address belongs to. What to know:
 
-- **It needs the logins.** The server does not write them to the Windows Event Log by default. Turn on **User Logged In** under **Settings > Logging > Events > Windows Event Log**. They are in the JSON Lines log and in syslog.
+- **It needs the logins.** The server does not write them to the Windows Event Log by default. Turn on **User Logged In** under **Settings > Logging > Events > Windows Event Log**. They are in the JSON Lines log, in syslog and in what the server sends itself.
 - **It is a hint, not a proof.** A person who travels or uses a VPN gives the same alert. Its row shows the new country, all countries of the account, and the addresses.
 - **Each new country gives one alert for an account.** It can come again when the account has not logged in from there for 14 days.
 - **It stays quiet when it has nothing to compare.** That is the case for the first login of an account, and for an address without a country. Private addresses have none, and neither have hidden ones. If the server sees only the address of a proxy in your network, this search cannot find anything.

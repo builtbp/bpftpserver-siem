@@ -2,12 +2,12 @@
 
 Configurations, searches and detection rules for collecting and analysing [BulletProof FTP Server](https://bpftpserver.com/) logs in Splunk, Microsoft Sentinel, Elastic and other SIEM tools.
 
-BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 BETA](https://bpftpserver.com/betas) on, it writes events to the Windows Event Log with stable event IDs and named values, so standard collectors (the Splunk Universal Forwarder, Winlogbeat, the Azure Monitor Agent) can pick them up without a custom parser. Builds after that beta can also write a JSON Lines log file and send syslog. This repository holds the files you need on the SIEM side.
+BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 BETA](https://bpftpserver.com/betas) on, it writes events to the Windows Event Log with stable event IDs and named values, so standard collectors (the Splunk Universal Forwarder, Winlogbeat, the Azure Monitor Agent) can pick them up without a custom parser. Builds after that beta can also write a JSON Lines log file, send syslog, and send their events to a collector over HTTPS. This repository holds the files you need on the SIEM side.
 
 > **Status.** Each folder says what was tested, and with which versions.
 >
-> - **Elastic:** the [recipe](elastic/) is tested from start to finish with the server build you can download, for every change (the **Elastic recipe** check). The ones for the [JSON Lines log](elastic/json-log/) and for [syslog](elastic/syslog/) are tested with made-up events.
-> - **Splunk:** the [recipe](splunk/) is tested from start to finish with the server build you can download, for every change (the **Splunk recipe** check). The ones for the [JSON Lines log](splunk/json-log/) and for [syslog](splunk/syslog/) are tested with made-up events.
+> - **Elastic:** the [recipe](elastic/) is tested from start to finish with the server build you can download, for every change (the **Elastic recipe** check). The ones for the [JSON Lines log](elastic/json-log/), for [syslog](elastic/syslog/) and for [HTTPS](elastic/https/) are tested with made-up events.
+> - **Splunk:** the [recipe](splunk/) is tested from start to finish with the server build you can download, for every change (the **Splunk recipe** check). The ones for the [JSON Lines log](splunk/json-log/), for [syslog](splunk/syslog/) and for [HTTPS](splunk/https/) are tested with made-up events.
 > - **Microsoft Sentinel:** the [template](sentinel/), with its parsers, rules and workbook, was tested with a real server and the Azure Monitor Agent, on 2026-12-22. The server was a test build, newer than the one you can download.
 > - **Sigma rules, samples and the add-on package:** checked for every change (the **Validate** check).
 
@@ -15,9 +15,9 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 
 | Folder | Contents |
 | --- | --- |
-| [`splunk/`](splunk/) | Universal Forwarder input, an add-on with field extractions, a dashboard and CIM mapping, detection and everyday searches, and searches for alerts. [For the JSON Lines log](splunk/json-log/): another forwarder input. [For syslog](splunk/syslog/): rsyslog settings and a forwarder input |
+| [`splunk/`](splunk/) | Universal Forwarder input, an add-on with field extractions, a dashboard and CIM mapping, detection and everyday searches, and searches for alerts. [For the JSON Lines log](splunk/json-log/): another forwarder input. [For syslog](splunk/syslog/): rsyslog settings and a forwarder input. [For HTTPS](splunk/https/): the server sends the events straight to Splunk |
 | [`sentinel/`](sentinel/) | Microsoft Sentinel parsers, also for ASIM, analytics rules and a workbook, and a [template](sentinel/DEPLOY.md) that installs them |
-| [`elastic/`](elastic/) | Winlogbeat settings, searches, detections and alerts in ES\|QL, a Kibana dashboard. [For the JSON Lines log](elastic/json-log/) and [for syslog](elastic/syslog/): Filebeat settings, an ingest pipeline, searches and detections |
+| [`elastic/`](elastic/) | Winlogbeat settings, searches, detections and alerts in ES\|QL, a Kibana dashboard. [For the JSON Lines log](elastic/json-log/), [for syslog](elastic/syslog/) and [for HTTPS](elastic/https/): Filebeat settings, an ingest pipeline, searches and detections |
 | [`sigma/`](sigma/) | Vendor-neutral [Sigma](https://sigmahq.io/) detection rules (brute force, password spray, mass download, mass delete, bans, license, TLS/SSH errors, a log output that stopped) and the pipelines that map them to Splunk and Elastic |
 | [`samples/`](samples/) | Synthetic events and log lines, for testing parsers and rules |
 | [`tests/`](tests/), [`tools/`](tools/) | Tests, among them the [Elastic and Splunk recipes](tests/recipe/) on new machines, and the scripts that generate samples and queries |
