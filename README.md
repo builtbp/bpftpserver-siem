@@ -15,9 +15,9 @@ BulletProof FTP Server is a Windows FTP, FTPS and SFTP server. From [2027.0.0.1 
 
 | Folder | Contents |
 | --- | --- |
-| [`splunk/`](splunk/) | Universal Forwarder input, an add-on with field extractions, a dashboard and CIM mapping, detection and everyday searches. [For the JSON Lines log](splunk/json-log/): another forwarder input. [For syslog](splunk/syslog/): rsyslog settings and a forwarder input |
+| [`splunk/`](splunk/) | Universal Forwarder input, an add-on with field extractions, a dashboard and CIM mapping, detection and everyday searches, and searches for alerts. [For the JSON Lines log](splunk/json-log/): another forwarder input. [For syslog](splunk/syslog/): rsyslog settings and a forwarder input |
 | [`sentinel/`](sentinel/) | Microsoft Sentinel parsers, also for ASIM, analytics rules and a workbook, and a [template](sentinel/DEPLOY.md) that installs them |
-| [`elastic/`](elastic/) | Winlogbeat settings, searches and detections in ES\|QL, a Kibana dashboard. [For the JSON Lines log](elastic/json-log/) and [for syslog](elastic/syslog/): Filebeat settings, an ingest pipeline, searches and detections |
+| [`elastic/`](elastic/) | Winlogbeat settings, searches, detections and alerts in ES\|QL, a Kibana dashboard. [For the JSON Lines log](elastic/json-log/) and [for syslog](elastic/syslog/): Filebeat settings, an ingest pipeline, searches and detections |
 | [`sigma/`](sigma/) | Vendor-neutral [Sigma](https://sigmahq.io/) detection rules (brute force, password spray, mass download, mass delete, bans, license, TLS/SSH errors, a log output that stopped) and the pipelines that map them to Splunk and Elastic |
 | [`samples/`](samples/) | Synthetic events and log lines, for testing parsers and rules |
 | [`tests/`](tests/), [`tools/`](tools/) | Tests, among them the [Elastic and Splunk recipes](tests/recipe/) on new machines, and the scripts that generate samples and queries |
