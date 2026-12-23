@@ -273,13 +273,14 @@ class Detections(unittest.TestCase):
         for rule, count, rows, expected in (
                 (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 4)), [("anna", 10)]),
                 (BRUTE_FORCE, "FailedLogins", many(failed, ("ANNA", 3), ("anna", 3), ("Anna", 3), ("bob", 5)), []),
-                (SPRAY, "AccountCount", many(failed, *anna, *others), [(None, 5)]),  # An alert about an address, not about an account.
+                # An alert about an address has a list of accounts: as many as it counts.
+                (SPRAY, "AccountCount", many(failed, *anna, *others), [(["anna", "bob", "carol", "dave", "erin"], 5)]),
                 (SPRAY, "AccountCount", many(failed, *anna, *others[:3]), []),
                 (download, "Downloads", many(file(3012), ("CONTOSO\\Anna", 60), ("contoso\\anna", 40)), [("contoso\\anna", 100)]),
                 (delete, "DeletedFiles", many(file(3021), ("ANNA", 20), ("anna", 30)), [("anna", 50)])):
             with self.subTest(rule["name"], expected=expected):
                 alerts = [alert for _, alert in run(rule, rows)]
-                self.assertEqual([(alert["User"].lower() if "User" in alert else None, alert[count]) for alert in alerts], expected)
+                self.assertEqual([(alert["User"].lower() if "User" in alert else sorted(alert["Accounts"].split(", ")), alert[count]) for alert in alerts], expected)
                 self.assertFalse([alert for alert in alerts if "Name" in alert])
 
     def test_a_ban_with_a_hidden_address(self):

@@ -20,7 +20,7 @@ Eight of the files are generated from the [Sigma rules](../../sigma/) by [`build
 
 Two exceptions come from the Sigma rules too. Refused SSH keys are not counted as failed logins, because an SSH client usually offers all its keys before the password. An address that somebody adds to the list to allow it is not a ban.
 
-The four rules that count do not care about upper and lower case in names: `Anna` and `ANNA` count as one account. The server's own alerts count the same way.
+The four rules that count do not care about upper and lower case in names: `Anna` and `ANNA` count as one account. The server's own alerts count the same way. An alert about a password spray lists the names in lower case.
 
 ## Logins from a new country
 

@@ -62,7 +62,8 @@ RULES = {
                        "Someone may be trying common passwords on many accounts. Several users behind one address can look the same.",
         "every": "5m",
         "total": "AccountCount",
-        "add": {"FailedLogins": "count()", "Accounts": "make_set(substring(User, 0, 100), 20)"},
+        # "Name" is "User" in lower case, so the list has one entry for each account that is counted.
+        "add": {"FailedLogins": "count()", "Accounts": "make_set(substring(Name, 0, 100), 20)"},
         "cut": {"Accounts": "substring(strcat_array(Accounts, ', '), 0, 400)"},
         "details": {"Accounts": "Accounts", "AccountCount": "AccountCount", "FailedLogins": "FailedLogins"},
         "title": "from {{ClientIP}}",
