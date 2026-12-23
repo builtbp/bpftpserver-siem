@@ -53,8 +53,8 @@ let Days = dynamic([1, 2, 3, 4, 5]);
 
 The last two rules in the table watch the logs themselves. They need a server build later than 2027.0.0.1 BETA, in the Business or Enterprise edition or in the trial. With other servers they stay quiet.
 
-- **A log output stopped.** The server writes an event when it cannot write one of its logs, and one when the log works again. You get an alert for the first, and for the second only if lines were lost. So a long outage can give two alerts, and one of less than a minute at most one. When the Windows Event Log itself fails, the first event cannot arrive. Then only the second one, or the missing heartbeats, tell you.
-- **The heartbeats stopped.** The server writes a heartbeat to the Windows Event Log every 5 minutes. When none has arrived for 30 minutes, the server is down, its events do not reach Microsoft Sentinel, or somebody turned the heartbeats off. Each silence gives one alert, also when you stop a server on purpose.
+- **A log output stopped.** The server writes an event when it cannot write one of its logs, and one when the log works again. You get an alert for the first, and for the second only if lines were lost. So a long outage can give two alerts, and one of less than a minute at most one. When the Windows Event Log itself fails, the first event cannot arrive. Then only the second one, or the missing heartbeats, tell you. A server that [sends its log itself](../parsers/README.md#events-that-the-server-sent-itself) never sends what the log says about log shipping, so there only the missing heartbeats tell you.
+- **The heartbeats stopped.** The server writes a heartbeat to the Windows Event Log every 5 minutes, and log shipping sends one of its own. When none has arrived for 30 minutes, the server is down, its events do not reach Microsoft Sentinel, or somebody turned the heartbeats off. Each silence gives one alert, also when you stop a server on purpose.
 
 You can change the 5 minutes in the server under **Settings > Logging > Log Health**. The rule finds the interval itself and waits for three of them, but at least 30 minutes:
 

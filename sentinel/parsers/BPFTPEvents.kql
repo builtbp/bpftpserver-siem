@@ -50,6 +50,8 @@ let ActivityNames = datatable(EventID: int, Activity: string) [
     8002, 'Log output stopped',
     8003, 'Log output works again',
     8004, 'Heartbeat',
+    8005, 'Log events refused',
+    8006, 'Test event',
     9001, 'Server error',
     9002, 'Unexpected exception',
     9003, 'Windows error',
@@ -69,11 +71,11 @@ let FromAgent = () {
     | where EventLog == 'Application' and Source == 'BulletProof FTP Server'
     | extend IngestionTime = ingestion_time()
     | extend Values = extract_all(@'<Data(?:\s[^>]*?)?(?:/>\s*|>)([^<]*)', EventData)
-    // Four layouts: one message, an admin change (8001), the state of a log output (8002 to 8004), and every other event.
+    // Four layouts: one message, an admin change (8001), the state of a log output (8002 to 8005), and every other event.
     | extend Layout = case(
         EventID in (0, 1000, 5002, 6010, 6011) or array_length(Values) == 1, 'message',
         EventID == 8001, 'admin',
-        EventID in (8002, 8003, 8004), 'output',
+        EventID in (8002, 8003, 8004, 8005), 'output',
         'activity')
     | extend
         User = iff(Layout in ('activity', 'admin'), Field(Values, 1), ''),
@@ -140,7 +142,7 @@ let FromServer = () {
     | summarize arg_min(IngestionTime, *) by record_id, TimeGenerated, event_id, computer
     | extend
         IsAdmin = event_id == 8001,
-        IsOutput = event_id in (8002, 8003, 8004),
+        IsOutput = event_id in (8002, 8003, 8004, 8005, 8006),
         IsMessage = event_id in (5002, 6010, 6011),
         Account = tostring(data.account),
         AccountHash = tostring(data.account_hash),

@@ -92,6 +92,9 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 | A line break or another control character in a value | Written as text, for example `\x0A` | The character itself |
 | A `%` before a digit or another `%` | With a space after it | Without the space |
 | Event 1000, for example when the server could not start | Yes | No |
+| What the server's log says about log shipping itself (8002, 8003 and 8005) | Yes | No |
+| The heartbeat (8004) | The one of the Windows Event Log | The one of log shipping |
+| The test event from the settings page (8006) | No | Yes |
 
 - **An event can arrive twice.** When the server gets no answer, it sends the event again. `BPFTPEvents` leaves out the second copy. The ASIM parsers return both, because [Microsoft's rules](https://learn.microsoft.com/azure/sentinel/normalization-develop-parsers) for such a parser forbid it to remove records. Both copies have the same `EventOriginalUid`.
 - **An event can arrive late.** When it is more than two days old, Azure puts the time of its arrival into `TimeGenerated`. The column `event_time` of the table keeps its own time, and `BPFTPEvents` returns that one. So the clock of the server has to be right. The ASIM parsers have the own time of an event in `EventStartTime`. A time range that you choose in the portal or in the workbook goes by the arrival.

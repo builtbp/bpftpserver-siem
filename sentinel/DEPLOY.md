@@ -86,17 +86,30 @@ Use only one of the two ways for a server. With both, every event is there twice
 
 3. Make an identity for the server. In the Azure portal, open **Microsoft Entra ID > App registrations > New registration** and enter a name. Leave the redirect URI empty. Note the **Application (client) ID**. Then open **Certificates & secrets**, choose **New client secret**, and copy its **Value**: Azure shows it only once. Note the day on which it expires too. From then on the server cannot send until you enter a new one. Is **New registration** not allowed for you? Then ask the administrator of your Microsoft Entra tenant.
 4. Allow this app to send to the rule. Open **Monitor > Data Collection Rules** and there the rule with the name from the output `dataCollectionRuleName`. Under **Access control (IAM)**, give the app the role **Monitoring Metrics Publisher**. With this role, on this rule only, it can send records to the rule. It cannot read your logs. It can take up to 30 minutes until the role works. To give it, you need the role **Role Based Access Control Administrator** or **Owner** yourself.
-5. In BulletProof FTP Server, open **Settings > Logging > Log shipping**. Enter the values from the deployment, the client ID and the client secret.
-6. Wait a few minutes. Then look for your server in the workspace, under **Logs**:
+5. In BulletProof FTP Server, open **Settings > Logging > Log Shipping**. For **Send to**, choose **Microsoft Sentinel (Azure Monitor)**, and enter:
+
+   | In the server | What to enter |
+   | --- | --- |
+   | Logs ingestion address | The output `ingestionAddress` |
+   | Directory (tenant) ID | The output `tenantId` |
+   | Application (client) ID | The ID from step 3 |
+   | Client secret | The value from step 3 |
+   | Data collection rule ID | The output `dataCollectionRuleId` |
+   | Stream | Leave it as it is |
+
+   Choose **Send a Test Event**. If Azure takes it, turn on **Send the log events to this collector** and save. If not, the page says why.
+6. Wait a few minutes. Then look for your server in the workspace, under **Logs**. The test event has the number 8006:
 
    ````kusto
    BPFTPServer_CL
-   | summarize Events = count(), Newest = max(TimeGenerated) by computer
+   | summarize Events = count(), TestEvents = countif(event_id == 8006), Newest = max(TimeGenerated) by computer
    ````
 
    Do look, even if the server says that all is well. Azure accepts a request before it reads the records in it, so the server cannot know what became of them. If nothing arrives, open the data collection rule and then **Metrics**. **Logs Ingestion Requests per Min** shows whether requests arrive, and **Logs Transform Errors per Min** whether Azure could not read them.
 
 [Microsoft's tutorial](https://learn.microsoft.com/azure/azure-monitor/logs/tutorial-logs-ingestion-portal) shows steps 3 and 4 with pictures.
+
+If the server cannot send later, it cannot tell you here. It says so in its other logs and under **Settings > Logging > Log Health**, and the analytics rule for missing heartbeats raises an alert after 30 minutes.
 
 Several servers can use the same rule and the same app. With an app for each server, you can lock out one of them without the others.
 

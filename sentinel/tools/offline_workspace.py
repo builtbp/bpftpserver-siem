@@ -51,7 +51,7 @@ def arrival(when, ingested=None):
 
 def names_for(event_id):
     return MESSAGE if event_id in MESSAGE_IDS else \
-        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, 8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT}.get(event_id, ACTIVITY)
+        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, **dict.fromkeys(range(8002, 8007), LOG_OUTPUT)}.get(event_id, ACTIVITY)
 
 
 def event_data(event_id, values, named=True, quote='"', closed=False, gap="", wrapper=("<EventData>", "</EventData>"),
@@ -160,7 +160,7 @@ def record(event_id, values, when=START, ingested=None, level=4, protocol=""):
             put(field, text, data)
         fields.update(result="success", message="ADMIN-AUDIT " + value["Setting"])
     elif names is LOG_OUTPUT:
-        fields.update(message=("ERROR: " if event_id == 8002 else "INFO: ") + value["Detail"], reason=value["Reason"])
+        fields.update(message={8002: "ERROR: ", 8005: "ERROR: ", 8006: ""}.get(event_id, "INFO: ") + value["Detail"], reason=value["Reason"])
         data.update({name: value[column] for name, column in (("output", "Output"), ("state", "State"), ("version", "Version")) if value[column]})
         data.update({name: int(value[column]) for name, column in (
             ("written", "Written"), ("waiting", "Waiting"), ("dropped", "Dropped"), ("lost", "Lost"), ("duration_seconds", "DurationSeconds")) if value[column]})

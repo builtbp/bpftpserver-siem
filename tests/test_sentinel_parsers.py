@@ -93,6 +93,10 @@ REAL_EVENTS = [
             "syslog", "failed", "910", "0", "12", "12", "", "Connection refused", ""]),
     (8004, ["Heartbeat: Windows Event Log is working. Since the server started: 482 written, 0 waiting, 0 lost. Version 2027.0.0.1.",
             "eventlog", "working", "482", "0", "0", "", "", "", "2027.0.0.1"]),
+    (8005, ["Log shipping: the collector refused 2 events (Azure did not accept the request: check the name of the stream). They are kept and tried again later.",
+            "https", "working", "910", "2", "0", "", "", "Azure did not accept the request: check the name of the stream", ""]),
+    (8005, ["Log shipping: the collector refused 40 events (they are too long). They are kept and tried again later. 3 older ones had to make room and are lost.",
+            "https", "working", "910", "1000", "3", "3", "", "they are too long", ""]),
 ]
 
 # The columns of BPFTPEvents that hold a value of an event. Without a value, a number is null and a text is empty.
@@ -289,7 +293,7 @@ class EventsFunction(unittest.TestCase):
     def test_every_event_has_a_name(self):
         ids = [0, 1000, *range(2001, 2005), *range(3001, 3004), *range(3011, 3014), *range(3021, 3025), *range(4001, 4007),
                *range(4010, 4017), 5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003,
-               *range(8001, 8005), *range(9001, 9005)]
+               *range(8001, 8007), *range(9001, 9005)]
         names = open_workspace([event(i, ["x", "y"]) for i in ids]).query("BPFTPEvents").column("Activity")
         self.assertFalse([n for n in names if not n or n.startswith("Event ")])
 
@@ -330,6 +334,12 @@ class ServerRecords(unittest.TestCase):
     def test_every_event(self):
         # The server gives no record the event ID 1000.
         self.assert_same([(i, values) for i, values in REAL_EVENTS if i != 1000], protocol="SFTP")
+
+    def test_the_test_event(self):
+        """Only a server that sends its log itself sends this one, from its settings page."""
+        text = "This is a test event. An admin has sent it from the log shipping page of the server."
+        (row,) = self.read(records=[record(8006, [text, "https", "", "", "", "", "", "", "", ""])])
+        self.assertEqual([row[c] for c in ("Activity", "Detail", "Output", "EventLevelName", "User", "Written")], ["Test event", text, "https", "Information", "", None])
 
     def test_hard_values(self):
         cases = []
