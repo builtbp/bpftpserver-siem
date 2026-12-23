@@ -318,9 +318,10 @@ def check(report, product, way=None, *collector):
 
 
 if __name__ == "__main__":
-    product = {"splunk": Splunk, "elastic": Elastic}.get(sys.argv[1]) if sys.argv[2:] == [] or sys.argv[2] in ("syslog", "https") else None
-    if not product:
+    name, *collector = sys.argv[1:] or [""]
+    product = {"splunk": Splunk, "elastic": Elastic}.get(name)
+    if not product or collector and not (len(collector) == 4 and collector[0] in ("syslog", "https")):
         sys.exit(__doc__)
     report = elastic.Report()
-    check(report, product(sys.argv[2:]), *sys.argv[2:])
+    check(report, product(collector), *collector)
     sys.exit(report.end())
