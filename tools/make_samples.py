@@ -11,7 +11,7 @@ and a Splunk forwarder (renderXml = true) render them, one event per line. The v
     User, ClientIP, SessionID, Path (empty), Detail (the reason), Protocol, Method, Result
   Admin change (8001, in builds later than that beta):
     User, Machine, Origin, Program, Page, Setting, Action, OldValue, NewValue
-  Log outputs (8002, 8003, 8004, in builds later than that beta):
+  Log outputs (8002 to 8005, in builds later than that beta):
     Detail, Output, State, Written, Waiting, Dropped, Lost, DurationSeconds, Reason, Version
   Messages (0, 1000, 5002, 6010, 6011):
     Message
@@ -51,11 +51,11 @@ ADMIN_CHANGE = ["User", "Machine", "Origin", "Program", "Page", "Setting", "Acti
 LOG_OUTPUT = ["Detail", "Output", "State", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Reason", "Version"]
 MESSAGE = ["Message"]
 NAMES = {0: MESSAGE, 1000: MESSAGE, 5002: MESSAGE, 6010: MESSAGE, 6011: MESSAGE, 2003: LOGIN_FAILED, 8001: ADMIN_CHANGE,
-         8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT}
+         8002: LOG_OUTPUT, 8003: LOG_OUTPUT, 8004: LOG_OUTPUT, 8005: LOG_OUTPUT}
 
 # Event ID -> level (2 error, 3 warning, 4 information), category, version. The rest follow from the ID.
 KIND = {0: (3, 0, 0), 1000: (3, 5, 2), 2003: (3, 2, 0), 3003: (3, 3, 0), 3013: (3, 3, 0), 6010: (3, 6, 0), 6011: (4, 6, 1),
-        8001: (4, 9, 0), 8002: (3, 8, 0), 8003: (4, 8, 0), 8004: (4, 8, 0)}
+        8001: (4, 9, 0), 8002: (3, 8, 0), 8003: (4, 8, 0), 8004: (4, 8, 0), 8005: (3, 8, 0)}
 KIND_BY_THOUSAND = {2: (4, 2, 0), 3: (4, 3, 0), 4: (3, 4, 0), 5: (2, 5, 0), 6: (2, 6, 0)}
 
 
@@ -146,6 +146,9 @@ def basic_rows():
                 "syslog", "working", "8245", "0", "0", "0", "71", "connection refused", ""]),
         (8004, ["Heartbeat: Windows Event Log is working. Since the server started: 1234 written, 0 waiting, 0 lost. Version 2027.0.0.1.",
                 "eventlog", "working", "1234", "0", "0", "", "", "", "2027.0.0.1"]),
+        (8005, ["Log shipping: the collector refused 2 events (logs.example.com did not accept the request (status 400)). "
+                "They are kept and tried again later.",
+                "https", "working", "8260", "2", "0", "0", "", "logs.example.com did not accept the request (status 400)", ""]),
     ]
 
 
@@ -200,7 +203,7 @@ ACTION = {
     3001: "UL_Start", 3002: "UL_Done", 3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow",
     3022: "RenameDst_Allow", 3023: "MKDIR_Allow", 3024: "CHDIR_Allow", 4003: "Delete_Deny", 4011: "FTPClient_BannedIP",
     4015: "BANIP_AddedToList", 6001: "FTPS_HandshakeFailed", 6002: "SFTP_Error",
-    8002: "LOG_OUTPUT_FAILED", 8003: "LOG_OUTPUT_RECOVERED", 8004: "LOG_HEARTBEAT",
+    8002: "LOG_OUTPUT_FAILED", 8003: "LOG_OUTPUT_RECOVERED", 8004: "LOG_HEARTBEAT", 8005: "LOG_OUTPUT_REFUSED",
 }
 CATEGORY = {2: "session", 3: "file", 4: "access", 6: "secure"}
 LEVEL = {2: "error", 3: "warning", 4: "info"}
@@ -285,11 +288,13 @@ def output_line(when, event_id, values):
             data[name.lower()] = int(value[name])
     if value["DurationSeconds"]:
         data["duration_seconds"] = int(value["DurationSeconds"])
+    if event_id == 8005:  # Windows has this number only in the text
+        data["refused"] = int(re.search(r"refused (\d+) event", value["Detail"]).group(1))
     if value["Version"]:
         data["version"] = value["Version"]
-    failed = event_id == 8002
+    failed = event_id in (8002, 8005)
     return json_line(when, action=ACTION[event_id], event_id=event_id, category="internal", level="warning" if failed else "info",
-                     result={8002: "failure", 8003: "success"}.get(event_id, ""), reason=value["Reason"],
+                     result={8002: "failure", 8003: "success", 8005: "failure"}.get(event_id, ""), reason=value["Reason"],
                      message=("ERROR: " if failed else "INFO: ") + value["Detail"], data=data)
 
 
@@ -473,12 +478,16 @@ def main():
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     stale = []
+    readme = (OUT / "README.md").read_text(encoding="utf-8")
     for name, fn in FILES.items():
         text = "\n".join(fn()) + "\n"
         path = OUT / name
         if args.check:
             if not path.exists() or path.read_text(encoding="utf-8") != text:
                 stale.append(name)
+            said = re.search(r"\]\(%s\) \| (?:The )?(\d*)" % re.escape(name), readme)
+            if not said or said.group(1) not in ("", str(text.count("\n"))):
+                stale.append("README.md (%s has %d)" % (name, text.count("\n")))
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")

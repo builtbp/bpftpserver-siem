@@ -56,8 +56,8 @@ def matches(rule, f):
         found = []
         for key, wanted in conditions.items():
             name, _, how = key.partition("|")
-            # The events about log outputs (8002 to 8004) have values of their own, and the text comes first.
-            about_output = f.get("bpftp_event_id") in ("8002", "8003", "8004")
+            # The events about log outputs (8002 to 8005) have values of their own, and the text comes first.
+            about_output = f.get("bpftp_event_id") in ("8002", "8003", "8004", "8005")
             assert not about_output or name == "Detail", key
             value = f.get("bpftp_p1" if about_output else POSITION[name], "")
             assert how in ("", "contains"), key

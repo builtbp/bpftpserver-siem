@@ -24,10 +24,11 @@ import elastic
 from elastic import REPO
 
 EVENTS = "index=bpftpserver eventtype=bpftp_events "
-COLUMNS = ("_time _raw host bpftp_* action user src session_id object_path file_path file_name bytes reason "
+COLUMNS = ("_time _raw host sourcetype bpftp_* action user src session_id object_path file_path file_name bytes reason "
            "authentication_method")
 # bpftp_p1 to bpftp_p10 are the values before the add-on names them, and bpftp_computer is for "dest".
-NOT_COMPARED = re.compile(r"_|host$|bpftp_(p\d+|computer)$")
+ONCE = "| dedup bpftp_record_id keepempty=true "  # the server can send an event again, and only then it has this ID
+NOT_COMPARED = re.compile(r"_|host$|sourcetype$|bpftp_(p\d+|computer)$")
 MESSAGES = (0, 1000, 5002, 6010, 6011)
 CHANGES = {"added": "created", "changed": "modified", "removed": "deleted"}
 ACTIONS = {2002: "success", 2003: "failure", 3002: "created", 3003: "failure", 3012: "success", 3013: "failure",
@@ -78,7 +79,7 @@ def fields(event):
     v, number = event.values, event.id
     if number in MESSAGES:
         found = {"bpftp_message": v.get("Message"), "action": "unknown"}
-    elif 8001 <= number <= 8004:
+    elif 8001 <= number <= 8005:
         names = {"User": "admin_user", "Action": "change_action", "OldValue": "old_value", "NewValue": "new_value",
                  "DurationSeconds": "duration_seconds"}
         found = {"bpftp_" + names.get(name, name.lower()): text for name, text in v.items()}
@@ -154,7 +155,7 @@ def wanted_rows(events):
         "admin": [(minute(e.time),) + tuple(e.values.get(n) for n in "User Origin Page Setting Action OldValue NewValue".split())
                   for e in newest(8001)],
         "problems": [(minute(e.time), str(e.id), e.values.get("ClientIP"), e.values.get("Message") or e.values.get("Detail"))
-                     for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 9001, 9002, 9004)],
+                     for e in newest(5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003, 8002, 8005, 9001, 9002, 9004)],
     }
     readme = {
         "Failed logins by address": [key + (str(len(found)), str(len({e.values.get("User") for e in found} - {None})),
@@ -166,7 +167,7 @@ def wanted_rows(events):
         "Deletes and renames": rows(of(3021, 3022), "User", "ClientIP", "id", "Path"),
         "Bans and refused": rows(of(*range(4010, 4017)), "id", "ClientIP", "Detail"),
         "Admin changes": rows(of(8001), "User", "Origin", "Setting", "Action", "OldValue", "NewValue"),
-        "One of the server's logs": rows(of(8002, 8003), "computer", "id", "Output", "Lost", "Detail"),
+        "One of the server's logs": rows(of(8002, 8003, 8005), "computer", "id", "Output", "Lost", "Detail"),
         "Servers without": [(name, ctime(max(e.time for e in of(8004) if e.computer == name))) for name in {e.computer for e in of(8004)}],
     }
     return readme, dashboard
@@ -210,7 +211,7 @@ class Report(elastic.Report):
         """Runs every search of the README, the dashboard and the detections."""
         ids = collections.Counter(e.id for e in events)
         for column, expected in ("eventtype", EVENT_TYPES), ("tag", TAGS):
-            got = table(EVENTS + "| stats count by %s bpftp_event_id | table %s bpftp_event_id count" % (column, column))
+            got = table(EVENTS + ONCE + "| stats count by %s bpftp_event_id | table %s bpftp_event_id count" % (column, column))
             self.rows(column + "s", [row for row in got if row[0] in expected],
                       [(name, str(i), str(ids[i])) for name, wanted in expected.items() for i in wanted if ids[i]])
 
@@ -258,6 +259,8 @@ def check(folder):
            "%d in Windows, %d in Splunk" % (len(events), len(rows)))
     for e in [e for e in events if e.record not in found][:5]:
         print("      not in Splunk: Event ID %d of %s" % (e.id, e.time))
+    kinds = collections.Counter(row["sourcetype"] for row in rows)
+    report("every event has the add-on's source type", set(kinds) == {"bpftpserver:eventlog"}, str(dict(kinds)))
     report.values(found, {e.record: (e.time, fields(e)) for e in events})
     report.searches(events)
     return report.end()

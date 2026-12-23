@@ -59,7 +59,8 @@ class SplunkSyslog(unittest.TestCase):
 
     def test_a_message_has_the_fields_of_the_line_in_the_json_log(self):
         same = names(JSON_LOG)
-        self.assertEqual(same - names(SYSLOG), {"bytes"})  # it has that name in the message
+        # bytes has that name in the message. Only the events that the server sends itself have a record ID.
+        self.assertEqual(same - names(SYSLOG), {"bytes", "bpftp_record_id"})
         self.assertEqual(names(SYSLOG) - same, {"message"})
         for log, lines in ("basic-messages.log", "basic-lines.jsonl"), ("detection-traffic.log", "detection-traffic.jsonl"):
             texts = lines_of(ROOT / "samples" / "json-log", lines)

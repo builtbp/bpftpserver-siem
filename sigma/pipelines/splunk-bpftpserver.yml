@@ -25,3 +25,10 @@ transformations:
     rule_conditions:
       - type: logsource
         product: bpftpserver
+# The server sends a batch of events again when Splunk's answer gets lost on the way, so an event can be there twice.
+# keepempty: the events that come with a forwarder or with syslog have no record ID.
+postprocessing:
+  - id: bpftp_splunk_once
+    type: replace
+    pattern: '^(eventtype=[^\n]*)'
+    replacement: '\1\n| dedup bpftp_record_id keepempty=true'

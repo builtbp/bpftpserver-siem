@@ -1,12 +1,13 @@
 BulletProof FTP Server Add-on
-Version 0.5.0
+Version 0.7.0
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
 uploaded, downloaded or deleted, why a login failed, and what an administrator
 changed. It has a dashboard, and it maps the events to the Splunk Common
 Information Model (CIM). It does the same for the JSON Lines log and the syslog
-messages of later builds of the server.
+messages of later builds of the server, and for the events that they send to
+Splunk themselves.
 
 BulletProof FTP Server is an FTP, FTPS and SFTP server for Windows:
 https://bpftpserver.com/
@@ -31,7 +32,11 @@ Installation
 
   2. In Splunk create an index named bpftpserver.
 
-  3. On the FTP server put this in the inputs.conf of a forwarder app, for
+  3. Install this add-on before the first event arrives: Apps, Manage, Install
+     App From File. It goes on your search heads, and on your indexers or the
+     heavy forwarder that gets the events.
+
+  4. On the FTP server put this in the inputs.conf of a forwarder app, for
      example etc\apps\bpftpserver_inputs\local\inputs.conf, and restart the
      forwarder:
 
@@ -41,17 +46,14 @@ Installation
        whitelist1 = $XmlRegex="<Provider Name=[\x27\x22]BulletProof FTP Server[\x27\x22]"
        index = bpftpserver
 
-  4. Install this add-on on your search heads: Apps, Manage, Install App From
-     File. Indexers and forwarders do not need it for the Windows events.
-
 The same steps with more detail: https://bpftpserver.com/docs/siem/splunk
 
-To collect the server's JSON Lines log or its syslog messages in place of the
-Windows events, follow one of these:
+Later builds of the server can send the events to Splunk themselves, over HTTPS
+or as syslog messages, and write a JSON Lines log. To use one of these in place
+of the Windows events, follow one of these:
+https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/https
 https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/json-log
 https://github.com/builtbp/bpftpserver-siem/tree/main/splunk/syslog
-For both this add-on also goes on your indexers, or on the heavy forwarder that
-gets the events.
 
 
 Configuration
@@ -82,6 +84,7 @@ This search lists the Event IDs that have arrived:
 Failed logins by address:
 
        index=bpftpserver eventtype=bpftp_events bpftp_event_id=2003
+       | dedup bpftp_record_id keepempty=true
        | stats count, dc(bpftp_user) as accounts by bpftp_client_ip
        | sort - count
 
@@ -98,13 +101,18 @@ Troubleshooting
     renderXml = true. The add-on reads the XML form of the events.
   - The events have fields, but eventtype=bpftp_events finds nothing: they are
     in another index. See Configuration.
+  - Windows events have bpftp_ fields, but not the standard ones, such as user
+    and src: they need the source type bpftpserver:eventlog. The add-on sets it
+    when an event arrives, so it has to be on the Splunk that gets the events
+    from the forwarder. Events that arrived earlier keep their old source type.
 
 
 Data and privacy
 
 The add-on has no scripts and no inputs of its own. It collects nothing and
-sends nothing. From the JSON Lines log it leaves out the commands of the clients
-and the answers of the server, so Splunk does not index them.
+sends nothing. From the JSON Lines log, and from what the server sends itself, it
+leaves out the commands of the clients and the answers of the server, so Splunk
+does not index them.
 
 
 Support
@@ -119,6 +127,24 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.7.0
+  - The events that the server sends to Splunk itself, over HTTPS. A new field
+    bpftp_record_id is the same for each copy of an event, and the dashboard
+    counts such an event once.
+  - Event 8005: the system that the server sends its events to has refused
+    some of them. It is on the dashboard, with a severity of medium.
+
+0.6.0
+  - Events of other programs in the Windows Application log keep the fields that
+    another add-on gives them, such as Splunk's Add-on for Microsoft Windows.
+    Next to the versions before, they lost the standard fields (user, src, dest,
+    action and so on).
+  - For that, the server's Windows events now have a source type of their own,
+    bpftpserver:eventlog. The add-on sets it when an event arrives. So it also
+    goes on your indexers, or on the heavy forwarder that gets the events.
+  - Windows events that arrived before keep their source type. They still have
+    the bpftp_ fields and dest, but not the other standard fields.
 
 0.5.0
   - The server's JSON Lines log, source type bpftpserver:json, and its syslog

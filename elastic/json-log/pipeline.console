@@ -21,7 +21,7 @@ PUT _ingest/pipeline/bpftpserver
         "params": {
           "names": ["action", "event_id", "category", "level", "result", "session", "protocol", "user", "logged_in", "anonymous", "group",
                     "client_ip", "client_port", "client_host", "auth_method", "command", "path", "target_path", "bytes", "duration_ms", "reason"],
-          "numbers": ["event_id", "client_port", "bytes", "duration_ms", "written", "waiting", "dropped", "lost", "duration_seconds"],
+          "numbers": ["event_id", "client_port", "bytes", "duration_ms", "written", "waiting", "dropped", "lost", "duration_seconds", "refused"],
           "yes_or_no": ["logged_in", "anonymous"]
         },
         "source": """
@@ -121,6 +121,8 @@ PUT _ingest/pipeline/bpftpserver
             "8002": { "type": ["error"] },
             "8003": { "type": ["info"] },
             "8004": { "type": ["info"] },
+            "8005": { "type": ["error"] },
+            "8006": { "type": ["info"] },
             "9001": { "type": ["error"] },
             "9002": { "type": ["error"] },
             "9003": { "type": ["error"] },

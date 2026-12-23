@@ -5,6 +5,7 @@
 ``` Logins from a new country: during the last day, and not from there in the 14 days before. Run it every hour. ```
 ``` Many people use the accounts "anonymous" and "ftp", from anywhere. Add your own shared accounts to them. ```
 eventtype="bpftp_events" bpftp_event_id=2002 earliest=-15d latest=now NOT bpftp_user IN ("anonymous", "ftp")
+| dedup bpftp_record_id keepempty=true
 | iplocation bpftp_client_ip
 | where isnotnull(Country)
 | eval account=lower(bpftp_user)
@@ -18,6 +19,7 @@ eventtype="bpftp_events" bpftp_event_id=2002 earliest=-15d latest=now NOT bpftp_
 ``` Admin changes outside working hours, by account and hour. Run it every 5 minutes. ```
 ``` Enter your hours in the line with "start". Day 0 is Sunday, 1 is Monday. The time zone is the one of the user who owns the alert. ```
 eventtype="bpftp_admin_change" earliest=-24h latest=now
+| dedup bpftp_record_id keepempty=true
 | eval start="08:00", end="18:00", days="12345"
 | eval time=strftime(_time, "%H:%M"), day=tonumber(strftime(_time, "%w")), hour=strftime(_time, "%Y-%m-%d %H:00 %z")
 | eval day=if(end <= start AND time < end, (day + 6) % 7, day)

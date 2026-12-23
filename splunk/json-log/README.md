@@ -6,11 +6,11 @@ Send BulletProof FTP Server's JSON Lines log to Splunk with a Universal Forwarde
 >
 > **What is tested.** For every change to this folder, the **Splunk recipe** check starts with a new Windows Server 2022 machine at GitHub and follows steps 2 to 4 below. A script writes the log in the way the server does, renames included, while the forwarder reads it. The check compares every value and every search with the log. Splunk Enterprise and the Universal Forwarder are 10.9.0.3.
 >
-> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs were read into Splunk 10.6.2.5 on 2026-12-22, without a forwarder, and gave the right values: 3,144 lines, and 1,619 lines of a newer build, with admin changes (8001), limited mode (5002) and hidden values.
+> - The lines in that check are [samples](../../samples/): made up, in the form of the logs that lab builds of the server wrote. Those logs were read into Splunk 10.6.2.5 on 2026-12-22, without a forwarder, and gave the right values: 3,144 lines, and 1,619 lines of a newer build, with admin changes (8001), limited mode (5002) and hidden values. On 2026-12-23 so did a log of 4,815 lines in which a server reported an outage of one of its outputs (8002, 8003) and its heartbeat (8004).
 > - The two searches for [alerts](../README.md#alerts) are tested with Windows events and with [syslog](../syslog/).
-> - Not tested: events 8002 to 8004 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
+> - Not tested: event 8005 from a real server, a running server on the same machine, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
-Use this log, [syslog](../syslog/) or the Windows events, not two of them: most events are in all three, and a search would count them twice.
+Collect the events in one way only: from this log, [sent by the server itself](../https/), with [syslog](../syslog/), or from the [Windows events](../). A search over two of them would count most events twice.
 
 | Path | What it is | Where it goes |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Use this log, [syslog](../syslog/) or the Windows events, not two of them: most 
 
 1. In BulletProof FTP Server open Settings, Logging, check **Write a JSON Lines log file**, and save. The file is `bpftpserver.jsonl`, in the folder of the text log. It gets the events that are checked under Settings, Logging, Events, **File Logging**. All of them are checked at first.
 2. In Splunk create an index named `bpftpserver`, and turn on receiving on port 9997: **Settings > Forwarding and receiving**.
-3. Install the add-on before the first line arrives, because Splunk uses a part of it while it reads the log. It goes on your search heads, and on your indexers or the heavy forwarder that gets the log. Step 4 of the [Windows events](../README.md#set-it-up) shows how.
+3. Install the add-on before the first line arrives, because Splunk uses a part of it while it reads the log. It goes on your search heads, and on your indexers or the heavy forwarder that gets the log. Step 3 of the [Windows events](../README.md#set-it-up) shows how.
 4. On the FTP server install the Universal Forwarder. Put [`inputs.conf`](inputs.conf) in an app such as `etc/apps/bpftpserver_inputs/local/`, and the `outputs.conf` of the [Windows events](../README.md#set-it-up) next to it. If the server keeps its settings or its log in another folder, change the path in `inputs.conf`. Then restart the forwarder.
 5. Search `index=bpftpserver sourcetype=bpftpserver:json | stats count by bpftp_log_action`. It lists the kinds of events that have arrived.
 
@@ -69,6 +69,6 @@ Then use the [searches](../README.md#everyday-searches), the [dashboard](../READ
 | `duration_ms` | `bpftp_duration_ms` |
 | `reason` | `bpftp_reason`, and `reason` for a failed login |
 | `message` | `bpftp_detail`. `bpftp_message` for 5002, 6010 and 6011. Some texts start with a word such as `LOGIN-ERROR:`, which Windows does not have |
-| `data` | For an admin change and the state of a log, the [fields of the Windows events](../README.md#fields). An admin change by the admin API also has `bpftp_api_user` and `bpftp_api_from`, which are in `bpftp_program` in Windows |
+| `data` | For an admin change and the state of a log, the [fields of the Windows events](../README.md#fields). An admin change by the admin API also has `bpftp_api_user` and `bpftp_api_from`, which are in `bpftp_program` in Windows. Event 8005 also has `bpftp_refused`, the number of refused events, which is only in the text in Windows |
 
 A value that the server does not know has no field. For a value that a later build adds, use `json_extract(_raw, "name")` in a search.

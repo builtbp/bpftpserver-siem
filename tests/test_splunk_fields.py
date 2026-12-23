@@ -10,7 +10,7 @@ import re
 import unittest
 
 import spl_eval
-from test_splunk_extractions import WINDOWS, events, fields, load_extracts, settings
+from test_splunk_extractions import APPLICATION_LOG, WINDOWS, events, fields, load_extracts, settings
 
 
 def load_evals(stanza):
@@ -90,6 +90,11 @@ EXPECTED = {
                         "Version 2027.0.0.1.",
         "bpftp_output": "eventlog", "bpftp_state": "working", "bpftp_written": 1234, "bpftp_waiting": 0, "bpftp_dropped": 0,
         "bpftp_version": "2027.0.0.1", "action": "unknown", "severity": "informational"},
+    (8005, 0): {
+        "bpftp_detail": "Log shipping: the collector refused 2 events (logs.example.com did not accept the request (status 400)). "
+                        "They are kept and tried again later.",
+        "bpftp_output": "https", "bpftp_state": "working", "bpftp_written": 8260, "bpftp_waiting": 2, "bpftp_dropped": 0,
+        "bpftp_lost": 0, "bpftp_reason": "logs.example.com did not accept the request (status 400)", "action": "unknown", "severity": "medium"},
 }
 
 
@@ -139,7 +144,20 @@ class SplunkFields(unittest.TestCase):
         event = events("basic-events.xml")[2].replace("BulletProof FTP Server", "Some Other App")
         others = {name: "theirs" for name in EVALS if not name.startswith("bpftp_")}
         self.assertGreater(len(others), 15)
-        self.assertEqual(add_on_fields(event, others), others)
+        self.assertEqual(add_on_fields(event, others, evals=load_evals(APPLICATION_LOG)), others)
+
+    def test_no_standard_field_comes_from_the_text_of_an_event(self):
+        # Splunk can find user=evil in the name of a file, and make a field of it before it works out the EVAL lines.
+        found = {name: "evil" for name in EVALS}
+        for event in events("basic-events.xml"):
+            self.assertEqual(add_on_fields(event, found), add_on_fields(event))
+
+    def test_an_event_without_our_source_type_has_the_fields_for_the_searches(self):
+        # It arrived before the add-on was there. The searches and the dashboard need no other field.
+        for event in events("basic-events.xml") + events("detection-traffic.xml"):
+            whole = add_on_fields(event)
+            self.assertEqual(add_on_fields(event, evals=load_evals(APPLICATION_LOG)),
+                             {name: value for name, value in whole.items() if name.startswith("bpftp_") or name == "dest"})
 
 
 if __name__ == "__main__":

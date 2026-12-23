@@ -8,6 +8,7 @@ does both for the JSON Lines log. None of them runs Splunk: splunk/README.md say
 Run: python3 -m unittest discover -s tests
 """
 
+import configparser
 import pathlib
 import re
 import unittest
@@ -16,13 +17,21 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROPS = ROOT / "splunk" / "TA-bpftpserver" / "default" / "props.conf"
 SAMPLES = ROOT / "samples" / "eventlog"
 DIRECT = {"0", "1000", "5002", "6010", "6011"}
-WINDOWS, JSON_LOG = "source::*WinEventLog:Application", "bpftpserver:json"
+# The first one is for the events of every program in the Application log, the second one for those of the server.
+APPLICATION_LOG, EVENT_LOG = "source::*WinEventLog:Application", "bpftpserver:eventlog"
+WINDOWS, JSON_LOG = (APPLICATION_LOG, EVENT_LOG), "bpftpserver:json"
+
+
+def text_of(stanza):
+    return re.search(r"^\[%s\]$(.*?)(?=^\[|\Z)" % re.escape(stanza), PROPS.read_text(encoding="utf-8"), re.M | re.S).group(1)
 
 
 def settings(kind, stanza=WINDOWS):
-    """{name: value} of the EXTRACT or EVAL lines in a stanza of props.conf."""
-    text = re.search(r"^\[%s\]$(.*?)(?=^\[|\Z)" % re.escape(stanza), PROPS.read_text(encoding="utf-8"), re.M | re.S).group(1)
-    return dict(re.findall(r"^%s-(\S+)\s*=\s*(.+)$" % kind, text, re.M))
+    """{name: value} of the EXTRACT or EVAL lines in a stanza of props.conf, or in several."""
+    found = {}
+    for name in stanza if isinstance(stanza, tuple) else (stanza,):
+        found.update(re.findall(r"^%s-(\S+)\s*=\s*(.+)$" % kind, text_of(name), re.M))
+    return found
 
 
 def load_extracts(stanza=WINDOWS):
@@ -48,16 +57,16 @@ class SplunkExtractions(unittest.TestCase):
     def setUpClass(cls):
         cls.pats = load_extracts()
 
-    def test_three_extracts_present(self):
-        self.assertEqual(set(self.pats), {"bpftp_event_id", "bpftp_computer", "bpftp_params"})
+    def test_four_extracts_present(self):
+        self.assertEqual(set(self.pats), {"bpftp_event_id", "bpftp_computer", "bpftp_dest", "bpftp_params"})
 
     def test_every_sample_gets_id_computer_and_params(self):
         for name in ("basic-events.xml", "basic-events-without-names.xml", "detection-traffic.xml"):
             for ev in events(name):
                 f = fields(self.pats, ev)
                 self.assertIn("bpftp_event_id", f, ev[:120])
-                self.assertEqual(f.get("bpftp_computer"), "ftp01.example.com")
-                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9, "8002": 10, "8003": 10, "8004": 10}.get(f["bpftp_event_id"], 7)
+                self.assertEqual([f.get("bpftp_computer"), f.get("dest")], ["ftp01.example.com"] * 2)
+                expected = 1 if f["bpftp_event_id"] in DIRECT else {"2003": 8, "8001": 9, "8002": 10, "8003": 10, "8004": 10, "8005": 10}.get(f["bpftp_event_id"], 7)
                 self.assertEqual(ev.count("<Data"), expected, ev[:120])
                 # Every value is captured, empty ones as "", and nothing after the last one.
                 captured = [i for i in range(1, 12) if "bpftp_p%d" % i in f]
@@ -152,7 +161,41 @@ class SplunkEvalRules(unittest.TestCase):
             self.assertRegex(text, r"(?m)^EVAL-%s\s*=" % name)
 
 
+class OtherPrograms(unittest.TestCase):
+    """The add-on leaves the events of other programs in the Application log as they are."""
+
+    def test_the_stanza_for_every_program_has_only_names_of_ours(self):
+        # In Splunk a setting here wins over the same setting for a source type. So EVAL-user here would take the place of the
+        # EVAL-user that Splunk's own add-on has for every Windows event.
+        names = [line.split("=")[0].strip() for line in text_of(APPLICATION_LOG).splitlines() if line.strip() and not line.startswith("#")]
+        self.assertGreater(len(names), 30)
+        self.assertEqual([name for name in names if not re.match(r"(TRANSFORMS|EXTRACT|EVAL)-bpftp_", name)], [])
+
+    def test_only_events_of_the_server_get_our_source_type(self):
+        self.assertEqual(settings("TRANSFORMS", APPLICATION_LOG), {"bpftp_source_type": "bpftp_windows_source_type"})
+        conf = configparser.RawConfigParser(delimiters="=", comment_prefixes="#", strict=True)
+        conf.optionxform = str
+        conf.read_string((PROPS.parent / "transforms.conf").read_text(encoding="utf-8"))
+        transform = conf["bpftp_windows_source_type"]
+        self.assertEqual([transform["DEST_KEY"], transform["FORMAT"]], ["MetaData:Sourcetype", "sourcetype::" + EVENT_LOG])
+        limited = next(e for e in events("basic-events.xml") if ">5002</EventID>" in e)
+        for name in ("basic-events.xml", "basic-events-without-names.xml", "detection-traffic.xml"):
+            for event in events(name):
+                self.assertRegex(event, transform["REGEX"])
+                self.assertRegex(event.replace("'", '"'), transform["REGEX"])
+        # Another program's event that only mentions the name: Windows writes < in a value as &lt;.
+        other = limited.replace("<Provider Name='BulletProof FTP Server'", "<Provider Name='Some Other App'").replace(
+            "BulletProof FTP Server is", "&lt;Provider Name='BulletProof FTP Server'/&gt; BulletProof FTP Server is")
+        self.assertEqual(other.count("BulletProof FTP Server"), 2)
+        self.assertNotRegex(other, transform["REGEX"])
+
+
 class SplunkConfFiles(unittest.TestCase):
+    def test_splunk_makes_no_field_of_a_text_by_itself(self):
+        # Without this line a file named "a user=evil.txt" could give an event the field "user".
+        for stanza in (EVENT_LOG, JSON_LOG, "bpftpserver:syslog"):
+            self.assertRegex(text_of(stanza), r"(?m)^KV_MODE = none$", stanza)
+
     def test_base_eventtype_requires_the_provider_extraction(self):
         conf = (ROOT / "splunk" / "TA-bpftpserver" / "default" / "eventtypes.conf").read_text(encoding="utf-8")
         base = re.search(r"^\[bpftp_events\]\n(?:#.*\n)*search = (.+)$", conf, re.M).group(1)

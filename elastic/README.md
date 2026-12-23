@@ -5,7 +5,7 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 > **Tested from start to finish.** For every change to this folder, the **Elastic recipe** check starts with a new Windows Server 2022 machine at GitHub. It installs the build customers can download (2027.0.0.1 BETA), follows steps 2 to 5 below, makes FTP traffic, and runs every search. It compares each value and each search result with the Windows log. Winlogbeat and Elasticsearch are 9.6.0.
 >
 > - The free trial of that build has FTPS and SFTP turned off. Logins, uploads, downloads and failed logins over FTPS and SFTP were tested on 2026-12-17 and 2026-12-18 with lab builds of the server.
-> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8004). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
+> - The test writes some events to the Windows log itself, in the server's format: a banned and an allowed address (4015), refused SSH keys (2003), FTPS and SFTP errors (6001, 6002), an admin change (8001) and the state of the server's logs (8002 to 8005). It reaches limited mode (5002) by setting the machine's clock past the end of the trial.
 > - The two searches for [alerts](#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days. On 2026-12-22 both also ran as rules in Kibana 9.6.0, every minute while events came in. Kibana sent one message for each of 71 logins from a new country, and one for each of 12 hours with admin changes.
 > - Not tested: the Elastic Agent, Elastic Cloud and Logstash.
 
@@ -17,7 +17,11 @@ Send BulletProof FTP Server's Windows events to Elasticsearch with Winlogbeat, a
 | [`esql/country-and-hours.esql`](esql/country-and-hours.esql) | Two searches for [alerts](#alerts): logins from a new country, and admin changes outside working hours |
 | [`dashboard/bpftpserver.ndjson`](dashboard/bpftpserver.ndjson) | A Kibana dashboard: failed logins, password spray, downloads and deleted files |
 
-Builds later than 2027.0.0.1 BETA can also write a JSON Lines log and send syslog. To collect one of those instead, with value names from the Elastic Common Schema, see [`json-log/`](json-log/) and [`syslog/`](syslog/). Syslog needs nothing installed on the FTP server.
+Builds later than 2027.0.0.1 BETA can do more. Collect the events in one of these ways instead, with value names from the Elastic Common Schema:
+
+- [`json-log/`](json-log/): Filebeat reads the server's JSON Lines log. Every edition writes this log.
+- [`https/`](https/): the server sends the events itself, over HTTPS, to Filebeat on another machine. Nothing to install on the FTP server. It needs the Enterprise edition or the trial.
+- [`syslog/`](syslog/): the server sends syslog to Filebeat on another machine. Nothing to install on the FTP server. It needs the Business or Enterprise edition or the trial.
 
 ## Set it up
 
@@ -123,7 +127,7 @@ Make a login with a wrong password. In Kibana open Discover, and select **Query 
 
 If a search answers `Unknown column`, no event with that value has arrived yet.
 
-Events 8001 to 8004 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**.
+Events 8001 to 8005 come with builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. The server writes the heartbeat (8004) every 5 minutes. You can change that on **Settings > Logging > Log Health**. Event 8005 comes in the Enterprise edition and in the trial, when the server sends its events to a collector [itself](https/) and the collector refuses some. The server writes it to its other logs only.
 
 ## Value names
 
@@ -135,7 +139,7 @@ In Kibana open **Stack Management > Saved Objects**, select **Import**, and choo
 
 ## Alerts
 
-[`esql/country-and-hours.esql`](esql/country-and-hours.esql) has two searches for alerts: logins from a new country, and admin changes outside your working hours. They are not Sigma rules, because Sigma has no words for them. For the JSON Lines log and syslog use [`json-log/country-and-hours.esql`](json-log/country-and-hours.esql). Make a rule of each search in Kibana:
+[`esql/country-and-hours.esql`](esql/country-and-hours.esql) has two searches for alerts: logins from a new country, and admin changes outside your working hours. They are not Sigma rules, because Sigma has no words for them. For the JSON Lines log, syslog and what the server sends itself use [`json-log/country-and-hours.esql`](json-log/country-and-hours.esql). Make a rule of each search in Kibana:
 
 1. Open **Stack Management > Rules**, select **Create rule**, and choose **Elasticsearch query**.
 2. Select **ES|QL**, and paste one of the searches.
@@ -161,7 +165,7 @@ Both searches find everything of the last day, and Kibana remembers what it has 
 
 The search compares a login with the logins of the same account on the same server in the 14 days before. What to know:
 
-- **It needs the logins.** The server does not write them to the Windows Event Log by default. Turn on **User Logged In** under **Settings > Logging > Events > Windows Event Log**. They are in the JSON Lines log and in syslog.
+- **It needs the logins.** The server does not write them to the Windows Event Log by default. Turn on **User Logged In** under **Settings > Logging > Events > Windows Event Log**. They are in the JSON Lines log, in syslog and in what the server sends itself.
 - **It needs Elasticsearch 9.5 or later**, because of its command `IP_LOCATION`. Elastic calls this command a preview, so a later version can change it. Elasticsearch downloads its list of addresses and countries from the internet when it first needs it. Without the list, the search finds nothing.
 - **It is a hint, not a proof.** A person who travels or uses a VPN gives the same alert. Kibana's message names the server, the account and the new country. To see the other countries of the account and the addresses, run the search in Discover.
 - **Each new country gives one alert for an account.** It can come again when the account has not logged in from there for 14 days.
@@ -175,4 +179,4 @@ The search compares a login with the logins of the same account on the same serv
 - **Holidays** are normal days.
 - **It needs event 8001**, the row **Admin changes** under **Settings > Logging > Events > Windows Event Log**. This row is on by default. The server writes the event in builds later than 2027.0.0.1 BETA, in the Business and Enterprise editions and in the trial. Until the first one has arrived, Kibana says `Unknown column`. So change a setting of the server first, and then create the rule.
 - **Each alert is one Windows account on one server in one hour.** Kibana sends it with the first change. To see how many there are and what they were about, run the search in Discover.
-- **Changes through the server's admin API** have the Windows account of the server, and `programs` starts with `admin API`. If your own scripts do that at night, add a line after the one with `"8001"`: `| WHERE NOT STARTS_WITH(winlog.event_data.Program, "admin API")`. For the JSON Lines log and syslog the name is `bpftpserver.data.program`.
+- **Changes through the server's admin API** have the Windows account of the server, and `programs` starts with `admin API`. If your own scripts do that at night, add a line after the one with `"8001"`: `| WHERE NOT STARTS_WITH(winlog.event_data.Program, "admin API")`. In that log, in syslog and in what the server sends itself the name is `bpftpserver.data.program`.

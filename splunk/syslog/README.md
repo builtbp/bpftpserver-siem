@@ -9,11 +9,11 @@ Send BulletProof FTP Server's syslog messages to Splunk, with nothing to install
 > - The messages in that check are [samples](../../samples/): made up, in the form of the server's syslog messages. A lab build of the server sent 3,083 messages to a test script on 2026-12-22, with FTP, FTPS and SFTP, admin changes (8001) and limited mode (5002). They went through the same settings into Splunk 10.6.2.5 too: each of the 1,171 messages that are not commands arrived once, with the right values.
 > - The two searches for [alerts](../README.md#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days.
 > - The rsyslog settings were also tried on Ubuntu 22.04, Debian 12 and Rocky Linux 9, on 2026-12-22. Every message was in the file, unchanged.
-> - Not tested: events 8002 to 8004 from a real server, step 6 with a running server, the RPM package of the forwarder, UDP, TCP without TLS, RFC 3164, Splunk Connect for Syslog, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
+> - Not tested: events 8002 to 8005 from a real server, step 6 with a running server, the RPM package of the forwarder, UDP, TCP without TLS, RFC 3164, Splunk Connect for Syslog, indexers that are not also search heads, a heavy forwarder, and Splunk Cloud Platform.
 
-Collect the events in one way only: with syslog, from the [JSON Lines log](../json-log/), or from the [Windows events](../). A search over two of them would count most events twice.
+Collect the events in one way only: with syslog, [sent by the server itself](../https/), from the [JSON Lines log](../json-log/), or from the [Windows events](../). A search over two of them would count most events twice.
 
-Take the JSON Lines log if you can install the forwarder on the FTP server. Every edition writes it, no value is shortened, and the forwarder sends what it missed when Splunk or the network was away. Syslog needs the Business or Enterprise edition or the trial, and keeps at most 1,024 messages for a collector that does not answer.
+Take the JSON Lines log if you can install the forwarder on the FTP server. Every edition writes it, no value is shortened, and the forwarder sends what it missed when Splunk or the network was away. Syslog needs the Business or Enterprise edition or the trial, and keeps at most 1,024 messages for a collector that does not answer. With the Enterprise edition the server can also send the events [itself](../https/), without this other machine.
 
 | Path | What it is | Where it goes |
 | --- | --- | --- |
