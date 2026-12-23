@@ -136,7 +136,7 @@ BPFTPEvents
 | order by TimeGenerated desc
 ````
 
-The [analytics rules](../analytics-rules/README.md) do not use these alerts. They count the failed logins, downloads and deletes themselves, so an attack does not raise two alerts in Microsoft Sentinel. But the server counts downloads and deletes also when it does not log them, and that is the default. The rules cannot see those.
+The [analytics rules](../analytics-rules/README.md) do not use these alerts. They count the failed logins, downloads and deletes themselves, so an attack does not raise two alerts in Microsoft Sentinel. The server counts more than they can: also the downloads and deletes that it does not log. In the Windows Event Log they are off by default. If you leave them off, use the search above to find a mass download or a mass delete.
 
 ## Check the events of your own server
 
