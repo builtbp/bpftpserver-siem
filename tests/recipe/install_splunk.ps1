@@ -1,4 +1,4 @@
-# Steps 2 to 4 of splunk/README.md: Splunk Enterprise with its trial license, a Universal Forwarder and the add-on.
+# Steps 2 to 4 of splunk/README.md: Splunk Enterprise with its trial license, the add-on and a Universal Forwarder.
 # Both programs are on this one machine, so the forwarder gets its own management port. The steps of
 # splunk/json-log/README.md are the same with another inputs.conf (-Inputs).
 param([string]$Inputs = 'splunk\forwarder\inputs.conf', [string]$Version = '10.9.0.3', [string]$Build = 'ea9017c935fa', [string]$Root = 'C:\recipe\splunk')

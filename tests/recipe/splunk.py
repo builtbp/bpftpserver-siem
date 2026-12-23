@@ -24,10 +24,10 @@ import elastic
 from elastic import REPO
 
 EVENTS = "index=bpftpserver eventtype=bpftp_events "
-COLUMNS = ("_time _raw host bpftp_* action user src session_id object_path file_path file_name bytes reason "
+COLUMNS = ("_time _raw host sourcetype bpftp_* action user src session_id object_path file_path file_name bytes reason "
            "authentication_method")
 # bpftp_p1 to bpftp_p10 are the values before the add-on names them, and bpftp_computer is for "dest".
-NOT_COMPARED = re.compile(r"_|host$|bpftp_(p\d+|computer)$")
+NOT_COMPARED = re.compile(r"_|host$|sourcetype$|bpftp_(p\d+|computer)$")
 MESSAGES = (0, 1000, 5002, 6010, 6011)
 CHANGES = {"added": "created", "changed": "modified", "removed": "deleted"}
 ACTIONS = {2002: "success", 2003: "failure", 3002: "created", 3003: "failure", 3012: "success", 3013: "failure",
@@ -258,6 +258,8 @@ def check(folder):
            "%d in Windows, %d in Splunk" % (len(events), len(rows)))
     for e in [e for e in events if e.record not in found][:5]:
         print("      not in Splunk: Event ID %d of %s" % (e.id, e.time))
+    kinds = collections.Counter(row["sourcetype"] for row in rows)
+    report("every event has the add-on's source type", set(kinds) == {"bpftpserver:eventlog"}, str(dict(kinds)))
     report.values(found, {e.record: (e.time, fields(e)) for e in events})
     report.searches(events)
     return report.end()
