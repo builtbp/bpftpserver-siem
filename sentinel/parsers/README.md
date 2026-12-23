@@ -100,6 +100,43 @@ With [log shipping](../DEPLOY.md#without-an-agent-log-shipping), the events are 
 - **An event can arrive late.** When it is more than two days old, Azure puts the time of its arrival into `TimeGenerated`. The column `event_time` of the table keeps its own time, and `BPFTPEvents` returns that one. So the clock of the server has to be right. The ASIM parsers have the own time of an event in `EventStartTime`. A time range that you choose in the portal or in the workbook goes by the arrival.
 - **Many events need a filter.** To find second copies, `BPFTPEvents` has to compare all the events that it reads. With millions of them, filter by time, `EventID` or `Computer` first. In a test with five million made-up events, a search in one day took 3 to 7 seconds, and a count over all of them 2 to 15. A search for one user without a time took 29 seconds, and a list of the newest 100 without a time failed.
 
+## Alerts that the server raises itself
+
+> **Tested with made-up events only, on 2026-12-23.** No build that you can download raises these alerts yet.
+
+Server builds later than 2027.0.0.1 BETA watch their own log, in the Enterprise edition and in the trial. When there are too many failed logins, downloads or deletes in a short time, the server writes a security alert. It is an event like the others:
+
+| Event ID | Alert |
+| --- | --- |
+| 8011 | Brute force against one account |
+| 8012 | Password spray |
+| 8013 | The server has banned an address |
+| 8014 | Mass download |
+| 8015 | Mass delete |
+| 8016 | An admin change outside the working hours that are set in the server |
+| 8017 | Many failed TLS or SSH handshakes |
+| 8018 | A test alert, sent from the settings page of the server |
+
+`Detail` is the alert as a sentence. `User` and `ClientIP` say whom it is about, and `Bytes` is the size of a mass download. Four columns are only for these events:
+
+| Column | Meaning |
+| --- | --- |
+| `Count` | How many events raised the alert: failed logins (8011), different accounts (8012), files (8014 and 8015) or failed handshakes (8017) |
+| `Minutes` | The minutes in which they came |
+| `SinceLast` | How many there were since the last alert of this kind about the same account or address. Empty for the first one |
+| `HeldAlerts` | The server raises at most 10 alerts of one kind in 10 minutes. One more event then says here how many others there were |
+
+This search shows the latest ones:
+
+````kusto
+BPFTPEvents
+| where TimeGenerated > ago(1d) and EventID between (8011 .. 8017)
+| project TimeGenerated, Computer, Activity, User, ClientIP, Count, Minutes, Detail
+| order by TimeGenerated desc
+````
+
+The [analytics rules](../analytics-rules/README.md) do not use these alerts. They count the failed logins, downloads and deletes themselves, so an attack does not raise two alerts in Microsoft Sentinel. But the server counts downloads and deletes also when it does not log them, and that is the default. The rules cannot see those.
+
 ## Check the events of your own server
 
 Turn on every event, then log in, fail a login, and upload, download, rename and delete a file. This shows the newest event of each kind, with its values in their columns:
@@ -142,6 +179,7 @@ More was tested on Microsoft's query engine alone, with rows that were written i
 - **The same traffic, both ways.** A test build had logged 680 events in its JSON log and in the Windows log. `BPFTPEvents` gave the same values for 679 of them. The other one has a line break in a user name (see the table above).
 - **Hidden values.** 2,106 made-up events, with each combination of kept, hashed and left out names, addresses and paths, gave the values that follow from the server's source. So did the events that a test build had logged with hashes in place of these values.
 - **Copies.** 217 events that arrived as 426 copies gave the same result as without copies.
+- **The server's own alerts.** Made-up events of all eight kinds, worded as in the server's source, gave the right values both ways: as Windows events in ten forms, and as records that the server sends itself. So did the same events with names and addresses kept, hashed and left out.
 - **Late events.** 145 made-up events with 240 arrivals, up to eight days late, gave the same as the tests in this repository: their own times, and each late event once.
 - **The ASIM parsers** for these events have no errors in Microsoft's tests. For the [samples](../../samples/) they return the same as the ones for Windows events, and in addition the protocol, the port and the host name of the client.
 

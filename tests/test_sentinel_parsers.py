@@ -97,10 +97,24 @@ REAL_EVENTS = [
             "https", "working", "910", "2", "0", "", "", "Azure did not accept the request: check the name of the stream", ""]),
     (8005, ["Log shipping: the collector refused 40 events (they are too long). They are kept and tried again later. 3 older ones had to make room and are lost.",
             "https", "working", "910", "1000", "3", "3", "", "they are too long", ""]),
+    (8011, ["admin", "203.0.113.50", "Brute force: 10 failed logins for account [admin] from 203.0.113.50 in 5 minutes.", "10", "5", "", "", ""]),
+    (8012, ["erin", "203.0.113.50", "Password spray: failed logins for 5 different accounts from 203.0.113.50 in 10 minutes, the last one for account [erin]. "
+            "That makes 64 failed logins since the last alert.", "5", "10", "", "64", ""]),
+    (8013, ["", "2001:db8:0:1::17", "Address banned: the server has banned 2001:db8:0:1::/64.", "", "", "", "", ""]),
+    (8014, ["alice", "198.51.100.23", "Mass download: account [alice] downloaded 100 files (4.6 GB) in 10 minutes, the last one to 198.51.100.23.",
+            "100", "10", "5000000000", "", ""]),
+    (8014, ["", "", "Mass download: there were 92 more alerts in the last 10 minutes, among them for [bob], [carol].", "", "10", "", "", "92"]),
+    (8015, ["alice", "198.51.100.23", "Mass delete: account [alice] deleted 50 files and folders in 10 minutes, the last one from 198.51.100.23.",
+            "50", "10", "", "", ""]),
+    (8016, ["CONTOSO\\admin", "", "Admin change outside working hours: [CONTOSO\\admin] changed a setting or an account on Sunday at 03:12. "
+            "That makes 14 changes since the last alert.", "", "", "", "14", ""]),
+    (8017, ["", "198.51.100.90", "Failed handshakes: 20 failed TLS or SSH handshakes from 198.51.100.90 in 5 minutes.", "20", "5", "", "", ""]),
+    (8018, ["CONTOSO\\admin", "", "Test alert: [CONTOSO\\admin] has sent it from the alerts page of the server. No rule has raised it.",
+            "", "", "", "", ""]),
 ]
 
 # The columns of BPFTPEvents that hold a value of an event. Without a value, a number is null and a text is empty.
-NUMBERS = ("Bytes", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds")
+NUMBERS = ("Bytes", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Count", "Minutes", "SinceLast", "HeldAlerts")
 VALUES = ("User", "ClientIP", "SessionID", "FilePath", "Detail", "Result", "Protocol", "Method",
           "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue",
           "Output", "State", "Reason", "Version", *NUMBERS)
@@ -265,7 +279,7 @@ class EventsFunction(unittest.TestCase):
         for name, form in FORMS.items():
             with self.subTest(name):
                 cases = []
-                for event_id in (3024, 2003, 8001, 8002, 1000):
+                for event_id in (3024, 2003, 8001, 8002, 8014, 1000):
                     names = names_for(event_id)
                     for shift in range(len(HARD_VALUES)):
                         values = [HARD_VALUES[(shift + i) % len(HARD_VALUES)] for i in range(len(names))]
@@ -276,7 +290,8 @@ class EventsFunction(unittest.TestCase):
 
     def test_values_can_be_missing_at_the_end(self):
         for event_id, values in ((3012, ["alice", "198.51.100.23", "7", "/a", "text"]), (2003, ["bob", "203.0.113.7", "7", "", "why", "FTP", "password"]),
-                                 (3012, []), (8001, ["CONTOSO\\admin", "FTP01"]), (8002, ["Text log stopped working.", "text", "failed", "7"])):
+                                 (3012, []), (8001, ["CONTOSO\\admin", "FTP01"]), (8002, ["Text log stopped working.", "text", "failed", "7"]),
+                                 (8011, ["alice", "203.0.113.7", "Brute force", "10"])):
             self.assert_row(open_workspace([event(event_id, values)]).query("BPFTPEvents").rows[0], event_id, values)
         # A value cut off in the middle, without its closing tag.
         row = event(3012, [], data="<EventData><Data Name=\"User\">alice</Data><Data Name=\"ClientIP\">198.51.1")
@@ -293,7 +308,7 @@ class EventsFunction(unittest.TestCase):
     def test_every_event_has_a_name(self):
         ids = [0, 1000, *range(2001, 2005), *range(3001, 3004), *range(3011, 3014), *range(3021, 3025), *range(4001, 4007),
                *range(4010, 4017), 5001, 5002, 6001, 6002, 6010, 6011, 7001, 7002, 7003,
-               *range(8001, 8007), *range(9001, 9005)]
+               *range(8001, 8007), *range(8011, 8019), *range(9001, 9005)]
         names = open_workspace([event(i, ["x", "y"]) for i in ids]).query("BPFTPEvents").column("Activity")
         self.assertFalse([n for n in names if not n or n.startswith("Event ")])
 
@@ -343,7 +358,7 @@ class ServerRecords(unittest.TestCase):
 
     def test_hard_values(self):
         cases = []
-        for event_id in (3024, 2003, 8001, 8002, 5002):
+        for event_id in (3024, 2003, 8001, 8002, 8014, 5002):
             names = names_for(event_id)
             for shift in range(len(HARD_VALUES)):
                 values = {n: HARD_VALUES[(shift + i) % len(HARD_VALUES)] for i, n in enumerate(names)}

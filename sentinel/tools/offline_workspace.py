@@ -39,6 +39,7 @@ ACTIVITY = ("User", "ClientIP", "SessionID", "Path", "Detail", "Bytes", "Result"
 LOGIN_FAILED = ("User", "ClientIP", "SessionID", "Path", "Detail", "Protocol", "Method", "Result")
 ADMIN_CHANGE = ("User", "Machine", "Origin", "Program", "Page", "Setting", "Action", "OldValue", "NewValue")
 LOG_OUTPUT = ("Detail", "Output", "State", "Written", "Waiting", "Dropped", "Lost", "DurationSeconds", "Reason", "Version")
+ALERT = ("User", "ClientIP", "Detail", "Count", "Minutes", "Bytes", "SinceLast", "HeldAlerts")
 MESSAGE_IDS = (0, 1000, 5002, 6010, 6011)
 LEVELS = {2: "Error", 3: "Warning", 4: "Information"}
 
@@ -51,7 +52,7 @@ def arrival(when, ingested=None):
 
 def names_for(event_id):
     return MESSAGE if event_id in MESSAGE_IDS else \
-        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, **dict.fromkeys(range(8002, 8007), LOG_OUTPUT)}.get(event_id, ACTIVITY)
+        {2003: LOGIN_FAILED, 8001: ADMIN_CHANGE, **dict.fromkeys(range(8002, 8007), LOG_OUTPUT), **dict.fromkeys(range(8011, 8019), ALERT)}.get(event_id, ACTIVITY)
 
 
 def event_data(event_id, values, named=True, quote='"', closed=False, gap="", wrapper=("<EventData>", "</EventData>"),
@@ -85,7 +86,9 @@ def event(event_id, values, when=START, ingested=None, data=None, level=4, **for
 ACTIONS = {2001: "FTPClient_IPConnected", 2002: "FTPClient_LoggedIn", 3001: "UL_Start", 3002: "UL_Done", 3003: "UL_Abort",
            3011: "DL_Start", 3012: "DL_Done", 3013: "DL_Abort", 3021: "Delete_Allow", 3022: "RenameDst_Allow", 3023: "MKDIR_Allow",
            3024: "CHDIR_Allow", 4001: "Upload_Deny", 4002: "DL_Deny", 4003: "Delete_Deny", 4004: "RenameDst_Deny", 4005: "MKDIR_Deny",
-           4006: "CHDIR_Deny", 4011: "FTPClient_BannedIP", 4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error"}
+           4006: "CHDIR_Deny", 4011: "FTPClient_BannedIP", 4015: "BANIP_AddedToList", 6001: "FTPS_Error", 6002: "SFTP_Error",
+           8011: "ALERT_BRUTE_FORCE", 8012: "ALERT_PASSWORD_SPRAY", 8013: "ALERT_ADDRESS_BANNED", 8014: "ALERT_MASS_DOWNLOAD",
+           8015: "ALERT_MASS_DELETE", 8016: "ALERT_ADMIN_CHANGE", 8017: "ALERT_FAILED_HANDSHAKES", 8018: "ALERT_TEST"}
 # What the text of an event can hold. It is left out when one of these is hidden. Any other event: all three.
 TEXT_HOLDS = {2001: {"ip"}, 2002: {"user"}, 2003: {"user", "ip"}, 2004: set(), 4010: set(), 4011: {"ip"}, 4012: set(), 4013: set(),
               4015: {"ip"}, 4016: set(), **{n: {"path"} for n in (*range(3001, 3025), *range(4001, 4007))}}
@@ -110,18 +113,22 @@ def hide(event_id, values, user="keep", ip="keep", path="keep"):
     """The values of an event after the server hid some of them. Each kind is "keep", "hash" or "drop"."""
     modes = {"user": user, "ip": ip, "path": path}
     hidden = {kind for kind, mode in modes.items() if mode != "keep"}
-    if not hidden or names_for(event_id) not in (ACTIVITY, LOGIN_FAILED):
+    if not hidden or names_for(event_id) not in (ACTIVITY, LOGIN_FAILED, ALERT):
         return values
 
     def instead(kind, value):
         return value if kind not in hidden else hash_of(kind, value) if modes[kind] == "hash" else ""
 
+    left_out = ": details left out by the privacy setting"
+    if names_for(event_id) is ALERT:
+        name, address, _, *rest = values
+        return [instead("user", name), instead("ip", address), ACTIONS[event_id] + left_out, *rest]
     name, address, session, where, text, *rest = values
     # A rename holds two paths, except for a refusal of its first step.
     paths = where.split(" -> ", 1) if event_id in (3022, 4004) and "(Initial Protocol Request)" not in text else [where]
     if hidden & TEXT_HOLDS.get(event_id, set(modes)):
         action = "UL_Partial_Deleted" if "Partial file of" in text else ACTIONS.get(event_id, "Event")
-        text = own_words(text, name) if event_id == 2003 else action + ": details left out by the privacy setting"
+        text = own_words(text, name) if event_id == 2003 else action + left_out
     return [instead("user", name), instead("ip", address), session, " -> ".join(filter(None, (instead("path", p) for p in paths))), text, *rest]
 
 
@@ -164,6 +171,13 @@ def record(event_id, values, when=START, ingested=None, level=4, protocol=""):
         data.update({name: value[column] for name, column in (("output", "Output"), ("state", "State"), ("version", "Version")) if value[column]})
         data.update({name: int(value[column]) for name, column in (
             ("written", "Written"), ("waiting", "Waiting"), ("dropped", "Dropped"), ("lost", "Lost"), ("duration_seconds", "DurationSeconds")) if value[column]})
+    elif names is ALERT:
+        for field, text in (("user", value["User"]), ("client_ip", value["ClientIP"])):
+            put(field, text)
+        hidden = value["Detail"].startswith("ALERT_")
+        fields["message"] = value["Detail"] if hidden else "SECURITY ALERT: " + value["Detail"]
+        data.update({name: int(value[column]) for name, column in (
+            ("count", "Count"), ("minutes", "Minutes"), ("total_bytes", "Bytes"), ("since_last", "SinceLast"), ("held_alerts", "HeldAlerts")) if value[column]})
     else:
         # A rename has two paths, except for a refusal of its first step.
         two = event_id in (3022, 4004) and "(Initial Protocol Request)" not in value["Detail"]
