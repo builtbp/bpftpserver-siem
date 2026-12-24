@@ -7,7 +7,8 @@ name: Splunk recipe
 # yet, so a script writes the samples to it as the server does.
 # syslog: follows splunk/syslog/README.md on a Linux machine. A script sends the samples as the server does.
 # https: the same for splunk/https/README.md.
-# installed-server: the installed server writes its log and sends it itself, after the steps in its window.
+# installed-server: the installed server writes its log and sends it itself, after the steps in its window. It is off
+# until customers can download a build that does this.
 # All of a job, Splunk Enterprise with its trial license included, is on one throwaway machine.
 on:
   workflow_dispatch:
@@ -159,6 +160,7 @@ jobs:
 
   # Here the installed server writes its log and sends it. Its window is used as the README says.
   installed-server:
+    if: false # 2027.0.0.1 BETA has none of these logs. The next public beta has them.
     name: ${{ matrix.way }}, from the installed server
     runs-on: windows-2022
     timeout-minutes: 60
