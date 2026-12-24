@@ -1,0 +1,80 @@
+# Rehearsal for the recipe checks of the installed server (pull request 49), with the build customers can download today.
+# This branch is never merged. It has one guide for each of two boxes that this build already has on the same page.
+name: Rehearsal of the window steps
+
+on:
+  push:
+    branches: [claude/second-beta-rehearsal]
+
+permissions:
+  contents: read
+
+env:
+  RECIPE_PROTOCOLS: FTP FTPS SFTP
+
+jobs:
+  window:
+    name: The steps in the window of the installed server
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      SETTINGS: C:\ProgramData\BulletProof Software\BulletProof FTP Server\bpftpserver.ini
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko pillow
+      - run: python rehearsal/prepare.py
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+      - name: Install the BulletProof FTP Server build customers can download
+        run: tests/recipe/install_server.ps1
+      - name: Start the server, and do the steps of two guides in its window
+        timeout-minutes: 8
+        run: |
+          tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR -Settings (Split-Path $env:SETTINGS)
+          $server = Get-Process bpftpserver
+          foreach ($guide in 'rehearsal/screen.md', 'rehearsal/file.md') {
+            python rehearsal/window.py $server.Id $env:SETTINGS $guide
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: The settings after both
+        if: always()
+        run: Get-Content $env:SETTINGS | Select-String '^\[Log|^Logging'
+      - name: A little of everything over each protocol
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: python tests/recipe/traffic.py protocols
+      - name: What is rare
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: python tests/recipe/traffic.py rare
+      - name: The server ends with its own command
+        if: ${{ !cancelled() }}
+        run: tests/recipe/stop_server.ps1 -Dir $env:SERVER_DIR
+      - name: How many events of each kind Windows has
+        if: ${{ !cancelled() }}
+        run: |
+          $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'BulletProof FTP Server' }
+          $events | Group-Object Id | Sort-Object { [int]$_.Name } | ForEach-Object { "$($_.Name): $($_.Count)" }
+          '--- of the address 127.0.0.2'
+          $events | Where-Object { $_.Properties.Value -contains '127.0.0.2' } | Group-Object Id | ForEach-Object { "$($_.Name): $($_.Count)" }
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: pictures
+          path: |
+            C:\recipe\pictures
+            C:\recipe\screen.png
+          if-no-files-found: ignore
