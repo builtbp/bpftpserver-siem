@@ -145,7 +145,7 @@ def wanted_rows(events):
 
     sizes = [(key[0], sum(int(e.values.get("Bytes", 0)) for e in found), str(len(found))) for key, found in by(of(3012, 3013), "User")]
     failed = [e for e in of(2003) if e.values.get("Method") != "publickey"]
-    refused = of(*range(4001, 4007), *range(4010, 4015), 4016)
+    refused = of(*range(4001, 4008), *range(4010, 4015), 4016)
     accounts = collections.defaultdict(set)
     for (address, user), found in by(failed, "ClientIP", "User"):
         for e in found:
