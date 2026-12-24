@@ -64,7 +64,10 @@ def entry(value, host, fingerprint, secret):
 def is_on(settings, field):
     """Whether the settings file says that this log is on."""
     section, name = SWITCHES[field]
-    text = pathlib.Path(settings).read_bytes().decode("latin-1")
+    try:
+        text = pathlib.Path(settings).read_bytes().decode("latin-1")
+    except OSError:  # the server is writing it
+        return False
     return re.search(r"^\[%s\]\s*$(?:(?!^\[).)*^%s=1\s*$" % (section, name), text, re.M | re.S) is not None
 
 
@@ -276,19 +279,21 @@ class Window:
                 ("WM_COMMAND", lambda: self.user.PostMessageW(self.user.GetParent(window), WM_COMMAND, self.user.GetDlgCtrlID(window) & 0xFFFF, window))]
 
     def press(self, name, done):
+        """Presses this button until done() says yes, and returns the way that worked."""
         button = self.one("TRzButton", name)
         for way, press in self.ways(button):
             press()
             if wait(done, 6):
                 return way
             self.stop_at_a_message_box()
-        raise SystemExit("%s did nothing" % name)
+        return None
 
     def send_a_test_event(self):
         """Returns what the page says about it."""
         said = self.one("TRzMemo")
         self.write(said, "")  # the same words twice are two answers
-        self.press("Send a Test Event", lambda: self.text(said))
+        if not self.press("Send a Test Event", lambda: self.text(said)):
+            raise SystemExit("Send a Test Event did nothing")
         wait(lambda: not self.text(said).startswith("Sending a test event"), 90)
         if " has taken the test event." not in self.text(said):
             raise SystemExit(self.text(said))
@@ -296,8 +301,8 @@ class Window:
 
 
 def follow(window, settings, readme, host=None, fingerprint=None, secret=None):
-    """The steps of the README. Nobody can see from outside whether a box is checked. So when the log is not on after the Save,
-    the box did not take a click, and all is done again with the next way to check it."""
+    """The steps of the README. Nobody can see from outside whether a box is checked, and a Save stays on its page. So the settings
+    file has to say that the log is on. If it does not, the box did not take a click, and all is done again with the next way."""
     page, fields = steps(readme)
     switch = next(name for name in fields if name in SWITCHES)
     for number in range(4):
@@ -317,8 +322,9 @@ def follow(window, settings, readme, host=None, fingerprint=None, secret=None):
                 print("%s: %s" % (name, "******" if hidden else entry(value, host, fingerprint, secret)))
         if page[-1] == "Log Shipping":
             print(window.send_a_test_event())
-        print("saved, with", window.press("Save", lambda: not window.shown(CHECK, switch)))
-        if wait(lambda: is_on(settings, switch), 5):
+        way = window.press("Save", lambda: is_on(settings, switch))
+        if way:
+            print("saved, with", way)
             return
     raise SystemExit("the log is not on after the Save")
 
