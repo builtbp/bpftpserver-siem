@@ -107,6 +107,19 @@ class WhatTheRecipeTestExpects(unittest.TestCase):
             with self.subTest(when=when, hours=hours):
                 self.assertEqual(alerts.outside(datetime.datetime.fromisoformat(when), "America/New_York", *hours), expected)
 
+    def test_the_admin_changes_of_a_log(self):
+        texts = (ROOT / "samples/json-log/basic-lines.jsonl").read_text(encoding="utf-8").split("\n")
+        first = datetime.datetime(2026, 11, 29, 14, 2, 27, tzinfo=alerts.UTC)  # a Sunday
+        for product, accounts in (alerts.Splunk, ["R&D/HomeDir", "alice/Pass"]), (alerts.Elastic, ["HomeDir", "Pass"]):
+            with self.subTest(product):
+                changes = alerts.changes_in(texts, "FTP01", product.setting)
+                rows = alerts.change_rows(changes, "America/New_York", "08:00", "18:00", "12345")
+                self.assertEqual(rows[0], (first, "FTP01", "EXAMPLE\\administrator", 3, ["Connections", "Groups", "User accounts"],
+                                           ["FtpServer/Port", *accounts], ["local console", "remote desktop from ADMIN-PC 198.51.100.7"],
+                                           ["console"], first.replace(minute=0, second=0)))
+                self.assertEqual([row[2:4] + row[7:8] for row in rows[1:]], [("EXAMPLE\\svc-ftp", 1, ["admin API"])])
+                self.assertEqual(alerts.change_rows(changes, "America/New_York", "08:00", "18:00", "0"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -138,6 +138,11 @@ jobs:
       - name: Compare Splunk with the log
         timeout-minutes: 8
         run: python tests/recipe/splunk_json.py check samples/json-log
+      - name: The search for admin changes outside working hours, with those of the log
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py splunk log (Get-ChildItem samples/json-log/*.jsonl)
       # Not in the job "splunk": it changes the clock of its machine, and Splunk does not find new events after that.
       - name: The searches for alerts, with made-up logins and admin changes as Windows events
         timeout-minutes: 10
@@ -217,6 +222,12 @@ jobs:
       - name: Compare Splunk with the server's own log
         timeout-minutes: 6
         run: python tests/recipe/real_server.py splunk ${{ matrix.way }} (Split-Path $env:SETTINGS)
+      - name: The search for admin changes outside working hours, with those of the log
+        if: matrix.way == 'json-log'
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py splunk log "$(Split-Path $env:SETTINGS)\bpftpserver.jsonl"
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1

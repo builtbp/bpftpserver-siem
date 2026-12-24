@@ -143,10 +143,14 @@ class Window:
         self.user.GetWindowRect(window, ctypes.byref(found))
         return found.top, found.left, found.bottom, found.right
 
+    def is_visible(self, window):
+        """Windows itself says no when the machine has no screen. So this reads the style of the window."""
+        return self.user.GetWindowLongW(window, -16) & 0x10000000  # GWL_STYLE, WS_VISIBLE
+
     def is_shown(self, window):
-        """Windows itself says no when the machine has no screen. So this asks every window up to the main one."""
+        """Whether it is visible, and everything around it, up to the main window."""
         while window and window != self.form:
-            if not self.user.GetWindowLongW(window, -16) & 0x10000000:  # GWL_STYLE, WS_VISIBLE
+            if not self.is_visible(window):
                 return False
             window = self.user.GetParent(window)
         return True
@@ -161,6 +165,13 @@ class Window:
         if len(found) != 1:
             raise SystemExit("the page has %d of %s %s" % (len(found), kind, name))
         return found[0]
+
+    def stop_at_a_message_box(self):
+        """The server does nothing else until somebody answers it."""
+        for window in self.windows():
+            if self.kind(window) in ("#32770", "TMessageForm") and self.is_visible(window):
+                texts = [self.text(part) for part in [window, *self.windows(window)]]
+                raise SystemExit("the server shows a message box: %s" % " | ".join(text for text in texts if text))
 
     # The page
 
@@ -188,10 +199,15 @@ class Window:
         """The tree of the settings, while it is shown and has its items."""
         return next((window for window in self.shown("TRzTreeView") if self.send(window, TVM_GETCOUNT)), None)
 
+    def buttons(self):
+        """The bar with the buttons."""
+        self.stop_at_a_message_box()
+        return next((window for window in self.shown("TRzToolbar") if self.user.GetParent(window) == self.form), None)
+
     def open_settings(self):
         """The button "Settings" is the second one. The buttons have no window of their own, so this clicks further and further to
         the right until the tree is there. The server takes connections before its window is complete, so this waits for the buttons."""
-        bar = wait(lambda: next((window for window in self.shown("TRzToolbar") if self.user.GetParent(window) == self.form), None), 60)
+        bar = wait(self.buttons, 60)
         if not bar:
             raise SystemExit("the window of the server has no buttons")
         top, _, bottom, _ = self.place(bar)
@@ -265,8 +281,7 @@ class Window:
             press()
             if wait(done, 6):
                 return way
-            if any(self.kind(window) in ("#32770", "TMessageForm") for window in self.windows()):
-                raise SystemExit("a message box is open after %s" % name)
+            self.stop_at_a_message_box()
         raise SystemExit("%s did nothing" % name)
 
     def send_a_test_event(self):

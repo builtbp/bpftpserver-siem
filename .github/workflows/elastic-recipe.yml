@@ -171,6 +171,11 @@ jobs:
       - name: Compare Elasticsearch with the log
         timeout-minutes: 6
         run: python tests/recipe/elastic_json.py check samples/json-log 1
+      - name: The search for admin changes outside working hours, with those of the log
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py elastic log (Get-ChildItem samples/json-log/*.jsonl)
       - name: Filebeat loses its place and sends every line again. The index must keep one of each
         timeout-minutes: 6
         run: |
@@ -263,6 +268,12 @@ jobs:
       - name: Compare Elasticsearch with the server's own log
         timeout-minutes: 6
         run: python tests/recipe/real_server.py elastic ${{ matrix.way }} (Split-Path $env:SETTINGS)
+      - name: The search for admin changes outside working hours, with those of the log
+        if: matrix.way == 'json-log'
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py elastic log "$(Split-Path $env:SETTINGS)\bpftpserver.jsonl"
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1
