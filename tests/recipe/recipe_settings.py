@@ -1,6 +1,8 @@
 """Settings for the throwaway test server: loopback only, FTP, explicit FTPS and SFTP, one folder.
 
-    python recipe_settings.py C:\\recipe\\server
+    python recipe_settings.py C:\\recipe\\server [SETTINGS]
+
+SETTINGS is the folder for the settings of the server, if it is not in the other one.
 """
 import datetime
 import pathlib
@@ -61,11 +63,11 @@ IPs=+127.0.0.1
 """
 
 
-def write(root):
+def write(root, settings=None):
     root = pathlib.Path(root)
-    settings = root / "settings"
-    settings.mkdir(parents=True)
-    (root / "home").mkdir()
+    settings = pathlib.Path(settings or root / "settings")
+    settings.mkdir(parents=True, exist_ok=True)
+    (root / "home").mkdir(parents=True)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "bpftp-recipe-test")])
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -83,4 +85,4 @@ def write(root):
 
 
 if __name__ == "__main__":
-    write(sys.argv[1])
+    write(*sys.argv[1:])

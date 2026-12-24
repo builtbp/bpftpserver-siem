@@ -19,7 +19,7 @@ Collect the events in one way only: from this log, [sent by the server itself](.
 
 ## Set it up
 
-1. In BulletProof FTP Server open Settings, Logging, check **Write a JSON Lines log file**, and save. The file is `bpftpserver.jsonl`, in the folder of the text log. It gets the events that are checked under Settings, Logging, Events, **File Logging**. All of them are checked at first.
+1. In BulletProof FTP Server open Settings, Logging, Settings. Check **Write a JSON Lines log file**, and save. The file is `bpftpserver.jsonl`, in the folder of the text log. It gets the events that are checked under Settings, Logging, Events, **File Logging**. All of them are checked at first.
 2. In Splunk create an index named `bpftpserver`, and turn on receiving on port 9997: **Settings > Forwarding and receiving**.
 3. Install the add-on before the first line arrives, because Splunk uses a part of it while it reads the log. It goes on your search heads, and on your indexers or the heavy forwarder that gets the log. Step 3 of the [Windows events](../README.md#set-it-up) shows how.
 4. On the FTP server install the Universal Forwarder. Put [`inputs.conf`](inputs.conf) in an app such as `etc/apps/bpftpserver_inputs/local/`, and the `outputs.conf` of the [Windows events](../README.md#set-it-up) next to it. If the server keeps its settings or its log in another folder, change the path in `inputs.conf`. Then restart the forwarder.

@@ -1,10 +1,9 @@
-# Starts the server on its own settings folder and waits until it answers.
-param([Parameter(Mandatory)][string]$Dir, [string]$Root = 'C:\recipe\server')
+# Starts the server on this settings folder and waits until it answers.
+param([Parameter(Mandatory)][string]$Dir, [string]$Root = 'C:\recipe\server', [string]$Settings = "$Root\settings")
 $ErrorActionPreference = 'Stop'
-$settings = Join-Path $Root 'settings'
 $wanted = @(26121) + @(if ($env:RECIPE_PROTOCOLS -match 'SFTP') { 26222 })
 if (-not (Test-Path $Root)) {
-    python "$PSScriptRoot\recipe_settings.py" $Root
+    python "$PSScriptRoot\recipe_settings.py" $Root $Settings
     if ($LASTEXITCODE) { throw 'could not write the settings' }
     # The product's own tool adds the accounts. The password is random and only on this machine.
     foreach ($user in @('recipe-user', 'RWDAMLSK'), @('recipe-reader', 'RLS')) {
@@ -12,7 +11,7 @@ if (-not (Test-Path $Root)) {
         if ($LASTEXITCODE -or -not (Select-String -Path "$settings\bpftpserver-users.ini" -Pattern "^Login=$($user[0])$" -Quiet)) { $out | Select-Object -First 5; throw "the account $($user[0]) was not added" }
     }
 }
-$p = Start-Process "$Dir\bpftpserver.exe" -ArgumentList "--storagepath=$settings" -PassThru
+$p = Start-Process "$Dir\bpftpserver.exe" -ArgumentList "`"--storagepath=$Settings`"" -PassThru
 $clock = [Diagnostics.Stopwatch]::StartNew()
 do {
     Start-Sleep 2

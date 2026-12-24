@@ -1,6 +1,6 @@
 # Steps 2 to 4 of splunk/README.md: Splunk Enterprise with its trial license, the add-on and a Universal Forwarder.
 # Both programs are on this one machine, so the forwarder gets its own management port. The steps of
-# splunk/json-log/README.md are the same with another inputs.conf (-Inputs).
+# splunk/json-log/README.md are the same with another inputs.conf (-Inputs), and splunk/https/README.md needs no forwarder (-Inputs '').
 param([string]$Inputs = 'splunk\forwarder\inputs.conf', [string]$Version = '10.9.0.3', [string]$Build = 'ea9017c935fa', [string]$Root = 'C:\recipe\splunk')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -33,19 +33,21 @@ do { Start-Sleep 3; $up = Get-NetTCPConnection -State Listen -LocalPort 8089 -Er
 Invoke-Splunk add index bpftpserver
 Invoke-Splunk enable listen 9997
 
-Install-Msi universalforwarder splunkforwarder 'GENRANDOMPASSWORD=1', 'LAUNCHSPLUNK=0'
-$forwarder = 'C:\Program Files\SplunkUniversalForwarder\etc'
-$app = "$forwarder\apps\bpftpserver_inputs\local"
-New-Item -ItemType Directory -Force $app | Out-Null
-Copy-Item "$repo\$Inputs" $app
-$output = [regex]::Match((Get-Content "$repo\splunk\README.md" -Raw), '(?ms)^```ini\r?\n(\[tcpout\].*?)^```').Groups[1].Value
-if ($output -notmatch 'SPLUNK-HOST') { throw 'no outputs.conf in splunk/README.md' }
-Set-Content "$app\outputs.conf" $output.Replace('SPLUNK-HOST', 'localhost')
-Set-Content "$forwarder\system\local\web.conf" "[settings]`r`nmgmtHostPort = 127.0.0.1:8090"
+if ($Inputs) {
+    Install-Msi universalforwarder splunkforwarder 'GENRANDOMPASSWORD=1', 'LAUNCHSPLUNK=0'
+    $forwarder = 'C:\Program Files\SplunkUniversalForwarder\etc'
+    $app = "$forwarder\apps\bpftpserver_inputs\local"
+    New-Item -ItemType Directory -Force $app | Out-Null
+    Copy-Item "$repo\$Inputs" $app
+    $output = [regex]::Match((Get-Content "$repo\splunk\README.md" -Raw), '(?ms)^```ini\r?\n(\[tcpout\].*?)^```').Groups[1].Value
+    if ($output -notmatch 'SPLUNK-HOST') { throw 'no outputs.conf in splunk/README.md' }
+    Set-Content "$app\outputs.conf" $output.Replace('SPLUNK-HOST', 'localhost')
+    Set-Content "$forwarder\system\local\web.conf" "[settings]`r`nmgmtHostPort = 127.0.0.1:8090"
+}
 
 python "$repo\tools\package_splunk_ta.py" --out-dir "$Root\dist"
 if ($LASTEXITCODE) { throw 'no package' }
 Invoke-Splunk install app (Get-Item "$Root\dist\TA-bpftpserver-*.tgz").FullName
 Restart-Service Splunkd
-Start-Service SplunkForwarder
-Get-Service Splunkd, SplunkForwarder | ForEach-Object { "$($_.DisplayName): $($_.Status)" }
+if ($Inputs) { Start-Service SplunkForwarder }
+Get-Service Splunk* | ForEach-Object { "$($_.DisplayName): $($_.Status)" }
