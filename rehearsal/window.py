@@ -10,8 +10,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tests" / "recipe"))
 import settings_page  # noqa: E402
 
-settings_page.SWITCHES = {"Logging to Screen is Active": ("LogOptions", "LoggingToScreen"),
-                          "Logging to File is Active": ("LogOptions", "LoggingToFile")}
+settings_page.SWITCHES = {"Logging to Screen is Active": ("FtpServer", "LoggingToScreen"),
+                          "Logging to File is Active": ("FtpServer", "LoggingToFile")}
 pid, settings, guide = sys.argv[1:]
 pictures = pathlib.Path(r"C:\recipe\pictures")
 pictures.mkdir(exist_ok=True)

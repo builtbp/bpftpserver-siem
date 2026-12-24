@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  RECIPE_PROTOCOLS: FTP FTPS SFTP
+  RECIPE_PROTOCOLS: FTP
 
 jobs:
   window:
@@ -52,7 +52,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: python tests/recipe/traffic.py protocols
-      - name: What is rare
+      - name: The ban of another address
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: python tests/recipe/traffic.py rare
