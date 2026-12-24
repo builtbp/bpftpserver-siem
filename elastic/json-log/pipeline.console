@@ -102,6 +102,7 @@ PUT _ingest/pipeline/bpftpserver
             "4004": { "category": ["file"], "type": ["change"] },
             "4005": { "category": ["file"], "type": ["creation"], "folder": true },
             "4006": { "category": ["file"], "type": ["access"], "folder": true },
+            "4007": { "category": ["file"], "type": ["change"] },
             "4010": { "category": ["network"], "type": ["connection", "denied"] },
             "4011": { "category": ["network"], "type": ["connection", "denied"] },
             "4012": { "category": ["network"], "type": ["connection", "denied"] },
