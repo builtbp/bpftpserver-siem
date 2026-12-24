@@ -5,7 +5,7 @@
     "id": {
       "group": null,
       "name": "TA-bpftpserver",
-      "version": "0.8.1"
+      "version": "0.8.2"
     },
     "author": [
       {
@@ -22,8 +22,7 @@
         "Security, Fraud & Compliance",
         "IT Operations"
       ],
-      "developmentStatus": "Beta",
-      "developmentStatusDescription": "splunk/README.md in https://github.com/builtbp/bpftpserver-siem says what was tested."
+      "developmentStatus": "Beta"
     },
     "commonInformationModels": null,
     "license": {

@@ -32,5 +32,9 @@ jobs:
           grep -Eq '^ *error: +0$' report.txt
           grep -Eq '^ *failure: +0$' report.txt
           grep -Eq '^ *warning: +0$' report.txt
+      - name: Splunk add-on package passes the check that Splunkbase makes when it is uploaded
+        run: |
+          pip install splunk-packaging-toolkit==1.2.8
+          slim validate dist/TA-bpftpserver-*.tgz
       - name: Tests
         run: python -m unittest discover -s tests -v

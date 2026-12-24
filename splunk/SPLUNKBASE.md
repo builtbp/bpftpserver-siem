@@ -4,7 +4,7 @@ What to enter when the add-on is submitted to [Splunkbase](https://splunkbase.sp
 
 ## Submit
 
-1. In `default/app.conf` set `check_for_updates = true`, so that Splunk tells customers about a new version. Then build the package: `python3 tools/package_splunk_ta.py` writes `dist/TA-bpftpserver-<version>.tgz`.
+1. In `default/app.conf` set `check_for_updates = true`, so that Splunk tells customers about a new version. Then build the package: `python3 tools/package_splunk_ta.py` writes `dist/TA-bpftpserver-<version>.tgz`. Check it as Splunkbase does: `pip install splunk-packaging-toolkit`, then `slim validate dist/TA-bpftpserver-<version>.tgz`. Splunkbase asks for a file that ends in `.tar.gz`. It is the same format, so rename a copy of the file.
 2. Sign in to Splunkbase with BuiltBP's vendor account. That account becomes the owner of the listing.
 3. Select **Submit an app**, and read and accept the Splunk Developer Agreement.
 4. Fill in the form as below. Splunkbase saves it as a draft.
