@@ -14,7 +14,7 @@ filebeat.inputs:
       key: /etc/filebeat/https.key  # only root can read it, and the service runs as root
     basic_auth: true
     username: bpftpserver
-    password: "${HTTPS_PASSWORD}"
+    "password": "${HTTPS_PASSWORD}"
     # This keeps the text of an event. The pipeline reads it like a line of the JSON Lines log.
     preserve_original_event: true
     # Filebeat does not use a pipeline from output.elasticsearch for an event that has an ID of its own, so it is here.
