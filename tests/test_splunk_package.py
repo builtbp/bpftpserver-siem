@@ -115,7 +115,7 @@ class PackageTest(unittest.TestCase):
     def test_listing_summary_fits_splunkbase(self):
         listing = (ROOT / "splunk" / "SPLUNKBASE.md").read_text(encoding="utf-8")
         summary = re.search(r"^### Summary\n\n(.+?)\n\n## ", listing, re.M | re.S).group(1)
-        self.assertTrue(25 <= len(summary) <= 3000, len(summary))
+        self.assertTrue(80 <= len(summary) <= 3000, len(summary))
 
 
 if __name__ == "__main__":
