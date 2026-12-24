@@ -1,0 +1,149 @@
+# Rehearsal for the recipe checks of the installed server (pull request 49): the collectors on the Windows machine of those jobs.
+# This branch is never merged. No build that customers can download sends anything yet, so the samples play the server.
+name: Rehearsal of the collectors
+
+on:
+  push:
+    branches: [claude/second-beta-rehearsal]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONIOENCODING: utf-8
+  RECIPE_PROTOCOLS: FTP
+
+jobs:
+  elastic:
+    name: elastic ${{ matrix.way }} on Windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [syslog, https]
+    env:
+      SETTINGS: C:\ProgramData\BulletProof Software\BulletProof FTP Server\bpftpserver.ini
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+      - name: Install the BulletProof FTP Server build customers can download
+        run: tests/recipe/install_server.ps1
+      # Filebeat runs on this Windows machine too. Here the paths in filebeat.yml are folders of the drive C:.
+      - name: README step 3, the certificate of the collector and its password
+        if: matrix.way != 'json-log'
+        shell: bash
+        env:
+          MSYS2_ARG_CONV_EXCL: /CN= # this shell takes other words with a slash for a folder
+        run: |
+          mkdir -p /etc/filebeat /c/etc /c/recipe/keystore
+          python tests/recipe/elastic_${{ matrix.way }}.py command "openssl req" | sed 's/sudo //' | bash -euo pipefail | tail -n 1 > /c/recipe/fingerprint
+          cp -r /etc/filebeat /c/etc/
+          if [ ${{ matrix.way }} = https ]; then
+            secret=$(python tests/recipe/elastic_https.py command "openssl rand" | bash)
+            echo "::add-mask::$secret"
+            echo "HTTPS_SECRET=$secret" >> "$GITHUB_ENV"
+            printf %s "$secret" > /c/recipe/keystore/HTTPS_PASSWORD
+          fi
+      - name: Start Elasticsearch
+        timeout-minutes: 12
+        run: tests/recipe/install_elastic.ps1 -Beat Filebeat
+      - name: The pipeline, the API key, Filebeat and its keystore
+        timeout-minutes: 5
+        run: tests/recipe/install_beat.ps1 -Beat Filebeat -Settings elastic\${{ matrix.way }}\filebeat.yml -Keys elastic_json.py
+      - name: The commands that start the service
+        run: python tests/recipe/elastic_json.py commands C:\recipe\step5.ps1
+      - name: Start the service
+        timeout-minutes: 5
+        shell: powershell
+        working-directory: C:\Program Files\Filebeat
+        run: powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
+      - name: The samples, as the server sends them
+        timeout-minutes: 5
+        run: |
+          if ('${{ matrix.way }}' -eq 'syslog') {
+            python tests/recipe/send_syslog.py 127.0.0.1 6514 (Get-Content C:\recipe\fingerprint) (Get-ChildItem samples/syslog/*).FullName
+          } else {
+            python tests/recipe/send_https.py filebeat 127.0.0.1 8443 (Get-Content C:\recipe\fingerprint) (Get-ChildItem samples/json-log/*).FullName
+          }
+      - name: Compare Elasticsearch with the samples
+        timeout-minutes: 6
+        run: |
+          python tests/recipe/elastic_${{ matrix.way }}.py check ('${{ matrix.way }}' -eq 'syslog' ? 'samples/syslog' : 'samples/json-log')
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1
+      - name: Keep the picture of the screen
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: elastic-${{ matrix.way }}-screen
+          path: C:\recipe\screen.png
+          if-no-files-found: ignore
+
+  splunk:
+    name: splunk ${{ matrix.way }} on Windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [https]
+    env:
+      SETTINGS: C:\ProgramData\BulletProof Software\BulletProof FTP Server\bpftpserver.ini
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+      - name: Install the BulletProof FTP Server build customers can download
+        run: tests/recipe/install_server.ps1
+      - name: README, Splunk Enterprise, the add-on and, for the JSON log, the Universal Forwarder
+        timeout-minutes: 25
+        run: |
+          tests/recipe/install_splunk.ps1 -Inputs ('${{ matrix.way }}' -eq 'json-log' ? 'splunk\json-log\inputs.conf' : '')
+      - name: README steps 3 and 4, the token and the fingerprint
+        if: matrix.way == 'https'
+        run: |
+          $secret = python tests/recipe/splunk_https.py token
+          if ($LASTEXITCODE) { exit 1 }
+          "::add-mask::$secret"
+          "HTTPS_SECRET=$secret" >> $env:GITHUB_ENV
+          $folder = 'C:\Program Files\Splunk'
+          (& "$folder\bin\splunk.exe" cmd openssl x509 -noout -fingerprint -sha256 -in "$folder\etc\auth\server.pem").Split('=')[1] | Set-Content C:\recipe\fingerprint
+      - name: The samples, as the server sends them
+        timeout-minutes: 5
+        run: python tests/recipe/send_https.py splunk 127.0.0.1 8088 (Get-Content C:\recipe\fingerprint) (Get-ChildItem samples/json-log/*).FullName
+      - name: Compare Splunk with the samples
+        timeout-minutes: 8
+        run: python tests/recipe/splunk_https.py check samples/json-log
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1
+      - name: Keep the picture of the screen
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: splunk-${{ matrix.way }}-screen
+          path: C:\recipe\screen.png
+          if-no-files-found: ignore
