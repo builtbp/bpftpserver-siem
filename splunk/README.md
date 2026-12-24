@@ -127,7 +127,7 @@ index=bpftpserver eventtype=bpftp_events bpftp_event_id IN (3021, 3022)
 | dedup bpftp_record_id keepempty=true
 | table _time, bpftp_user, bpftp_client_ip, bpftp_event_id, bpftp_path
 
-``` Bans and refused connections. A 4015 names the address only in its text: [-address] is banned, [+address] is allowed. ```
+``` Bans and refused connections. A 4015 names the address only in its text: [-address] is banned, [!address] is blocked for a time. 2027.0.0.1 BETA also writes it for an allowed address, [+address]. ```
 index=bpftpserver eventtype=bpftp_access_denied bpftp_event_id>=4010
 | dedup bpftp_record_id keepempty=true
 | table _time, bpftp_event_id, bpftp_client_ip, bpftp_detail

@@ -14,7 +14,7 @@ logsource:
 detection:
     selection:
         EventID: 4015
-    # The server writes 4015 for every rule added to its IP list, and [+address] allows the address.
+    # 2027.0.0.1 BETA also writes 4015 when an administrator allows an address: [+address].
     filter_allowed:
         Detail|contains: '[+'
     condition: selection and not filter_allowed

@@ -65,7 +65,7 @@ jobs:
           tests/recipe/start_server.ps1 -Dir C:\recipe\copy
           python tests/recipe/traffic.py protocols
           if ($LASTEXITCODE) { exit 1 }
-          Stop-Process -Name bpftpserver -Force
+          tests/recipe/stop_server.ps1 -Dir C:\recipe\copy
 
       - name: Start Elasticsearch
         timeout-minutes: 12
@@ -92,7 +92,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           python tests/recipe/traffic.py limits
           if ($LASTEXITCODE) { exit 1 }
-          Stop-Process -Name bpftpserver -Force
+          tests/recipe/stop_server.ps1 -Dir $env:SERVER_DIR
       - name: Events this build cannot cause
         run: tests/recipe/write_events.ps1
       # This sets the clock far ahead, and Winlogbeat skips events older than three days. So wait first
@@ -230,9 +230,9 @@ jobs:
         run: tests/recipe/install_elastic.ps1 -Beat Filebeat
       - name: The pipeline, the API key, Filebeat and its keystore
         timeout-minutes: 5
-        run: |
-          tests/recipe/install_beat.ps1 -Beat Filebeat -Settings elastic\${{ matrix.way }}\filebeat.yml -Keys elastic_json.py
-          python tests/recipe/elastic_json.py commands C:\recipe\step5.ps1
+        run: tests/recipe/install_beat.ps1 -Beat Filebeat -Settings elastic\${{ matrix.way }}\filebeat.yml -Keys elastic_json.py
+      - name: The commands that start the service
+        run: python tests/recipe/elastic_json.py commands C:\recipe\step5.ps1
       - name: Start the service
         timeout-minutes: 5
         shell: powershell
@@ -250,16 +250,16 @@ jobs:
             python tests/recipe/settings_page.py $server.Id $env:SETTINGS elastic/${{ matrix.way }}/README.md 127.0.0.1 (Get-Content C:\recipe\fingerprint)
             if ($LASTEXITCODE) { exit 1 }
           }
-      - name: A little of everything, then traffic above the limits
+      - name: A little of everything, what is rare, then traffic above the limits
         timeout-minutes: 12
         run: |
           python tests/recipe/traffic.py protocols
           if ($LASTEXITCODE) { exit 1 }
+          python tests/recipe/traffic.py rare
+          if ($LASTEXITCODE) { exit 1 }
           python tests/recipe/traffic.py limits
           if ($LASTEXITCODE) { exit 1 }
-          $server = Get-Process bpftpserver
-          $null = $server.CloseMainWindow()
-          if (-not $server.WaitForExit(60000)) { throw 'the server did not end' }
+          tests/recipe/stop_server.ps1 -Dir $env:SERVER_DIR
       - name: Compare Elasticsearch with the server's own log
         timeout-minutes: 6
         run: python tests/recipe/real_server.py elastic ${{ matrix.way }} (Split-Path $env:SETTINGS)

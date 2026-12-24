@@ -2,6 +2,8 @@
 
     python traffic.py protocols   login, upload, download and a wrong password over each protocol
     python traffic.py limits      traffic above the limit of each search
+    python traffic.py rare        what a server logs now and then: a ban, unknown SSH keys, failed handshakes, a refused
+                                  new date for a file. It needs FTPS and SFTP
 
 RECIPE_PROTOCOLS says which protocols the server has on. The account's password comes from
 RECIPE_PASSWORD and is never printed. Each run prints, as JSON, what it did.
@@ -19,6 +21,7 @@ import paramiko
 from recipe_settings import FTP_PORT, SFTP_PORT
 
 HOST, USER = "127.0.0.1", "recipe-user"
+OTHER = "127.0.0.2"  # this machine too, but the server never counts the failed logins of 127.0.0.1
 PROTOCOLS = os.environ.get("RECIPE_PROTOCOLS", "FTP FTPS SFTP").split()
 WRONG = "not-the-password"
 MB = 1024 * 1024
@@ -51,13 +54,13 @@ class Ftps(ftplib.FTP_TLS):
         return data
 
 
-def ftp_login(user, password, tls=False):
+def ftp_login(user, password, tls=False, source=""):
     if tls:
         # The test server's certificate is self-signed.
         ftp = Ftps(context=ssl._create_unverified_context())
     else:
         ftp = ftplib.FTP()
-    ftp.connect(HOST, FTP_PORT, timeout=60)
+    ftp.connect(HOST, FTP_PORT, timeout=60, source_address=(source, 0))
     try:
         ftp.login(user, password)
         if tls:
@@ -160,6 +163,30 @@ def aborted_download(ftp, name):
     raise SystemExit("the server did not notice the end of the download")
 
 
+def refused_request(ftp, command):
+    """A request of an account that may only read."""
+    try:
+        ftp.voidcmd("TYPE I")
+        ftp.transfercmd(command).close() if command.startswith("STOR") else ftp.sendcmd(command)
+    except ftplib.error_perm:
+        return
+    raise SystemExit("the read-only account could %s" % command)
+
+
+def unknown_key(user):
+    transport = paramiko.Transport((HOST, SFTP_PORT))
+    try:
+        transport.start_client(timeout=60)
+        transport.auth_publickey(user, paramiko.RSAKey.generate(2048))
+    except paramiko.BadAuthenticationType:
+        raise SystemExit("the account takes no keys")
+    except paramiko.AuthenticationException:
+        return
+    finally:
+        transport.close()
+    raise SystemExit("an unknown key was accepted")
+
+
 def limits(password):
     # The searches count in fixed periods, and a burst can fall across two of them. Twice the
     # limit is always found.
@@ -178,15 +205,9 @@ def limits(password):
     for n in range(done["deletes"]):
         ftp.delete("delete-%03d.tmp" % n)
     ftp.quit()
-    # An account that may only read. Every change it tries is refused.
     ftp = ftp_login("recipe-reader", password)
     for command in ("STOR refused.bin", "DELE small.bin", "MKD refused", "RNFR small.bin"):
-        try:
-            ftp.voidcmd("TYPE I")
-            ftp.transfercmd(command).close() if command.startswith("STOR") else ftp.sendcmd(command)
-        except ftplib.error_perm:
-            continue
-        raise SystemExit("the read-only account could %s" % command)
+        refused_request(ftp, command)
     ftp.quit()
     if "FTPS" in PROTOCOLS:
         garbage(FTP_PORT, b"AUTH TLS\r\n")
@@ -202,5 +223,24 @@ def limits(password):
     return done
 
 
+def rare(password):
+    done = {"failed_handshakes": 22, "unknown_keys": 12, "logins_of_the_banned_address": 8}
+    ftp = ftp_login("recipe-reader", password)
+    refused_request(ftp, "MFMT 20200101000000 ftp-file.bin")
+    ftp.quit()
+    for _ in range(done["failed_handshakes"] // 2):
+        garbage(FTP_PORT, b"AUTH TLS\r\n")
+        garbage(SFTP_PORT)
+    for _ in range(done["unknown_keys"]):
+        unknown_key(USER)
+    for _ in range(done["logins_of_the_banned_address"]):
+        try:
+            ftp_login(USER, WRONG, source=OTHER).close()
+        except ftplib.all_errors:  # first the login is refused, and after the ban the connection
+            continue
+        raise SystemExit("a login with a wrong password was accepted")
+    return done
+
+
 if __name__ == "__main__":
-    print(json.dumps({"protocols": protocols, "limits": limits}[sys.argv[1]](os.environ["RECIPE_PASSWORD"])))
+    print(json.dumps({"protocols": protocols, "limits": limits, "rare": rare}[sys.argv[1]](os.environ["RECIPE_PASSWORD"])))

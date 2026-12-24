@@ -10,6 +10,9 @@ if (-not (Test-Path $Root)) {
         $out = & "$Dir\bpftpserver-adduser.exe" "--storagepath=$settings\" "-name=$($user[0])" -enabled "-login=$($user[0])" "-pswd=$env:RECIPE_PASSWORD" "-access=$Root\home\,$($user[1])" 2>&1
         if ($LASTEXITCODE -or -not (Select-String -Path "$settings\bpftpserver-users.ini" -Pattern "^Login=$($user[0])$" -Quiet)) { $out | Select-Object -First 5; throw "the account $($user[0]) was not added" }
     }
+    # The accounts take SSH keys too. They have none, so every key is a failed login.
+    $users = "$Settings\bpftpserver-users.ini"
+    (Get-Content $users) -replace '^MethodOptionsPublicKey=0$', 'MethodOptionsPublicKey=1' | Set-Content $users
 }
 $p = Start-Process "$Dir\bpftpserver.exe" -ArgumentList "`"--storagepath=$Settings`"" -PassThru
 $clock = [Diagnostics.Stopwatch]::StartNew()

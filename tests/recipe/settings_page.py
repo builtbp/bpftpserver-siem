@@ -184,22 +184,27 @@ class Window:
         self.kernel.CloseHandle(c_void_p(process))
         return text.value
 
-    def open_settings(self, tree):
+    def tree(self):
+        """The tree of the settings, while it is shown and has its items."""
+        return next((window for window in self.shown("TRzTreeView") if self.send(window, TVM_GETCOUNT)), None)
+
+    def open_settings(self):
         """The button "Settings" is the second one. The buttons have no window of their own, so this clicks further and further to
-        the right until the tree has its items."""
-        bar, = [window for window in self.windows(self.form) if self.kind(window) == "TRzToolbar" and self.user.GetParent(window) == self.form]
+        the right until the tree is there. The server takes connections before its window is complete, so this waits for the buttons."""
+        bar = wait(lambda: next((window for window in self.shown("TRzToolbar") if self.user.GetParent(window) == self.form), None), 60)
+        if not bar:
+            raise SystemExit("the window of the server has no buttons")
         top, _, bottom, _ = self.place(bar)
         height = bottom - top
         for quarters in 5, 1, 2, 3, 4, 6, 7, 8:
             self.click(bar, height * quarters // 4, height // 2)
-            if wait(lambda: self.send(tree, TVM_GETCOUNT), 2):
-                return
+            tree = wait(self.tree, 3)
+            if tree:
+                return tree
         raise SystemExit("no button opened the settings")
 
     def open(self, page):
-        tree, = [window for window in self.windows(self.form) if self.kind(window) == "TRzTreeView"]
-        if not self.send(tree, TVM_GETCOUNT):
-            self.open_settings(tree)
+        tree = self.tree() or self.open_settings()
         item = 0
         for name in page:
             item, names = self.send(tree, TVM_GETNEXTITEM, CHILD if item else ROOT, item), []
