@@ -1,5 +1,5 @@
 BulletProof FTP Server Add-on
-Version 0.8.1
+Version 0.8.2
 
 This add-on gives a field name to every value in the Windows events of
 BulletProof FTP Server: who logged in, from which address, which file was
@@ -127,6 +127,10 @@ Apache License 2.0. See the file LICENSE.
 
 
 Release notes
+
+0.8.2
+  - Splunkbase accepts the package. Version 0.8.1 had a field in app.manifest
+    that Splunk does not know. Nothing else changed.
 
 0.8.1
   - The dashboard counts failed logins for "admin" and "Admin" as one account. A
