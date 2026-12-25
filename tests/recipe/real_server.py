@@ -27,6 +27,8 @@ COMMAND = '"action":"FTPClient_Protocol_'
 SETTING = {"syslog": "LogSyslog/Enabled", "https": "LogShip/Enabled"}
 # The events that the server writes for one output only: the heartbeat of each, and the test event of the page Log Shipping.
 OWN = ("LOG_HEARTBEAT", "LOG_OUTPUT_TEST")
+# When the server ends, syslog ends before the log files do. This line and what comes after it are only in the files.
+LAST = "LOG: File-Logging is OFF."
 # A syslog message has these two only when there is a client. A line of the log always has them.
 NO_CLIENT = {"bpftpserver.logged_in": False, "bpftpserver.anonymous": False}
 RECORD_ID = re.compile(r',"record_id":"([^"]+)"\}\Z')
@@ -39,6 +41,7 @@ def wanted_lines(texts, way):
         return texts, ""
     lines = [(text, json.loads(text)) for text in texts]
     start = max(line["time"] for _, line in lines if line["data"].get("setting") == SETTING[way] and "1" in line["data"]["new_value"])
+    lines = lines[:max((number for number, (_, line) in enumerate(lines) if line["message"].endswith(LAST)), default=len(lines))]
     return [text for text, line in lines if line["time"] > start and line["action"] not in OWN and (line["event_id"] or way == "syslog")], start
 
 

@@ -28,8 +28,8 @@ LINES = [text for text in elastic_json.lines_of(ROOT / "samples" / "json-log", "
 KINDS = elastic_json.event_kinds()
 
 
-def line(second, action, event_id=0, **data):
-    return make_samples.json_line(datetime.datetime(2026, 11, 29, 15, 0, second), action=action, event_id=event_id, data=data)
+def line(second, action, event_id=0, message="", **data):
+    return make_samples.json_line(datetime.datetime(2026, 11, 29, 15, 0, second), action=action, event_id=event_id, message=message, data=data)
 
 
 def nested(flat):
@@ -60,6 +60,12 @@ class RealServer(unittest.TestCase):
         self.assertEqual(real_server.wanted_lines(texts, "json-log")[0], texts[:5] + texts[6:])
         self.assertEqual(real_server.wanted_lines(texts, "syslog")[0], texts[2:4] + texts[6:])
         self.assertEqual(real_server.wanted_lines(texts, "https")[0], texts[8:])
+
+    def test_the_last_lines_of_a_server_are_only_in_its_files(self):
+        texts = [line(1, "ADMIN_AUDIT", 8001, setting="LogSyslog/Enabled", new_value='"1"'), line(2, "INFO"),
+                 line(3, "LOG_INFO", message="INFO: LOG: File-Logging is OFF."), line(3, "INFO_LICENSE", message="LICENSE-INFO: stopped.")]
+        self.assertEqual(real_server.wanted_lines(texts, "json-log")[0], texts)
+        self.assertEqual(real_server.wanted_lines(texts, "syslog")[0], texts[1:2])
 
     def test_elasticsearch_with_a_lost_or_a_changed_line_fails(self):
         for way in "json-log", "syslog", "https":
