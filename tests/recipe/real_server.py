@@ -83,7 +83,9 @@ def in_elastic(way, texts, start):
         return [source for source in elastic_json.documents(0, 0)
                 if source["@timestamp"] > start and (way == "json-log" or source["event"].get("action") not in OWN)]
     found = arrived(documents, len(texts))
-    computer, = {source["host"]["name"] for source in found}
+    computers = {source["host"]["name"] for source in found}
+    report("they come from one computer", len(computers) == 1, ", ".join(sorted(computers)))
+    computer = min(computers, default="")
     added = {"json-log": elastic_json, "syslog": elastic_syslog, "https": elastic_https}[way].ADDED + ("log.syslog.procid", "bpftpserver.record_id")
     rows = [{**NO_CLIENT, **dict(elastic_json.flat(source))} for source in found]
     if way == "https":

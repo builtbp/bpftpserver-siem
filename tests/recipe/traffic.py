@@ -224,7 +224,9 @@ def limits(password):
 
 
 def rare(password):
-    done = {"failed_handshakes": 22, "unknown_keys": 12, "logins_of_the_banned_address": 8}
+    if not {"FTPS", "SFTP"} <= set(PROTOCOLS):
+        raise SystemExit("this needs a server with FTPS and SFTP, and RECIPE_PROTOCOLS is " + " ".join(PROTOCOLS))
+    done, answers = {"failed_handshakes": 22, "unknown_keys": 12, "logins_of_the_banned_address": 8}, []
     ftp = ftp_login("recipe-reader", password)
     refused_request(ftp, "MFMT 20200101000000 ftp-file.bin")
     ftp.quit()
@@ -236,9 +238,13 @@ def rare(password):
     for _ in range(done["logins_of_the_banned_address"]):
         try:
             ftp_login(USER, WRONG, source=OTHER).close()
-        except ftplib.all_errors:  # first the login is refused, and after the ban the connection
+        except ftplib.Error as error:  # only an answer of the server counts
+            answers.append(str(error)[:3])
             continue
         raise SystemExit("a login with a wrong password was accepted")
+    # First it refuses the logins with 530. After the ban it answers each connection with 421.
+    if set(answers) != {"530", "421"} or answers != sorted(answers, reverse=True):
+        raise SystemExit("the server did not ban the address. Its answers: " + " ".join(answers))
     return done
 
 

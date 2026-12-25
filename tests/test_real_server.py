@@ -75,8 +75,8 @@ class RealServer(unittest.TestCase):
                     made = [{**item, "bpftpserver.record_id": "start-%d" % number} for number, item in enumerate(made)]
                 same, lost, changed = [nested(item) for item in made], [nested(item) for item in made[1:]], [nested(item) for item in made]
                 changed[3]["message"] += "?"
-                self.assertEqual([self.failed(real_server.in_elastic, elastic_json, "documents", way, some) for some in (same, lost, changed)],
-                                 [0, 1, 1])
+                self.assertEqual([self.failed(real_server.in_elastic, elastic_json, "documents", way, some) for some in (same, lost, changed, [])],
+                                 [0, 1, 1, 2])
 
     def test_splunk_with_a_lost_or_a_changed_line_fails(self):
         for way in "json-log", "https":
@@ -90,8 +90,8 @@ class RealServer(unittest.TestCase):
             changed = [dict(row) for row in rows]
             changed[3]["bpftp_log_action"] = "?"
             with self.subTest(way):
-                self.assertEqual([self.failed(real_server.in_splunk, splunk, "run", way, ([], some)) for some in (rows, rows[1:], changed)],
-                                 [0, 1, 1])
+                self.assertEqual([self.failed(real_server.in_splunk, splunk, "run", way, ([], some)) for some in (rows, rows[1:], changed, [])],
+                                 [0, 1, 1, 2])
 
 
 if __name__ == "__main__":

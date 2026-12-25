@@ -169,7 +169,9 @@ jobs:
       matrix:
         way: [json-log, https]
     env:
+      # Where the installer puts the settings. The log is next to them, and splunk/json-log/inputs.conf watches that folder.
       SETTINGS: C:\ProgramData\BulletProof Software\BulletProof FTP Server\bpftpserver.ini
+      RECIPE_PROTOCOLS: FTP FTPS SFTP
     defaults:
       run:
         shell: pwsh
