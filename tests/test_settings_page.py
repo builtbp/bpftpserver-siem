@@ -7,11 +7,13 @@ Run: python3 -m unittest discover -s tests
 """
 
 import contextlib
+import functools
 import io
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests" / "recipe"))
@@ -23,35 +25,32 @@ WAYS = "a click", "the space bar", "BM_CLICK", "WM_COMMAND"
 READMES = {"%s/%s/README.md" % (folder, way): page for folder in ("elastic", "splunk") for way, page in PAGES.items()}
 
 
-class Window:
-    """A stand-in for the window with the page of the JSON log. The box takes only these ways to press it. With "slow" the settings
-    file has a Save only when the page is opened again."""
+class Window(settings_page.Window):
+    """A stand-in for the window with the page of the JSON log. The box takes only these ways to press it."""
 
-    def __init__(self, settings, takes, slow=False, checked=False):
-        self.settings, self.takes, self.slow, self.checked, self.presses = settings, takes, slow, checked, []
-        self.write()
-
-    def write(self):
-        self.settings.write_text("[LogOptions]\nJsonLogging=%d\n" % self.checked, encoding="utf-8")
+    def __init__(self, checked=False, takes=WAYS, saves=None):
+        self.checked, self.takes, self.saves, self.presses = checked, takes, saves, 0
 
     def open(self, page):
-        self.write()
+        pass
 
     def shown(self, *_):
         return ["the box"]
 
-    def one(self, *_):
-        return "the box"
+    def send(self, _, message):
+        assert message == settings_page.BM_GETCHECK
+        return int(self.checked)
 
     def ways(self, _):
-        def press(way):
-            self.presses.append(way)
-            self.checked ^= way in self.takes
-        return [(way, lambda way=way: press(way)) for way in WAYS]
+        return [(way, functools.partial(self.click, way)) for way in WAYS]
+
+    def click(self, way):
+        self.presses += 1
+        self.checked ^= way in self.takes
 
     def press(self, name, done):
-        if not self.slow:
-            self.write()
+        if self.saves:
+            self.saves.write_text("[LogOptions]\nJsonLogging=%d\n" % self.checked, encoding="utf-8")
         return "a click" if done() else None
 
 
@@ -95,19 +94,30 @@ class SettingsPage(unittest.TestCase):
             self.assertEqual({switch: settings_page.is_on(settings, switch) for switch in settings_page.SWITCHES},
                              {JSON_LOG: False, SYSLOG: False, SHIPPING: True})
 
-    def test_the_box_is_pressed_until_the_settings_file_says_that_the_log_is_on(self):
-        for takes, slow, checked, presses in ((WAYS, False, False, 1), (WAYS[1:], False, False, 2), (WAYS[3:], False, False, 4),
-                                              (WAYS, True, False, 1), ((), False, False, None), (WAYS, False, True, None)):
-            with self.subTest(takes=takes, slow=slow, checked=checked), tempfile.TemporaryDirectory() as folder, \
-                    contextlib.redirect_stdout(io.StringIO()):
-                window = Window(pathlib.Path(folder) / "bpftpserver.ini", takes, slow, checked)
-                if presses:
-                    settings_page.follow(window, window.settings, "elastic/json-log/README.md")
-                    self.assertEqual((len(window.presses), settings_page.is_on(window.settings, JSON_LOG), window.checked), (presses, True, True))
-                else:
+    def test_a_box_is_pressed_until_it_says_that_it_is_as_wanted(self):
+        for was, wanted, takes, presses in ((False, True, WAYS, 1), (False, True, WAYS[1:], 2), (False, True, WAYS[3:], 4), (True, False, WAYS, 1),
+                                            (True, True, WAYS, 0), (False, False, WAYS, 0), (False, True, (), None)):
+            window = Window(was, takes)
+            with self.subTest(was=was, wanted=wanted, takes=takes), mock.patch.object(settings_page, "wait", lambda check, _: check()):
+                if presses is None:
                     with self.assertRaises(SystemExit):
-                        settings_page.follow(window, window.settings, "elastic/json-log/README.md")
-                    self.assertEqual(len(window.presses), 0 if checked else 4)
+                        window.tick("the box", wanted)
+                else:
+                    window.tick("the box", wanted)
+                    self.assertEqual((window.checked, window.presses), (wanted, presses))
+
+    def test_the_settings_file_must_say_that_the_log_is_on_after_the_save_and_not_before(self):
+        for before, saves, problem in ((0, True, None), (0, False, "not on after"), (1, True, "on before")):
+            with self.subTest(before=before, saves=saves), tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+                settings = pathlib.Path(folder) / "bpftpserver.ini"
+                settings.write_text("[LogOptions]\nJsonLogging=%d\n" % before, encoding="utf-8")
+                window = Window(saves=settings if saves else None)
+                if problem:
+                    with self.assertRaisesRegex(SystemExit, problem):
+                        settings_page.follow(window, settings, "elastic/json-log/README.md")
+                else:
+                    settings_page.follow(window, settings, "elastic/json-log/README.md")
+                self.assertEqual(window.presses, 0 if before else 1)
 
 
 if __name__ == "__main__":
