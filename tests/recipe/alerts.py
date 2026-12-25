@@ -2,17 +2,22 @@
 
     python alerts.py splunk [syslog|https HOST PORT FINGERPRINT]
     python alerts.py elastic [syslog|https HOST PORT FINGERPRINT]
+    python alerts.py splunk|elastic log FILE...
 
 It makes up logins and admin changes, and sends them to this collector: as syslog messages, or over HTTPS and then
 each of them twice. Without a collector it puts them into Splunk or Elasticsearch itself, in the form that Windows
 events have there. Then it runs both searches as if it was a different time each time, and compares the rows with
 those that it works out in its own way.
 It asks the product for addresses in different countries, so none are written here.
+
+With "log" it sends nothing, and runs only the search for admin changes. The product already has them from the log of one
+server, and these are the files of that log.
 """
 import collections
 import datetime
 import itertools
 import json
+import pathlib
 import re
 import sys
 import time
@@ -20,9 +25,11 @@ import urllib.parse
 import zoneinfo
 
 import elastic
+import elastic_json
 import send_https
 import send_syslog
 import splunk
+import splunk_json
 from elastic import REPO
 
 sys.path.append(str(REPO / "tools"))
@@ -33,7 +40,7 @@ SECOND, HOUR, DAY = datetime.timedelta(seconds=1), datetime.timedelta(hours=1), 
 SERVERS = "alerts1.example.com", "alerts2.example.com"
 SHARED = "anonymous", "ftp"
 Login = collections.namedtuple("Login", "server user address when")
-Change = collections.namedtuple("Change", "server user when page setting")
+Change = collections.namedtuple("Change", "server user when page setting origin program", defaults=("local console", "console"))
 
 
 # Logins from a new country -----------------------------------------------------------------------
@@ -115,6 +122,16 @@ def make_changes():
         (SERVERS[1], 5, "Logging", "LogEventLog/Enabled"))]
 
 
+def changes_in(texts, server, name_of):
+    """The admin changes in these lines of a server's log. name_of() gives the name of the setting, as the product has it."""
+    found = []
+    for text in texts:
+        if '"event_id":8001,' in text:
+            line, data = splunk_json.known_values(json.loads(text))
+            found.append(Change(server, data["admin_user"], elastic_json.moment(line["time"]), data["page"], name_of(data), data["origin"], data["program"]))
+    return found
+
+
 def outside(when, zone, start, end, days):
     """Looks for a working day that began on this day or the day before, and has not ended."""
     def clock(text):
@@ -132,15 +149,16 @@ def outside(when, zone, start, end, days):
 
 
 def change_rows(changes, zone, *hours):
-    """What the search finds: [(first change, server, user, changes, pages, settings, origin, program, hour)]."""
+    """What the search finds: [(first change, server, user, changes, pages, settings, origins, programs, hour)]."""
     groups = collections.defaultdict(list)
     for change in changes:
         if outside(change.when, zone, *hours):
             local = change.when.astimezone(zoneinfo.ZoneInfo(zone))
             hour = change.when - datetime.timedelta(minutes=local.minute, seconds=local.second, microseconds=local.microsecond)
             groups[change.server, change.user, hour].append(change)
-    return sorted((min(c.when for c in found), server, user, len(found), sorted({c.page for c in found}), sorted({c.setting for c in found}),
-                   "local console", "console", hour) for (server, user, hour), found in groups.items())
+    return sorted((min(c.when for c in found), server, user, len(found),
+                   *(sorted({getattr(c, name) for c in found}) for name in ("page", "setting", "origin", "program")), hour)
+                  for (server, user, hour), found in groups.items())
 
 
 # The events --------------------------------------------------------------------------------------
@@ -149,7 +167,7 @@ def values(event):
     """(server, time, Event ID, values), with the values in the order of the Windows event."""
     if isinstance(event, Login):
         return event.server, event.when, 2002, [event.user, event.address, "[000001]", "", "INFO: logged in.", "", "success"]
-    return event.server, event.when, 8001, [event.user, "FTP01", "local console", "console", event.page, event.setting, "changed", '"0"', '"1"']
+    return event.server, event.when, 8001, [event.user, "FTP01", event.origin, event.program, event.page, event.setting, "changed", '"0"', '"1"']
 
 
 def as_syslog(collector, events):
@@ -178,7 +196,7 @@ def replaced(text, old, new):
 
 
 class Splunk:
-    https_way, https_copies = "splunk", 2
+    https_way, https_copies, servers = "splunk", 2, SERVERS
 
     def __init__(self, collector):
         text = (REPO / "splunk/searches/country-and-hours.spl").read_text(encoding="utf-8")
@@ -189,6 +207,14 @@ class Splunk:
         """Splunk works with the time zone of the user who runs a search."""
         splunk.call("/services/authentication/users/admin", {"tz": zone, "output_mode": "json"})
         self.zone = zone
+
+    def computer(self):
+        (name,), = splunk.table("index=bpftpserver | stats count by dest | table dest")
+        return name
+
+    @staticmethod
+    def setting(data):
+        return "/".join(data[name] for name in ("account", "setting") if name in data)
 
     def lookup(self, addresses):
         return splunk.table('| makeresults | eval address=split("%s", ",") | mvexpand address | iplocation address | table address Country' % ",".join(addresses))
@@ -207,7 +233,7 @@ class Splunk:
     def run(self, text, earliest, begin, now):
         """The rows of our servers, as if it was this time."""
         text = replaced(text, "earliest=%s latest=now" % earliest, "earliest=%d latest=%d" % (begin, now)).replace("now()", "%d" % now)
-        return [row for row in splunk.table(text) if row[1] in SERVERS]
+        return [row for row in splunk.table(text) if row[1] in self.servers]
 
     @staticmethod
     def moment(text, offset):
@@ -222,18 +248,26 @@ class Splunk:
         if zone != self.zone:
             self.set_zone(zone)
         text = replaced(self.hours, 'start="08:00", end="18:00", days="12345"', 'start="%s", end="%s", days="%s"' % (start, end, days))
-        return [(self.moment(first, hour[-5:]), server, user, int(number), as_list(pages), as_list(settings), origins, programs,
+        return [(self.moment(first, hour[-5:]), server, user, int(number), *map(as_list, (pages, settings, origins, programs)),
                  datetime.datetime.strptime(hour, "%Y-%m-%d %H:%M %z"))
                 for first, server, user, number, pages, settings, origins, programs, hour in self.run(text, "-24h", 0, time.time())]
 
 
 class Elastic:
-    https_way, https_copies = "filebeat", 1  # the record ID is the ID of the document
+    https_way, https_copies, servers = "filebeat", 1, SERVERS  # the record ID is the ID of the document
 
     def __init__(self, collector):
         folder, self.index, self.server = ("json-log", "logs-bpftpserver.log-*", "host.name") if collector else ("esql", "winlogbeat-*", "winlog.computer_name")
         text = (REPO / "elastic" / folder / "country-and-hours.esql").read_text(encoding="utf-8")
         self.country, self.hours = [part for part in re.split(r"\n\s*\n", text.strip()) if "\nFROM " in part]
+
+    def computer(self):
+        (name,), = elastic.search("FROM %s | STATS BY %s" % (self.index, self.server), {"gte": "2026-01-01"})
+        return name
+
+    @staticmethod
+    def setting(data):
+        return data["setting"]
 
     def lookup(self, addresses):
         """The first search with IP_LOCATION makes Elasticsearch download its list of addresses."""
@@ -275,7 +309,8 @@ class Elastic:
     def changes(self, zone, start, end, days):
         text = replaced(replaced(self.hours, '"America/New_York"', '"%s"' % zone),
                         'start = "08:00", end = "18:00", days = "12345"', 'start = "%s", end = "%s", days = "%s"' % (start, end, days))
-        return [row[:4] + (as_list(row[4]), as_list(row[5])) + row[6:] for row in elastic.search(text, {"gte": "2026-01-01", "lte": "now"}) if row[1] in SERVERS]
+        rows = elastic.search(text, {"gte": "2026-01-01", "lte": "now"})
+        return [(*row[:4], *map(as_list, row[4:8]), *row[8:]) for row in rows if row[1] in self.servers]
 
 
 def compare(report, name, wrong, checked):
@@ -283,6 +318,25 @@ def compare(report, name, wrong, checked):
     report(name, checked and not wrong, "%d of %d are wrong" % (len(wrong), checked) if wrong else "%d checked" % checked)
     for what, wanted, got in wrong[:3]:
         print("      %s\n      expected %s\n      got      %s" % (what, [r for r in wanted if r not in got][:3], [r for r in got if r not in wanted][:3]))
+
+
+def check_changes(report, product, changes):
+    """Runs the second search with many time zones and working hours. "changes" are all that these servers have."""
+    wrong, checked, alerts = [], 0, 0
+    for zone, hours in itertools.product(ZONES, HOURS):
+        wanted, got = change_rows(changes, zone, *hours), sorted(product.changes(zone, *hours))
+        checked, alerts = checked + len(changes), alerts + len(got)
+        if got != wanted:
+            wrong.append(("%s, %s to %s on %s" % (zone, *hours), wanted, got))
+    compare(report, "admin changes outside working hours", wrong, checked)
+    print("      %d changes, %d alerts" % (len(changes), alerts))
+
+
+def check_log(report, product, *files):
+    """The same with the admin changes of a server's own log."""
+    texts = [text for file in map(pathlib.Path, files) for text in elastic_json.lines_of(file.parent, file.name)]
+    product.servers = [product.computer()]
+    check_changes(report, product, changes_in(texts, product.servers[0], product.setting))
 
 
 def check(report, product, way=None, *collector):
@@ -307,21 +361,17 @@ def check(report, product, way=None, *collector):
             wrong.append((now, wanted, got))
     print("      %d alerts: %s" % (len(alerts), ", ".join("%s from %s" % row[1:] for row in sorted(alerts))))
     compare(report, "logins from a new country, at %d different times" % len(runs), wrong, len(runs))
-
-    wrong, checked = [], 0
-    for zone, hours in itertools.product(ZONES, HOURS):
-        wanted, got = change_rows(changes, zone, *hours), sorted(product.changes(zone, *hours))
-        checked += len(changes)
-        if got != wanted:
-            wrong.append(("%s, %s to %s on %s" % (zone, *hours), wanted, got))
-    compare(report, "admin changes outside working hours", wrong, checked)
+    check_changes(report, product, changes)
 
 
 if __name__ == "__main__":
-    name, *collector = sys.argv[1:] or [""]
-    product = {"splunk": Splunk, "elastic": Elastic}.get(name)
-    if not product or collector and not (len(collector) == 4 and collector[0] in ("syslog", "https")):
+    name, *more = sys.argv[1:] or [""]
+    product, way = {"splunk": Splunk, "elastic": Elastic}.get(name), (more or [None])[0]
+    if not product or way and not (len(more) > 1 if way == "log" else len(more) == 4 and way in ("syslog", "https")):
         sys.exit(__doc__)
     report = elastic.Report()
-    check(report, product(collector), *collector)
+    if way == "log":
+        check_log(report, product(way), *more[1:])
+    else:
+        check(report, product(way), *more)
     sys.exit(report.end())

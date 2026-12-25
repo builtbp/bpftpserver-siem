@@ -7,6 +7,10 @@ name: Splunk recipe
 # yet, so a script writes the samples to it as the server does.
 # syslog: follows splunk/syslog/README.md on a Linux machine. A script sends the samples as the server does.
 # https: the same for splunk/https/README.md.
+# installed-server: the installed server writes its log and sends it itself, after the steps in its window. It is off
+# until customers can download a build that does this.
+# A step ends with the exit code of its last command: GitHub does that for pwsh too. So only a command with others after
+# it needs a check of its own.
 # All of a job, Splunk Enterprise with its trial license included, is on one throwaway machine.
 on:
   workflow_dispatch:
@@ -30,14 +34,13 @@ concurrency:
 
 env:
   PYTHONIOENCODING: utf-8 # a check that fails can print a name that the console of Windows does not know
+  # The trial of this beta has FTPS and SFTP turned off. Use "FTP FTPS SFTP" with a build that has them on.
+  RECIPE_PROTOCOLS: FTP
 
 jobs:
   splunk:
     runs-on: windows-2022
     timeout-minutes: 60
-    env:
-      # The trial of this beta has FTPS and SFTP turned off. Use "FTP FTPS SFTP" with a build that has them on.
-      RECIPE_PROTOCOLS: FTP
     defaults:
       run:
         shell: pwsh
@@ -66,7 +69,7 @@ jobs:
           tests/recipe/start_server.ps1 -Dir C:\recipe\copy
           python tests/recipe/traffic.py protocols
           if ($LASTEXITCODE) { exit 1 }
-          Stop-Process -Name bpftpserver -Force
+          tests/recipe/stop_server.ps1 -Dir C:\recipe\copy
 
       - name: README steps 2 to 4, Splunk Enterprise, the add-on and the Universal Forwarder
         timeout-minutes: 25
@@ -80,7 +83,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           python tests/recipe/traffic.py limits
           if ($LASTEXITCODE) { exit 1 }
-          Stop-Process -Name bpftpserver -Force
+          tests/recipe/stop_server.ps1 -Dir $env:SERVER_DIR
       - name: Events this build cannot cause
         run: tests/recipe/write_events.ps1
       # This sets the clock far ahead, so wait first until the forwarder has sent everything.
@@ -138,6 +141,11 @@ jobs:
       - name: Compare Splunk with the log
         timeout-minutes: 8
         run: python tests/recipe/splunk_json.py check samples/json-log
+      - name: The search for admin changes outside working hours, with those of the log
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py splunk log (Get-ChildItem samples/json-log/*.jsonl)
       # Not in the job "splunk": it changes the clock of its machine, and Splunk does not find new events after that.
       - name: The searches for alerts, with made-up logins and admin changes as Windows events
         timeout-minutes: 10
@@ -151,6 +159,91 @@ jobs:
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1
+
+  # Here the installed server writes its log and sends it. Its window is used as the README says.
+  installed-server:
+    if: false # 2027.0.0.1 BETA has none of these logs. The next public beta has them.
+    name: ${{ matrix.way }}, from the installed server
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [json-log, https]
+    env:
+      # Where the installer puts the settings. The log is next to them, and splunk/json-log/inputs.conf watches that folder.
+      SETTINGS: C:\ProgramData\BulletProof Software\BulletProof FTP Server\bpftpserver.ini
+      RECIPE_PROTOCOLS: FTP FTPS SFTP
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+      - name: Install the BulletProof FTP Server build customers can download
+        run: tests/recipe/install_server.ps1
+      - name: README, Splunk Enterprise, the add-on and, for the JSON log, the Universal Forwarder
+        timeout-minutes: 25
+        run: |
+          tests/recipe/install_splunk.ps1 -Inputs ('${{ matrix.way }}' -eq 'json-log' ? 'splunk\json-log\inputs.conf' : '')
+      - name: README steps 3 and 4, the token and the fingerprint
+        if: matrix.way == 'https'
+        run: |
+          $secret = python tests/recipe/splunk_https.py token
+          if ($LASTEXITCODE) { exit 1 }
+          "::add-mask::$secret"
+          "HTTPS_SECRET=$secret" >> $env:GITHUB_ENV
+          $folder = 'C:\Program Files\Splunk'
+          (& "$folder\bin\splunk.exe" cmd openssl x509 -noout -fingerprint -sha256 -in "$folder\etc\auth\server.pem").Split('=')[1] | Set-Content C:\recipe\fingerprint
+      - name: Start the server, and do the steps of the README in its window
+        timeout-minutes: 8
+        run: |
+          tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR -Settings (Split-Path $env:SETTINGS)
+          $server = Get-Process bpftpserver
+          # The JSON log is on in every case: what arrives is compared with it.
+          python tests/recipe/settings_page.py $server.Id $env:SETTINGS splunk/json-log/README.md
+          if ($LASTEXITCODE) { exit 1 }
+          if ('${{ matrix.way }}' -ne 'json-log') {
+            python tests/recipe/settings_page.py $server.Id $env:SETTINGS splunk/${{ matrix.way }}/README.md 127.0.0.1 (Get-Content C:\recipe\fingerprint)
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: A little of everything, what is rare, then traffic above the limits
+        timeout-minutes: 12
+        run: |
+          python tests/recipe/traffic.py protocols
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/recipe/traffic.py rare
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/recipe/traffic.py limits
+          if ($LASTEXITCODE) { exit 1 }
+          tests/recipe/stop_server.ps1 -Dir $env:SERVER_DIR
+      - name: Compare Splunk with the server's own log
+        timeout-minutes: 6
+        run: python tests/recipe/real_server.py splunk ${{ matrix.way }} (Split-Path $env:SETTINGS)
+      - name: The search for admin changes outside working hours, with those of the log
+        if: matrix.way == 'json-log'
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py splunk log "$(Split-Path $env:SETTINGS)\bpftpserver.jsonl"
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1
+      - name: Keep the picture of the screen
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: splunk-${{ matrix.way }}-screen
+          path: C:\recipe\screen.png
+          if-no-files-found: ignore
 
   from-the-server:
     name: ${{ matrix.way }}

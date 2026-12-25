@@ -7,6 +7,10 @@ name: Elastic recipe
 # writes the JSON log yet, so a script writes the samples to it as the server does.
 # syslog: follows elastic/syslog/README.md on a Linux machine. A script sends the samples as the server does.
 # https: the same for elastic/https/README.md.
+# installed-server: the installed server writes its log and sends it itself, after the steps in its window. It is off
+# until customers can download a build that does this.
+# A step ends with the exit code of its last command: GitHub does that for pwsh too. So only a command with others after
+# it needs a check of its own.
 # All of a job, Elasticsearch included, is on one throwaway machine.
 on:
   workflow_dispatch:
@@ -29,14 +33,13 @@ concurrency:
 
 env:
   PYTHONIOENCODING: utf-8 # a check that fails can print a name that the console of Windows does not know
+  # The trial of this beta has FTPS and SFTP turned off. Use "FTP FTPS SFTP" with a build that has them on.
+  RECIPE_PROTOCOLS: FTP
 
 jobs:
   recipe:
     runs-on: windows-2022
     timeout-minutes: 45
-    env:
-      # The trial of this beta has FTPS and SFTP turned off. Use "FTP FTPS SFTP" with a build that has them on.
-      RECIPE_PROTOCOLS: FTP
     defaults:
       run:
         shell: pwsh
@@ -65,7 +68,7 @@ jobs:
           tests/recipe/start_server.ps1 -Dir C:\recipe\copy
           python tests/recipe/traffic.py protocols
           if ($LASTEXITCODE) { exit 1 }
-          Stop-Process -Name bpftpserver -Force
+          tests/recipe/stop_server.ps1 -Dir C:\recipe\copy
 
       - name: Start Elasticsearch
         timeout-minutes: 12
@@ -92,7 +95,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           python tests/recipe/traffic.py limits
           if ($LASTEXITCODE) { exit 1 }
-          Stop-Process -Name bpftpserver -Force
+          tests/recipe/stop_server.ps1 -Dir $env:SERVER_DIR
       - name: Events this build cannot cause
         run: tests/recipe/write_events.ps1
       # This sets the clock far ahead, and Winlogbeat skips events older than three days. So wait first
@@ -171,6 +174,11 @@ jobs:
       - name: Compare Elasticsearch with the log
         timeout-minutes: 6
         run: python tests/recipe/elastic_json.py check samples/json-log 1
+      - name: The search for admin changes outside working hours, with those of the log
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py elastic log (Get-ChildItem samples/json-log/*.jsonl)
       - name: Filebeat loses its place and sends every line again. The index must keep one of each
         timeout-minutes: 6
         run: |
@@ -181,6 +189,107 @@ jobs:
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1
+
+  # Here the installed server writes its log and sends it. Its window is used as the README says.
+  installed-server:
+    if: false # 2027.0.0.1 BETA has none of these logs. The next public beta has them.
+    name: ${{ matrix.way }}, from the installed server
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [json-log, syslog, https]
+    env:
+      # Where the installer puts the settings. The log is next to them, and elastic/json-log/filebeat.yml watches that folder.
+      SETTINGS: C:\ProgramData\BulletProof Software\BulletProof FTP Server\bpftpserver.ini
+      RECIPE_PROTOCOLS: FTP FTPS SFTP
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q paramiko
+      - name: Make a password for this run
+        run: |
+          $p = -join ((1..24) | ForEach-Object { [char](Get-Random -InputObject (48..57 + 65..90 + 97..122)) })
+          "::add-mask::$p"
+          "RECIPE_PASSWORD=$p" >> $env:GITHUB_ENV
+      - name: Install the BulletProof FTP Server build customers can download
+        run: tests/recipe/install_server.ps1
+      # Filebeat runs on this Windows machine too. Here the paths in filebeat.yml are folders of the drive C:.
+      - name: README step 3, the certificate of the collector and its password
+        if: matrix.way != 'json-log'
+        shell: bash
+        env:
+          MSYS2_ARG_CONV_EXCL: /CN= # this shell takes other words with a slash for a folder
+        run: |
+          mkdir -p /etc/filebeat /c/etc /c/recipe/keystore
+          python tests/recipe/elastic_${{ matrix.way }}.py command "openssl req" | sed 's/sudo //' | bash -euo pipefail | tail -n 1 > /c/recipe/fingerprint
+          cp -r /etc/filebeat /c/etc/
+          if [ ${{ matrix.way }} = https ]; then
+            secret=$(python tests/recipe/elastic_https.py command "openssl rand" | bash)
+            echo "::add-mask::$secret"
+            echo "HTTPS_SECRET=$secret" >> "$GITHUB_ENV"
+            printf %s "$secret" > /c/recipe/keystore/HTTPS_PASSWORD
+          fi
+      - name: Start Elasticsearch
+        timeout-minutes: 12
+        run: tests/recipe/install_elastic.ps1 -Beat Filebeat
+      - name: The pipeline, the API key, Filebeat and its keystore
+        timeout-minutes: 5
+        run: tests/recipe/install_beat.ps1 -Beat Filebeat -Settings elastic\${{ matrix.way }}\filebeat.yml -Keys elastic_json.py
+      - name: The commands that start the service
+        run: python tests/recipe/elastic_json.py commands C:\recipe\step5.ps1
+      - name: Start the service
+        timeout-minutes: 5
+        shell: powershell
+        working-directory: C:\Program Files\Filebeat
+        run: powershell -ExecutionPolicy Bypass -File C:\recipe\step5.ps1
+      - name: Start the server, and do the steps of the README in its window
+        timeout-minutes: 8
+        run: |
+          tests/recipe/start_server.ps1 -Dir $env:SERVER_DIR -Settings (Split-Path $env:SETTINGS)
+          $server = Get-Process bpftpserver
+          # The JSON log is on in every case: what arrives is compared with it.
+          python tests/recipe/settings_page.py $server.Id $env:SETTINGS elastic/json-log/README.md
+          if ($LASTEXITCODE) { exit 1 }
+          if ('${{ matrix.way }}' -ne 'json-log') {
+            python tests/recipe/settings_page.py $server.Id $env:SETTINGS elastic/${{ matrix.way }}/README.md 127.0.0.1 (Get-Content C:\recipe\fingerprint)
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: A little of everything, what is rare, then traffic above the limits
+        timeout-minutes: 12
+        run: |
+          python tests/recipe/traffic.py protocols
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/recipe/traffic.py rare
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/recipe/traffic.py limits
+          if ($LASTEXITCODE) { exit 1 }
+          tests/recipe/stop_server.ps1 -Dir $env:SERVER_DIR
+      - name: Compare Elasticsearch with the server's own log
+        timeout-minutes: 6
+        run: python tests/recipe/real_server.py elastic ${{ matrix.way }} (Split-Path $env:SETTINGS)
+      - name: The search for admin changes outside working hours, with those of the log
+        if: matrix.way == 'json-log'
+        timeout-minutes: 5
+        run: |
+          pip install -q tzdata
+          python tests/recipe/alerts.py elastic log "$(Split-Path $env:SETTINGS)\bpftpserver.jsonl"
+      - name: What went wrong
+        if: failure()
+        run: tests/recipe/what_failed.ps1
+      - name: Keep the picture of the screen
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: elastic-${{ matrix.way }}-screen
+          path: C:\recipe\screen.png
+          if-no-files-found: ignore
 
   from-the-server:
     name: ${{ matrix.way }}

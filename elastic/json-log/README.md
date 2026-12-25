@@ -24,7 +24,7 @@ Collect the events in one way only: from this log, [sent by the server itself](.
 
 ### 1. Turn the log on
 
-In BulletProof FTP Server open Settings, Logging, check **Write a JSON Lines log file**, and save. The file is `bpftpserver.jsonl`, in the folder of the text log.
+In BulletProof FTP Server open Settings, Logging, Settings. Check **Write a JSON Lines log file**, and save. The file is `bpftpserver.jsonl`, in the folder of the text log.
 
 It gets the events that are checked under Settings, Logging, Events, **File Logging**. All of them are checked at first.
 

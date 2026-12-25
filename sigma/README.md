@@ -27,7 +27,7 @@ Two more alerts are not here, because Sigma has no words for what they compare: 
 Two exceptions keep normal use from raising an alert:
 
 - **Refused SSH keys** (event 2003 with the method `publickey`) are not counted as failed logins. An SSH client usually offers all its keys before the password, and the server writes an event for each key it refuses.
-- **An allowed address** is not a ban. The server writes event 4015 for every rule added to its IP list: the text shows `[-address]` for a ban, `[!address]` for a temporary block and `[+address]` for an address that is allowed.
+- **An allowed address** is not a ban. The text of event 4015 names the address: `[-address]` is a ban, `[!address]` a temporary block. 2027.0.0.1 BETA writes the same event when an administrator allows an address, `[+address]`.
 
 **A name in several spellings is one account.** A failed login has the name as the client typed it. The queries for Splunk and Elastic make it lower case before they count, so `admin` and `Admin` are the same account, as in the server's own alerts.
 

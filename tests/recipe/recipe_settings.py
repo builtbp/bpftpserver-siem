@@ -1,6 +1,8 @@
 """Settings for the throwaway test server: loopback only, FTP, explicit FTPS and SFTP, one folder.
 
-    python recipe_settings.py C:\\recipe\\server
+    python recipe_settings.py C:\\recipe\\server [SETTINGS]
+
+SETTINGS is the folder for the settings of the server, if it is not in the other one.
 """
 import datetime
 import pathlib
@@ -25,6 +27,11 @@ Closed=0
 AllowMultipleInstance=1
 WindowsSystemServiceEnabled=0
 IP_Resolve=0
+UserPass_Block=1
+UserPass_Kick=1
+UserPass_Ban=1
+UserPass_Max=5
+IP_Block=1
 
 [FTPS]
 Enabled=1
@@ -55,17 +62,23 @@ CmdDele=1
 MakeDir=1
 ChgDir=1
 
+[LogHealth]
+HeartbeatMinutes=1
+
+[SecurityAlerts]
+AdminChangeDays={day}
+
 [Multi-Homed IP]
 Listen_OnSelectedIP=1
 IPs=+127.0.0.1
 """
 
 
-def write(root):
+def write(root, settings=None):
     root = pathlib.Path(root)
-    settings = root / "settings"
-    settings.mkdir(parents=True)
-    (root / "home").mkdir()
+    settings = pathlib.Path(settings or root / "settings")
+    settings.mkdir(parents=True, exist_ok=True)
+    (root / "home").mkdir(parents=True)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "bpftp-recipe-test")])
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -76,11 +89,13 @@ def write(root):
     (root / "key.pem").write_bytes(key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()))
     paramiko.RSAKey.generate(2048).write_private_key_file(str(root / "sftp-host.key"))
-    text = SETTINGS.format(root=root, ftp=FTP_PORT, sftp=SFTP_PORT, low=PASSIVE[0], high=PASSIVE[1])
+    # Today is not a working day of this server, so an admin change raises an alert.
+    day = (datetime.date.today().isoweekday() + 2) % 7 + 1
+    text = SETTINGS.format(root=root, ftp=FTP_PORT, sftp=SFTP_PORT, low=PASSIVE[0], high=PASSIVE[1], day=day)
     (settings / "bpftpserver.ini").write_bytes(text.replace("\n", "\r\n").encode("latin-1"))
     for other in ("bpftpserver-users.ini", "bpftpserver-groups.ini", "bpftpserver-ui.ini"):
         (settings / other).write_bytes(b"\r\n")
 
 
 if __name__ == "__main__":
-    write(sys.argv[1])
+    write(*sys.argv[1:])

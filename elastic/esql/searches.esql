@@ -1,8 +1,8 @@
 // Searches for Kibana Discover (ES|QL), for events collected with winlogbeat/winlogbeat.yml.
 // Set the time range first: a search covers only the selected range. The limits are starting points.
 // tests/recipe runs every search here and compares the rows with the Windows log.
-// Two things are left out: a 4015 whose text says [+address], which allows an address, and refused SSH
-// keys (publickey), because an SSH client usually offers all its keys before the password.
+// Two things are left out: a 4015 whose text says [+address], which 2027.0.0.1 BETA writes for an allowed
+// address, and refused SSH keys (publickey), because an SSH client usually offers all its keys before the password.
 // A failed login has the name as the client typed it. "Admin" and "admin" count as one account.
 
 // Event IDs that have arrived
