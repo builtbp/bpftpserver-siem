@@ -34,7 +34,7 @@ SWITCHES = {"Write a JSON Lines log file": ("LogOptions", "JsonLogging"),
             "Send the selected events to a syslog collector": ("LogSyslog", "Enabled"),
             "Send the log events to this collector": ("LogShip", "Enabled")}
 WM_SETTEXT, WM_GETTEXT, WM_KEYDOWN, WM_KEYUP, WM_COMMAND, WM_LBUTTONDOWN, WM_LBUTTONUP = 0x0C, 0x0D, 0x100, 0x101, 0x111, 0x201, 0x202
-BM_CLICK, CB_GETCOUNT, CB_GETLBTEXT, CB_SETCURSEL, CBN_SELCHANGE = 0xF5, 0x146, 0x148, 0x14E, 1
+BM_GETCHECK, BM_CLICK, CB_GETCOUNT, CB_GETLBTEXT, CB_SETCURSEL, CBN_SELCHANGE = 0xF0, 0xF5, 0x146, 0x148, 0x14E, 1
 TVM_GETCOUNT, TVM_GETNEXTITEM, TVM_SELECTITEM, TVM_GETITEMW = 0x1105, 0x110A, 0x110B, 0x113E
 ROOT, NEXT, CHILD, SELECTED = 0, 1, 4, 9
 
@@ -288,6 +288,17 @@ class Window:
             self.stop_at_a_message_box()
         return None
 
+    def tick(self, name, wanted):
+        """Checks this box, or takes its check mark away, and returns the way that worked."""
+        box = self.one(CHECK, name)
+        if self.send(box, BM_GETCHECK) == wanted:
+            return "it was before"
+        for way, press in self.ways(box):
+            press()
+            if wait(lambda: self.send(box, BM_GETCHECK) == wanted, 6):
+                return way
+        raise SystemExit("%s does not take a click" % name)
+
     def send_a_test_event(self):
         """Returns what the page says about it."""
         said = self.one("TRzMemo")
@@ -301,38 +312,29 @@ class Window:
 
 
 def follow(window, settings, readme, host=None, fingerprint=None, secret=None):
-    """The steps of the README. Nobody can see from outside whether a box is checked, and a Save stays on its page. So the settings
-    file has to say that the log is on, and must not say so before. If it does not, the box did not take a click, and all is done again
-    with the next way. Should the box have taken it, and only the Save did not work, it is off again now, and on after the way that follows."""
+    """The steps of the README. A Save stays on its page, so the proof is the settings file: it says that the log is on after the Save,
+    and it must not say so before."""
     page, fields = steps(readme)
     switch = next(name for name in fields if name in SWITCHES)
     if is_on(settings, switch):
         raise SystemExit("%s: this was on before, so a Save would prove nothing" % switch)
-    for number in range(4):
-        window.open(page)
-        if is_on(settings, switch):  # the last Save only took long, and one more click would turn the log off
-            print("saved")
-            return
-        if not wait(lambda: window.shown(CHECK, switch), 10):
-            raise SystemExit("Settings, %s has no box %s" % (", ".join(page), switch))
-        for name, value in fields.items():
-            if value.startswith("Checked"):
-                way, press = window.ways(window.one(CHECK, name))[number]
-                press()
-                print("%s: checked, with %s" % (name, way))
-            elif value.startswith("Not checked"):
-                window.one(CHECK, name)
-            else:
-                hidden = value.startswith(("The token", "The password"))
-                window.enter(name, entry(value, host, fingerprint, secret), hidden)
-                print("%s: %s" % (name, "******" if hidden else entry(value, host, fingerprint, secret)))
-        if page[-1] == "Log Shipping":
-            print(window.send_a_test_event())
-        way = window.press("Save", lambda: is_on(settings, switch))
-        if way:
-            print("saved, with", way)
-            return
-    raise SystemExit("the log is not on after the Save")
+    window.open(page)
+    if not wait(lambda: window.shown(CHECK, switch), 10):
+        raise SystemExit("Settings, %s has no box %s" % (", ".join(page), switch))
+    for name, value in fields.items():
+        if value.startswith(("Checked", "Not checked")):
+            wanted = value.startswith("Checked")
+            print("%s: %s (%s)" % (name, "checked" if wanted else "not checked", window.tick(name, wanted)))
+        else:
+            hidden = value.startswith(("The token", "The password"))
+            window.enter(name, entry(value, host, fingerprint, secret), hidden)
+            print("%s: %s" % (name, "******" if hidden else entry(value, host, fingerprint, secret)))
+    if page[-1] == "Log Shipping":
+        print(window.send_a_test_event())
+    way = window.press("Save", lambda: is_on(settings, switch))
+    if not way:
+        raise SystemExit("the log is not on after the Save")
+    print("saved (%s)" % way)
 
 
 if __name__ == "__main__":
