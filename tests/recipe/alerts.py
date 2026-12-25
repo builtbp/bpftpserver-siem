@@ -11,7 +11,7 @@ those that it works out in its own way.
 It asks the product for addresses in different countries, so none are written here.
 
 With "log" it sends nothing, and runs only the search for admin changes. The product already has them from the log of one
-server, and these are the files of that log.
+server, and these are the files of that log. A name can be a pattern.
 """
 import collections
 import datetime
