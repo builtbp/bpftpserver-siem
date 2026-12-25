@@ -63,11 +63,20 @@ class RealServer(unittest.TestCase):
         self.assertEqual(real_server.wanted_lines(texts, "https")[0], texts[8:])
 
     def test_the_files_of_the_log_are_read_in_the_order_of_the_server(self):
-        with tempfile.TemporaryDirectory() as folder:
-            for name in "bpftpserver.jsonl", "bpftpserver.002.jsonl", "bpftpserver.001.jsonl", "bpftpserver-admin-audit.jsonl", "bpftpserver.log":
-                (pathlib.Path(folder) / name).write_text(name + "\n", encoding="utf-8")
-            self.assertEqual(elastic_json.lines_of(folder, real_server.LOG),
-                             ["bpftpserver.001.jsonl", "bpftpserver.002.jsonl", "bpftpserver.jsonl"])
+        """The only line of each file is its name."""
+        def log(way, *names):
+            with tempfile.TemporaryDirectory() as folder:
+                for name in names + ("bpftpserver-admin-audit.jsonl", "bpftpserver.log"):
+                    (pathlib.Path(folder) / name).write_text(name + "\n", encoding="utf-8")
+                return real_server.log_of(folder, way)
+
+        first, second, current = "bpftpserver.001.jsonl", "bpftpserver.002.jsonl", "bpftpserver.jsonl"
+        self.assertEqual(log("json-log", current, second, first), ([first, second, current],) * 2)
+        # One file does not show that a collector finds the next one. The other two ways do not read files.
+        with self.assertRaisesRegex(SystemExit, "did not start a new file"):
+            log("json-log", current)
+        for way in "syslog", "https":
+            self.assertEqual(log(way, current), ([current],) * 2)
 
     def test_the_last_lines_of_a_server_are_only_in_its_files(self):
         texts = [line(1, "ADMIN_AUDIT", 8001, setting="LogSyslog/Enabled", new_value='"1"'), line(2, "INFO"),

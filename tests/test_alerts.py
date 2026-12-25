@@ -12,6 +12,7 @@ import io
 import pathlib
 import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -132,6 +133,21 @@ class WhatTheRecipeTestExpects(unittest.TestCase):
                                            ["console"], first.replace(minute=0, second=0)))
                 self.assertEqual([row[2:4] + row[7:8] for row in rows[1:]], [("EXAMPLE\\svc-ftp", 1, ["admin API"])])
                 self.assertEqual(alerts.change_rows(changes, "America/New_York", "08:00", "18:00", "0"), [])
+
+    def test_the_admin_changes_of_a_log_in_two_files(self):
+        """The workflows give a pattern for the files of the installed server. It must not find the file of the admin API."""
+        texts = (ROOT / "samples/json-log/basic-lines.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+        second = [number for number, text in enumerate(texts) if '"event_id":8001,' in text][1]
+        with tempfile.TemporaryDirectory() as folder:
+            for name, lines in (("001.jsonl", texts[:second]), ("jsonl", texts[second:])):
+                (pathlib.Path(folder) / ("bpftpserver." + name)).write_text("".join(lines), encoding="utf-8")
+            (pathlib.Path(folder) / "bpftpserver-admin-audit.jsonl").write_text(texts[second], encoding="utf-8")
+            for product, workflow in (alerts.Splunk, "splunk-recipe.yml"), (alerts.Elastic, "elastic-recipe.yml"):
+                pattern, = re.findall(r'alerts\.py \w+ log "\$\(Split-Path \$env:SETTINGS\)\\(.+)"',
+                                      (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8"))
+                with self.subTest(product), mock.patch.object(alerts, "check_changes") as check:
+                    alerts.check_log(None, mock.Mock(**{"computer.return_value": "FTP01"}, setting=product.setting), "%s/%s" % (folder, pattern))
+                    self.assertEqual(check.call_args.args[2], alerts.changes_in(texts, "FTP01", product.setting))
 
 
 if __name__ == "__main__":
