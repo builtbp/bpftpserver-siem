@@ -77,6 +77,9 @@ class RealServer(unittest.TestCase):
                 changed[3]["message"] += "?"
                 self.assertEqual([self.failed(real_server.in_elastic, elastic_json, "documents", way, some) for some in (same, lost, changed, [])],
                                  [0, 1, 1, 2])
+                if way == "https":
+                    made[1]["bpftpserver.record_id"] = made[0]["bpftpserver.record_id"]
+                    self.assertEqual(self.failed(real_server.in_elastic, elastic_json, "documents", way, [nested(item) for item in made]), 1)
 
     def test_splunk_with_a_lost_or_a_changed_line_fails(self):
         for way in "json-log", "https":
@@ -92,6 +95,9 @@ class RealServer(unittest.TestCase):
             with self.subTest(way):
                 self.assertEqual([self.failed(real_server.in_splunk, splunk, "run", way, ([], some)) for some in (rows, rows[1:], changed, [])],
                                  [0, 1, 1, 2])
+                if way == "https":
+                    same_id = dict(rows[1], _raw=rows[1]["_raw"].replace("start-1", "start-0"), bpftp_record_id="start-0")
+                    self.assertEqual(self.failed(real_server.in_splunk, splunk, "run", way, ([], [rows[0], same_id, *rows[2:]])), 1)
 
 
 if __name__ == "__main__":

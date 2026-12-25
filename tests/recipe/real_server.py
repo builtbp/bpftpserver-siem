@@ -113,7 +113,8 @@ def in_splunk(way, texts, start):
             fields["bpftp_record_id"] = RECORD_ID.search(row["_raw"]).group(1)
         wanted[row["_raw"]] = event.time, fields
     if way == "https":
-        report("every event has an ID of its own", len(wanted) == len(rows), "%d" % len(rows))
+        ids = {fields["bpftp_record_id"] for _, fields in wanted.values()}
+        report("every event has an ID of its own", len(ids) == len(rows), "%d" % len(ids))
     report.values({row["_raw"]: row for row in rows}, wanted)
     hosts = {row["host"] for row in rows}
     report("they come from one computer", len(hosts) == 1, ", ".join(sorted(hosts)))

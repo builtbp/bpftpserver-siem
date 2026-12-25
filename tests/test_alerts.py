@@ -6,11 +6,14 @@ checks run them, and compare them with what tests/recipe/alerts.py works out. So
 Needs PyYAML, and on Windows also tzdata. Run: python3 -m unittest discover -s tests
 """
 
+import contextlib
 import datetime
+import io
 import pathlib
 import re
 import sys
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -106,6 +109,16 @@ class WhatTheRecipeTestExpects(unittest.TestCase):
                 ("2026-12-14T07:59:00-05:00", whole_days, True), ("2026-12-15T07:59:00-05:00", whole_days, False), ("2026-12-15T08:00:00-05:00", whole_days, True)):
             with self.subTest(when=when, hours=hours):
                 self.assertEqual(alerts.outside(datetime.datetime.fromisoformat(when), "America/New_York", *hours), expected)
+
+    def test_a_log_without_admin_changes_fails(self):
+        report = alerts.elastic.Report()
+        with contextlib.redirect_stdout(io.StringIO()):
+            alerts.check_changes(report, mock.Mock(**{"changes.return_value": []}), [])
+        self.assertEqual(report.failed, 1)
+
+    def test_no_time_is_inside_all_the_working_hours_of_the_test(self):
+        week = [datetime.datetime(2026, 12, 14, tzinfo=datetime.timezone.utc) + number * datetime.timedelta(minutes=15) for number in range(7 * 96)]
+        self.assertTrue(all(any(alerts.outside(when, "UTC", *hours) for hours in alerts.HOURS) for when in week))
 
     def test_the_admin_changes_of_a_log(self):
         texts = (ROOT / "samples/json-log/basic-lines.jsonl").read_text(encoding="utf-8").split("\n")

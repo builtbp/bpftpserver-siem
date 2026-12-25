@@ -9,6 +9,8 @@ name: Elastic recipe
 # https: the same for elastic/https/README.md.
 # installed-server: the installed server writes its log and sends it itself, after the steps in its window. It is off
 # until customers can download a build that does this.
+# A step ends with the exit code of its last command: GitHub does that for pwsh too. So only a command with others after
+# it needs a check of its own.
 # All of a job, Elasticsearch included, is on one throwaway machine.
 on:
   workflow_dispatch:

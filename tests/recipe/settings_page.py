@@ -302,11 +302,17 @@ class Window:
 
 def follow(window, settings, readme, host=None, fingerprint=None, secret=None):
     """The steps of the README. Nobody can see from outside whether a box is checked, and a Save stays on its page. So the settings
-    file has to say that the log is on. If it does not, the box did not take a click, and all is done again with the next way."""
+    file has to say that the log is on, and must not say so before. If it does not, the box did not take a click, and all is done again
+    with the next way. Should the box have taken it, and only the Save did not work, it is off again now, and on after the way that follows."""
     page, fields = steps(readme)
     switch = next(name for name in fields if name in SWITCHES)
+    if is_on(settings, switch):
+        raise SystemExit("%s: this was on before, so a Save would prove nothing" % switch)
     for number in range(4):
         window.open(page)
+        if is_on(settings, switch):  # the last Save only took long, and one more click would turn the log off
+            print("saved")
+            return
         if not wait(lambda: window.shown(CHECK, switch), 10):
             raise SystemExit("Settings, %s has no box %s" % (", ".join(page), switch))
         for name, value in fields.items():

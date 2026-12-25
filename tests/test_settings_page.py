@@ -6,6 +6,8 @@ for the page, fails here, and not only on the machine that has a server. This te
 Run: python3 -m unittest discover -s tests
 """
 
+import contextlib
+import io
 import pathlib
 import sys
 import tempfile
@@ -17,7 +19,40 @@ import settings_page  # noqa: E402
 
 JSON_LOG, SYSLOG, SHIPPING = settings_page.SWITCHES
 PAGES = {"json-log": (JSON_LOG, ["Logging", "Settings"]), "syslog": (SYSLOG, ["Logging", "Settings"]), "https": (SHIPPING, ["Logging", "Log Shipping"])}
+WAYS = "a click", "the space bar", "BM_CLICK", "WM_COMMAND"
 READMES = {"%s/%s/README.md" % (folder, way): page for folder in ("elastic", "splunk") for way, page in PAGES.items()}
+
+
+class Window:
+    """A stand-in for the window with the page of the JSON log. The box takes only these ways to press it. With "slow" the settings
+    file has a Save only when the page is opened again."""
+
+    def __init__(self, settings, takes, slow=False, checked=False):
+        self.settings, self.takes, self.slow, self.checked, self.presses = settings, takes, slow, checked, []
+        self.write()
+
+    def write(self):
+        self.settings.write_text("[LogOptions]\nJsonLogging=%d\n" % self.checked, encoding="utf-8")
+
+    def open(self, page):
+        self.write()
+
+    def shown(self, *_):
+        return ["the box"]
+
+    def one(self, *_):
+        return "the box"
+
+    def ways(self, _):
+        def press(way):
+            self.presses.append(way)
+            self.checked ^= way in self.takes
+        return [(way, lambda way=way: press(way)) for way in WAYS]
+
+    def press(self, name, done):
+        if not self.slow:
+            self.write()
+        return "a click" if done() else None
 
 
 class SettingsPage(unittest.TestCase):
@@ -59,6 +94,20 @@ class SettingsPage(unittest.TestCase):
                                  b"[LogSyslog]\r\nHost=caf\xe9\r\n[Other]\r\nEnabled=1\r\nJsonLogging=1\r\n")
             self.assertEqual({switch: settings_page.is_on(settings, switch) for switch in settings_page.SWITCHES},
                              {JSON_LOG: False, SYSLOG: False, SHIPPING: True})
+
+    def test_the_box_is_pressed_until_the_settings_file_says_that_the_log_is_on(self):
+        for takes, slow, checked, presses in ((WAYS, False, False, 1), (WAYS[1:], False, False, 2), (WAYS[3:], False, False, 4),
+                                              (WAYS, True, False, 1), ((), False, False, None), (WAYS, False, True, None)):
+            with self.subTest(takes=takes, slow=slow, checked=checked), tempfile.TemporaryDirectory() as folder, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                window = Window(pathlib.Path(folder) / "bpftpserver.ini", takes, slow, checked)
+                if presses:
+                    settings_page.follow(window, window.settings, "elastic/json-log/README.md")
+                    self.assertEqual((len(window.presses), settings_page.is_on(window.settings, JSON_LOG), window.checked), (presses, True, True))
+                else:
+                    with self.assertRaises(SystemExit):
+                        settings_page.follow(window, window.settings, "elastic/json-log/README.md")
+                    self.assertEqual(len(window.presses), 0 if checked else 4)
 
 
 if __name__ == "__main__":
