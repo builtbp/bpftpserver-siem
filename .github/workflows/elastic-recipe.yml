@@ -279,7 +279,7 @@ jobs:
         timeout-minutes: 5
         run: |
           pip install -q tzdata
-          python tests/recipe/alerts.py elastic log "$(Split-Path $env:SETTINGS)\bpftpserver.jsonl"
+          python tests/recipe/alerts.py elastic log "$(Split-Path $env:SETTINGS)\bpftpserver.*jsonl"
       - name: What went wrong
         if: failure()
         run: tests/recipe/what_failed.ps1

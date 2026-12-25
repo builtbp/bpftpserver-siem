@@ -1,4 +1,5 @@
-"""Settings for the throwaway test server: loopback only, FTP, explicit FTPS and SFTP, one folder.
+"""Settings for the throwaway test server: loopback only, FTP, explicit FTPS and SFTP, one folder, and a
+new log file after each megabyte.
 
     python recipe_settings.py C:\\recipe\\server [SETTINGS]
 
@@ -61,6 +62,9 @@ DownloadClose=1
 CmdDele=1
 MakeDir=1
 ChgDir=1
+
+[LogOptions]
+LogMaxSizeMB=1
 
 [LogHealth]
 HeartbeatMinutes=1

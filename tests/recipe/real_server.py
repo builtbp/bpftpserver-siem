@@ -3,12 +3,13 @@
     python real_server.py elastic json-log|syslog|https FOLDER
     python real_server.py splunk json-log|https FOLDER
 
-FOLDER has the log. Every line must have arrived once, with every value under the name that the README gives it. No search
-runs here: the other checks run them all with the samples, which have every kind of event.
+FOLDER has the log, in one file or more. Every line must have arrived once, with every value under the name that the README
+gives it. No search runs here: the other checks run them all with the samples, which have every kind of event.
 """
 import collections
 import json
 import os
+import pathlib
 import re
 import sys
 import time
@@ -23,6 +24,8 @@ import splunk_json
 from make_samples import syslog_message
 
 COMMAND = '"action":"FTPClient_Protocol_'
+# The files of the log, the oldest first: the server renames a full one to bpftpserver.001.jsonl, and so on.
+LOG = "bpftpserver.*jsonl"
 # The setting that turns an output on. The server logs its change, and the collector must have everything after that.
 SETTING = {"syslog": "LogSyslog/Enabled", "https": "LogShip/Enabled"}
 # The events that the server writes for one output only: the heartbeat of each, and the test event of the page Log Shipping.
@@ -125,11 +128,14 @@ if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.argv[1] not in ("elastic", "splunk"):
         sys.exit(__doc__)
     where, way, folder = sys.argv[1:]
-    log = elastic_json.lines_of(folder, "bpftpserver.jsonl")
+    log, files = elastic_json.lines_of(folder, LOG), len(list(pathlib.Path(folder).glob(LOG)))
+    if way == "json-log" and files < 2:
+        sys.exit("the server did not start a new file, so this cannot say whether the collector would have read it")
     for name in "RECIPE_PASSWORD", "HTTPS_SECRET":
         if os.environ.get(name) and any(os.environ[name] in text for text in log):
             sys.exit("the log has the value of " + name)
     texts, start = wanted_lines(log, way)
     numbers = collections.Counter(json.loads(text)["event_id"] for text in texts)
-    print("The log has %d lines for the collector, with these Event IDs: %s" % (len(texts), ", ".join(map(str, sorted(numbers)))))
+    print("The log is in %d files. It has %d lines for the collector, with these Event IDs: %s"
+          % (files, len(texts), ", ".join(map(str, sorted(numbers)))))
     sys.exit((in_elastic if where == "elastic" else in_splunk)(way, texts, start).end())

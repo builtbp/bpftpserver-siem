@@ -11,6 +11,7 @@ import datetime
 import io
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -60,6 +61,13 @@ class RealServer(unittest.TestCase):
         self.assertEqual(real_server.wanted_lines(texts, "json-log")[0], texts[:5] + texts[6:])
         self.assertEqual(real_server.wanted_lines(texts, "syslog")[0], texts[2:4] + texts[6:])
         self.assertEqual(real_server.wanted_lines(texts, "https")[0], texts[8:])
+
+    def test_the_files_of_the_log_are_read_in_the_order_of_the_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in "bpftpserver.jsonl", "bpftpserver.002.jsonl", "bpftpserver.001.jsonl", "bpftpserver-admin-audit.jsonl", "bpftpserver.log":
+                (pathlib.Path(folder) / name).write_text(name + "\n", encoding="utf-8")
+            self.assertEqual(elastic_json.lines_of(folder, real_server.LOG),
+                             ["bpftpserver.001.jsonl", "bpftpserver.002.jsonl", "bpftpserver.jsonl"])
 
     def test_the_last_lines_of_a_server_are_only_in_its_files(self):
         texts = [line(1, "ADMIN_AUDIT", 8001, setting="LogSyslog/Enabled", new_value='"1"'), line(2, "INFO"),

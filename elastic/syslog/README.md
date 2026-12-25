@@ -7,8 +7,9 @@ Send BulletProof FTP Server's syslog messages to Elasticsearch, with nothing to 
 > **What is tested.** For every change to this folder, the **Elastic recipe** check starts with a new Ubuntu machine at GitHub and follows steps 1 to 5 below. A script sends the messages in the way the server does. The check compares every value and every search with the messages. Filebeat and Elasticsearch are 9.6.0.
 >
 > - The messages in that check are [samples](../../samples/): made up, in the form of the server's [syslog messages](#value-names). A lab build of the server sent 3,083 messages to a test script on 2026-12-22, with FTP, FTPS and SFTP, admin changes (8001) and limited mode (5002). They went through the same settings and pipeline too: each of the 1,171 messages that are not commands arrived once, with the right values.
+> - On 2026-12-24 a newer lab build sent its messages over TLS to Filebeat on a machine with Ubuntu 24.04, with these settings and a file in place of Elasticsearch. Filebeat was stopped for 80 seconds while clients caused more messages than the server keeps. Each of the 2,346 messages that arrived, without the commands, had the right values, and event 8003 gave the right number of lost ones. The server's own alerts (8011 to 8017) were among the messages. Step 6 was done in the window of a build of that day, in another test.
 > - The two searches for [alerts](../README.md#alerts) are tested with made-up logins and admin changes. The test runs the first one for many points in time, and the second one with different time zones, hours and days.
-> - Not tested: events 8002 to 8005 and 8011 to 8018 from a real server, step 6 with a running server, the RPM package, UDP, TCP without TLS, RFC 3164, the Elastic Agent, Elastic Cloud and Logstash.
+> - Not tested: events 8002, 8005 and 8018 from a real server, the RPM package, UDP, TCP without TLS, RFC 3164, the Elastic Agent, Elastic Cloud and Logstash.
 
 Collect the events in one way only: with syslog, [sent by the server itself](../https/), from the [JSON Lines log](../json-log/), or from the [Windows events](../). A search over two of them would count most events twice.
 
@@ -85,7 +86,7 @@ Nothing there? If the FTP server cannot reach the collector, it writes event 800
 
 - **Commands are left out.** `filebeat.yml` does not store the commands of the clients and the answers of the server, which are most of the messages. To keep them, remove its `drop_event` lines.
 - **Long values are shortened.** A message has at most 480 bytes of each value. That is enough for most paths.
-- **When the collector does not answer,** the server tries again every 5 seconds and keeps up to 1,024 messages. More than that are lost, and event 8003 says how many. A message that was on its way when the connection broke can be lost, or arrive twice.
+- **When the collector does not answer,** the server tries again every 5 seconds and keeps up to 1,024 messages. More than that are lost, and event 8003 says how many. Both numbers include the commands, which are left out here. A message that was on its way when the connection broke can be lost, or arrive twice.
 - **Heartbeat.** The server sends event 8004 every 5 minutes. One of the searches lists the servers that have stopped doing so.
 - **Syslog ends with the trial or the license.** The last message of the server is then event 5002 (limited mode).
 - **Hidden values.** The Enterprise edition can send a hash in place of a user name, an address or a path (Settings, Logging, Events, **Rules for Each Output**). It arrives in the same field, as `hash:` and the hash.
